@@ -275,6 +275,21 @@ async function run() {
         const copy = await page.locator('[data-reference-media] [data-ref-copy]').evaluateAll(nodes => nodes.map(node => node.textContent.trim()));
         assert(copy.length > 0 && copy.every(Boolean), name + '/' + lang + ' translated copy is populated');
         languageContent.add(copy.join('|'));
+        if (lang === 'zh-HK') {
+          // The real late-loaded chapter styles must not bring back a separate theme.
+          for (const [theme, bodyColour, chapterColour] of [
+            ['dark', 'rgb(7, 13, 24)', 'rgb(7, 14, 25)'],
+            ['light', 'rgb(242, 248, 252)', 'rgb(244, 248, 252)'],
+          ]) {
+            await page.evaluate(theme => { document.body.dataset.theme = document.documentElement.dataset.theme = theme; }, theme);
+            const styles = await page.locator('[data-reference-media]').evaluate(chapter => ({
+              body: getComputedStyle(document.body).backgroundColor,
+              chapter: getComputedStyle(chapter).backgroundColor,
+              rail: getComputedStyle(document.querySelector('.masthead')).backgroundColor,
+            }));
+            assert.deepEqual(styles, {body: bodyColour, chapter: chapterColour, rail: 'rgb(247, 251, 255)'}, name + '/' + theme + ' matches the portfolio palette');
+          }
+        }
         for (const width of [320, 1440]) {
           await page.setViewportSize({ width, height: width === 320 ? 844 : 1000 });
           for (const theme of ['dark', 'light']) { await page.evaluate(theme => { document.body.dataset.theme = theme; document.documentElement.dataset.theme = theme; }, theme); await frame(page); await layout(page, name + '/' + lang + '/' + width + '/' + theme); cases++; }
