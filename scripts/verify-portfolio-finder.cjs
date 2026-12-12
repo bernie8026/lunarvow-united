@@ -45,6 +45,19 @@ async function verifyFinder(browser, url) {
       if (!request.url().endsWith('/favicon.ico')) network.push(request.resourceType());
     });
     const before = await state(page);
+    const languageButtons = page.locator('.languages button[data-language]');
+    assert(await languageButtons.evaluateAll(buttons => buttons.length === 7 && buttons.every(button =>
+      button.lang === button.dataset.language && button.getAttribute('aria-label') && button.title)));
+    await languageButtons.first().focus();
+    await page.keyboard.press('ArrowLeft');
+    assert(await focus(page, '[data-language="ru"]'));
+    await page.keyboard.press('ArrowRight');
+    assert(await focus(page, '[data-language="zh-HK"]'));
+    await page.keyboard.press('End');
+    assert(await focus(page, '[data-language="ru"]'));
+    await page.keyboard.press('Home');
+    assert(await focus(page, '[data-language="zh-HK"]'));
+    assert.equal(await page.locator('html').getAttribute('lang'),'zh-HK','moving focus does not change language');
     const layouts = [[390,844], [667,375], [320,568], [740,360], [741,360], [624,360], [360,780]];
     for (const [index, language] of languages.entries()) {
       const [width,height] = layouts[index];

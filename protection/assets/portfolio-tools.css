@@ -336,6 +336,60 @@ html body[data-page][data-theme="light"] .masthead[data-portfolio-find="full"] .
   }
 }
 
+/* Keep the site directory and manual lock usable beyond the last chapter.
+   The site's existing grid and link destinations stay intact. */
+@media screen {
+  html body[data-page] .footer .footer-directory-group a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 30px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  html body[data-page] .footer .footer-links {
+    flex-wrap: wrap;
+    min-width: 0;
+    row-gap: .35rem;
+  }
+  html body[data-page] .footer :is(.footer-directory-group, .footer-links, .footer-brand) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  html body[data-page] .footer .footer-links .site-lock {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    max-width: 100%;
+    padding: .55rem 1rem;
+    border: 1px solid var(--ap-line, currentColor);
+    font: inherit;
+    font-size: .875rem;
+    line-height: 1.45;
+    text-align: center;
+    text-transform: none;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    cursor: pointer;
+  }
+  html body[data-page] .footer :is(a, button):focus-visible {
+    outline: 2px solid var(--ap-blue, currentColor);
+    outline-offset: 2px;
+  }
+}
+@media screen and (max-width: 1000px), screen and (pointer: coarse) {
+  html body[data-page] .footer > a[data-internal],
+  html body[data-page] .footer :is(.footer-directory-group a, .footer-links a, .footer-links button, .back-top) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: min(44px, 100%);
+    max-width: 100%;
+    font-size: .9rem;
+  }
+}
+
 /* The native dialog isolates focus. The visual viewport also accounts for a
    phone keyboard when the browser leaves its layout viewport unchanged. */
 html.portfolio-finder-open { overflow: hidden; overscroll-behavior: none; }

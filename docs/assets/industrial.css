@@ -785,7 +785,8 @@ html body[data-page] #main .ref-credits summary {
     }
     & .portfolio-identity {
       display:flex;flex-direction:column;align-items:center;gap:0;text-align:center;
-      padding:clamp(52px,6.4vw,100px) 20px;border:0;
+      padding:clamp(36px,min(5vw,7svh),92px) clamp(16px,4vw,24px);border:0;
+      container:portfolio-intro / inline-size;
     }
     & .portfolio-identity-kicker {font:550 .8125rem/1.4 var(--ap-font);letter-spacing:.07em;color:var(--ap-muted)}
     & .portfolio-identity-name {
@@ -795,11 +796,32 @@ html body[data-page] #main .ref-credits summary {
     & .portfolio-identity-description {
       max-width:35em;color:var(--ap-muted);font:450 var(--ap-copy)/1.55 var(--ap-font);text-wrap:balance;
     }
-    & .portfolio-identity-actions:not([hidden]) {display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:28px}
+    & .portfolio-identity-actions:not([hidden]) {display:flex;flex-wrap:wrap;justify-content:center;max-width:100%;gap:12px;margin-top:24px}
     & .portfolio-identity-link::after {display:none}
     & .portfolio-identity-link:not([data-identity-page="projects"]) {border-color:transparent;padding-inline:12px}
     & .portfolio-identity-link:not([data-identity-page="projects"]):hover {color:var(--ap-blue);background:transparent;text-decoration:underline}
     & .portfolio-identity-link:not([data-identity-page="projects"])::after {display:block;flex-basis:6px;height:6px;border-width:1.5px}
+    /* Respond to the space available for the translated links, including
+       visitors using a larger default text size. Keep the main action first. */
+    @container portfolio-intro (max-width:30rem) {
+      & .portfolio-identity-name {margin-block:10px 14px;line-height:1.1}
+      & .portfolio-identity-description {line-height:1.48}
+      & .portfolio-identity-actions:not([hidden]) {margin-top:18px;gap:4px 8px}
+      & .portfolio-identity-link {gap:8px;padding:.625rem 1.125rem}
+      & .portfolio-identity-link:not([data-identity-page="projects"]) {padding-inline:6px}
+    }
+    @container portfolio-intro (max-width:20.5rem) {
+      & .portfolio-identity-actions:not([hidden]) {
+        display:grid;grid-template-columns:auto auto;align-items:center;
+      }
+      & [data-identity-page="projects"] {grid-column:1/-1;justify-self:center;min-width:min(100%,9rem)}
+    }
+    @container portfolio-intro (max-width:28rem) {
+      & .portfolio-identity-actions:not([hidden]):lang(ru) {
+        display:grid;grid-template-columns:auto auto;align-items:center;
+      }
+      & [data-identity-page="projects"]:lang(ru) {grid-column:1/-1;justify-self:center;min-width:min(100%,9rem)}
+    }
     & :is(.home-lunar,.home-photo,.home-drone,.home-learning) {
       color:var(--ap-ink);background:var(--ap-surface);border-radius:var(--ap-radius);border:0;overflow:clip;
     }
@@ -809,25 +831,39 @@ html body[data-page] #main .ref-credits summary {
     /* Keep project copy legible at the lower edge of the viewport, even
        when the old scroll animation has only just started. */
     & :is(.home-section-copy,.home-feature-description,.home-caption,.home-browser,.navigation-row) {opacity:1!important}
-    & .home-section-copy {padding:0;max-width:42rem;margin-inline:auto;min-width:0;text-align:center}
+    & .home-section-copy {padding:0;max-width:42rem;margin-inline:auto;min-width:0;text-align:center;overflow-wrap:anywhere}
     & .home-section-copy h2 {font:650 var(--ap-subhead)/1.12 var(--ap-font);letter-spacing:-.035em;color:var(--ap-ink);margin:.25em auto}
     & .home-feature-line {font:550 clamp(1.1rem,1.8vw,1.5rem)/1.4 var(--ap-font);color:var(--ap-ink);margin:12px auto}
     & .home-feature-description {font:400 1.0625rem/1.6 var(--ap-font);color:var(--ap-muted);text-wrap:pretty;margin:12px auto}
-    & .home-link {display:inline-flex;align-items:center;gap:6px;font:500 1.0625rem/1.4 var(--ap-font);border:0;min-height:44px;color:var(--ap-blue)}
+    & .home-link {display:inline-flex;align-items:center;gap:6px;font:500 1.0625rem/1.4 var(--ap-font);border:0;min-height:44px;color:var(--ap-blue);max-width:100%;overflow-wrap:anywhere}
+    & .home-link:focus-visible {outline:3px solid var(--ap-blue);outline-offset:3px;border-radius:6px}
     & .home-caption {color:var(--ap-muted);font:400 .8rem/1.5 var(--ap-font);letter-spacing:0;text-align:center}
     & .home-lunar {
       display:grid;align-items:center;grid-template-columns:minmax(0,1fr);gap:22px;
-      padding:clamp(36px,5vw,80px) clamp(18px,4.5vw,78px);min-height:0;
+      padding:clamp(28px,4.5vw,80px) clamp(16px,4.5vw,78px);min-height:0;
       &::before,&::after {display:none}
-      & .home-browser {margin:0 auto;width:100%;max-width:100%;min-width:0;border:0;border-radius:calc(var(--ap-radius)*.7);overflow:hidden;box-shadow:0 12px 35px #0001}
-      & .home-browser-bar {background:var(--ap-raised);color:var(--ap-muted);font-family:var(--ap-font)}
+      & .home-browser {margin:0 auto;padding:0;width:100%;max-width:100%;min-width:0;border:0;border-radius:calc(var(--ap-radius)*.7);overflow:hidden;box-shadow:0 12px 35px #0001}
+      & .home-browser-bar {background:var(--ap-raised);color:var(--ap-muted);font-family:var(--ap-font);overflow-wrap:anywhere}
       & .home-caption {margin:0}
+      @media (max-width:700px) {
+        gap:14px;
+        & .home-section-copy>.eyebrow {margin-block:0 10px}
+        & :is(.home-feature-line,.home-feature-description) {margin:8px auto}
+        & .home-feature-description {font-size:1rem;line-height:1.55}
+      }
       @media (min-width:950px) {
         grid-template-columns:minmax(0,4fr) minmax(0,7fr);column-gap:5%;row-gap:16px;
         & .home-section-copy {text-align:start}
         & .home-caption {grid-column:2}
         & .home-section-copy h2 {font-size:clamp(2.625rem,4.4vw,5rem)}
       }
+    }
+    & #selected-work:not(.home-lunar):has(> #home-lunar-title):has(> .home-browser) {
+      width:calc(100% - 2 * var(--spread));max-width:100rem;margin:0 auto var(--spread);
+      border-radius:var(--ap-radius);padding:clamp(24px,4vw,64px) clamp(16px,4vw,64px);
+      background:var(--ap-surface);color:var(--ap-ink);text-align:center;overflow-wrap:anywhere;
+      & #home-lunar-title {margin:.25em 0;font:650 var(--ap-subhead)/1.12 var(--ap-font);letter-spacing:-.035em}
+      & .home-browser {border:1px solid var(--ap-line);border-radius:calc(var(--ap-radius)*.7);margin:14px auto 0;max-width:56rem}
     }
     & .home-hero-carousel {
       position:relative;border-radius:var(--ap-radius);overflow:clip;isolation:isolate;background:#000;color:white;

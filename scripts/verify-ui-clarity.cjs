@@ -187,6 +187,7 @@ async function featureCards(page) {
   try{
     await require('./verify-skill-particles.cjs')(browser);
     await require('./verify-portfolio-finder.cjs')(browser,base+'/index.html');
+    await require('./verify-home-layout.cjs')(browser,base+'/index.html',locales);
     await page.goto(base+'/index.html',{waitUntil:'load'});
     await page.locator('[data-portfolio-identity]').waitFor();
     await quickRailClicks(page);

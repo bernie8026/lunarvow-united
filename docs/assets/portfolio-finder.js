@@ -4,6 +4,10 @@
   if (!src || window.PORTFOLIO_FINDER || !window.HTMLDialogElement?.prototype.showModal) return;
   window.PORTFOLIO_FINDER = true;
   const base = new URL("../", src);
+  const languageNames = {
+    "zh-HK":"香港繁體中文", en:"English", "zh-CN":"简体中文", ja:"日本語",
+    ko:"한국어", th:"ไทย", ru:"Русский",
+  };
   const texts = {
     "zh-HK": {
       filters: ["全部", "章節", "本頁"], group: "搜尋範圍", menu: "導覽選單", theme: "切換外觀",
@@ -203,6 +207,36 @@
     const abort = new AbortController();
     const on = (target, type, callback, options = {}) =>
       target?.addEventListener(type, callback, { ...options, signal: abort.signal });
+    // Supply full spoken names for abbreviated labels. Existing names supplied
+    // by the document or its language controls remain authoritative.
+    const labels = [];
+    function defaultAttribute(target, attr, value) {
+      if (target.hasAttribute(attr)) return;
+      target.setAttribute(attr, value);
+      labels.push([target, attr, value]);
+    }
+    const languages = header.querySelector(".languages");
+    for (const button of languages?.querySelectorAll("button[data-language]") || []) {
+      const code = button.dataset.language;
+      if (!Object.hasOwn(languageNames, code)) continue;
+      const name = languageNames[code], short = compact(button.textContent);
+      defaultAttribute(button, "lang", code);
+      defaultAttribute(button, "title", name);
+      if (!button.hasAttribute("aria-labelledby")) {
+        const spoken = short && !name.toLowerCase().includes(short.toLowerCase()) ? short + " · " + name : name;
+        defaultAttribute(button, "aria-label", spoken);
+      }
+    }
+    on(languages, "keydown", event => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const buttons = [...languages.querySelectorAll("button[data-language]:enabled")].filter(b => b.getClientRects().length);
+      const index = buttons.indexOf(event.target);
+      if (index < 0 || buttons.length < 2) return;
+      const next = {ArrowLeft:index - 1, ArrowRight:index + 1, Home:0, End:buttons.length - 1};
+      if (!Object.hasOwn(next, event.key)) return;
+      event.preventDefault();
+      buttons[(next[event.key] + buttons.length) % buttons.length].focus();
+    });
     let strings = texts[language()], entries = [], results = [], selected = -1, restoreFocus;
     let disposed = false, frame = 0, filter = 0;
     const optionId = i => "pf-option-" + i;
@@ -479,6 +513,9 @@
       dismiss(false);
       dialog.remove();
       trigger.remove();
+      for (const [target, attr, value] of labels) {
+        if (target.getAttribute(attr) === value) target.removeAttribute(attr);
+      }
       if (addMenuName && menu.getAttribute("aria-label") === strings.menu) menu.removeAttribute("aria-label");
       if (addThemeName && theme.getAttribute("aria-label") === strings.theme) theme.removeAttribute("aria-label");
       delete header.dataset.portfolioFind;
