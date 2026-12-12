@@ -258,7 +258,7 @@
       buttons[(next[event.key] + buttons.length) % buttons.length].focus();
     });
     let strings = texts[language()], entries = [], results = [], selected = -1, restoreFocus;
-    let disposed = false, frame = 0, filter = 0;
+    let disposed = false, frame = 0, filter = 0, followKeys = false;
     const optionId = i => "pf-option-" + i;
     const trigger = node("button", "pf-trigger", {
       type: "button", "aria-haspopup": "dialog", "aria-controls": "portfolio-finder", "aria-expanded": "false",
@@ -332,8 +332,20 @@
       }
     }
 
+    // Keep keyboard selection visible when a rotation or virtual keyboard
+    // changes the size of the list. Leave the page and search field in place.
+    function revealSelection() {
+      if (!followKeys || document.activeElement !== input) return;
+      const option = list.children[selected];
+      if (!option) return;
+      const row = option.getBoundingClientRect(), box = list.getBoundingClientRect();
+      const delta = row.height > box.height || row.top < box.top ? row.top - box.top :
+        Math.max(0, row.bottom - box.bottom);
+      if (Math.abs(delta) > 0.5) list.scrollTop += delta;
+    }
     function select(index, scroll = false) {
-      if (index === selected) return;
+      followKeys = scroll;
+      if (index === selected) return revealSelection();
       const prev = dialog.querySelector('[aria-selected="true"]');
       if (prev) prev.setAttribute("aria-selected", "false");
       selected = index;
@@ -342,7 +354,7 @@
       if (!option) return;
       option.setAttribute("aria-selected", "true");
       input.setAttribute("aria-activedescendant", option.id);
-      if (scroll) option.scrollIntoView({ block: "nearest" });
+      revealSelection();
     }
 
     function render() {
@@ -391,6 +403,7 @@
       dialog.toggleAttribute("data-compact", height <= Math.max(300, unit * 14));
       dialog.toggleAttribute("data-narrow", narrow);
       input.placeholder = narrow ? strings.open : strings.placeholder;
+      revealSelection();
     }
     function scheduleFit() {
       if (dialog.open && !frame) frame = requestAnimationFrame(() => { frame = 0; fitViewport(); });
@@ -514,7 +527,10 @@
     on(filters, "pointerdown", event => {
       if (event.pointerType === "mouse" && document.activeElement === input) event.preventDefault();
     });
+    // A manual scroll takes precedence until the next arrow key.
+    on(list, "wheel", () => { followKeys = false; }, {passive:true});
     on(list, "pointerdown", event => {
+      followKeys = false;
       if (event.pointerType === "mouse" && event.target.closest("[data-finder-index]")) event.preventDefault();
     });
     on(list, "pointermove", event => {
