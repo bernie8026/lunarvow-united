@@ -119,8 +119,15 @@ with a centred introduction followed by the web project. The Experience film
 is presented in monochrome, with the animated text decoration switched off.
 These styles leave the print layout and the nested archive alone.
 
-Chapter 04 (Skills) retains the Endfield interface, including its rail, footer
-and loading visuals. Keep every new rule scoped to the relevant pages. Run
+Chapter 04 (Skills) keeps its Endfield interface. Its heading sits directly
+on the scene, without the shared heading background or label strip. The
+worker adapts the original `assets/skills-lore-scene.js` after unlock, using
+27,000 desktop and 9,750 mobile samples and up to 15% more projection scale.
+The fitted layout reserves room for the mobile caption and wider rotor span.
+An unrecognised renderer keeps its own geometry. When rebuilding with a new
+renderer, move these settings into its source, keep the `skills-fitted`
+class on the console and remove the legacy adapter in both worker copies.
+Keep every new rule scoped to the relevant pages. Run
 `node scripts/verify-minimal.cjs` to compare the Skills component styles before
 and after the new rules in light and dark modes on narrow and wide screens.
 The UI clarity suite also runs this check.

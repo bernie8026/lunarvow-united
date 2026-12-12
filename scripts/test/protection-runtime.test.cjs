@@ -32,6 +32,49 @@ function loadWorker(relative) {
 }
 
 for (const relative of ['protection/protected-worker.js', 'docs/protected-worker.js']) {
+  test(`${relative}: only the unlocked legacy Skills renderer gets the fitted projection`, async () => {
+    const worker = loadWorker(relative);
+    const scene = 'assets/skills-lore-scene.js';
+    const request = { method: 'GET' };
+    assert.equal((await worker.handle(request, scene)).status, 401);
+    const source = `function project(canvas, mobile, active, innerWidth, ringSize) {
+      const rect = canvas.getBoundingClientRect();
+      const small = mobile.matches, {width, height} = rect;
+      const desired = mobile.matches ? 6500 : 18000;
+      const scale = ringSize * .29;
+      const y = small ? Math.min(220, height * .512) : height * .445;
+      return {desired, scale, y};
+    }`;
+    const fixture = (path, value) => ({
+      path, type: path === 'index.html' ? 'text/html' : 'text/javascript',
+      data: new TextEncoder().encode(value).buffer,
+    });
+    worker.fixtureFiles = [fixture('index.html', '<main></main>'), fixture(scene, source),
+      fixture('assets/other.js', source)];
+    vm.runInContext('files = receiveFiles(fixtureFiles)', worker);
+    const opened = await worker.handle(request, scene);
+    assert.match(opened.headers.get('Cache-Control'), /no-store/);
+    assert.equal(opened.headers.get('Content-Type'), 'text/javascript');
+    const render = vm.runInContext(`(${await opened.text()})`, worker);
+    const sample = (width, height, ring, active = 0) => render({
+      closest: () => ({classList: {add: value => assert.equal(value, 'skills-fitted')}}),
+      getBoundingClientRect: () => ({width, height}),
+    }, { matches: width <= 760 }, active, width, ring);
+    const full = sample(2047, 1109, 630);
+    assert.equal(full.desired, 27000);
+    assert.equal(full.scale, .29 * (630 * 1.15));
+    const phone = sample(390, 398, 390 * .74);
+    assert.equal(phone.desired, 9750);
+    assert.equal(phone.y, 199);
+    assert(sample(390, 398, 390 * .74, 5).scale < phone.scale);
+    assert.equal(await (await worker.handle({method:'HEAD'}, scene)).text(), '');
+    assert.equal(await (await worker.handle(request, 'assets/other.js')).text(), source);
+    const revised = source.replace('18000', '28000');
+    worker.fixtureFiles[1] = fixture(scene, revised);
+    vm.runInContext('files = receiveFiles(fixtureFiles)', worker);
+    assert.equal(await (await worker.handle(request, scene)).text(), revised);
+  });
+
   test(`${relative}: UI enhancements are injected only into decrypted HTML after the session guard`, async () => {
     const worker = loadWorker(relative);
     const uiScript = `<script src="${basePath}assets/protected-ui.js?v=clarity-1" defer></script>`;

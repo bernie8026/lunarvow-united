@@ -23,8 +23,14 @@ const skills = `
   <header class="masthead"><nav class="main-nav" id="main-nav">
     <a aria-current="page"><span class="nav-index">04</span><span>Page</span></a>
   </nav><button class="theme-toggle">Theme</button></header>
-  <main id="main"><section class="page-heading"><h1>Title</h1></section>
-    <section class="skills-console"><span class="skills-title-code">04</span>
+  <main id="main">
+    <section class="skills-console skills-enhanced skills-fitted">
+      <section class="page-heading">
+        <div class="heading-meta"><span>ARCHIVE / 04</span></div>
+        <span class="skills-title-code" aria-hidden="true">SKILLS</span>
+        <h1 lang="zh-HK">專業技能</h1>
+      </section>
+      <div class="skill-visual"><canvas data-lore-canvas></canvas></div>
       <canvas data-lore-orbit></canvas>
       <div class="directory-controls"><div class="filters"><button aria-pressed="true">All</button></div></div>
     </section>
@@ -83,6 +89,15 @@ async function run() {
         const before = await page.evaluate(skillsSnapshot);
         await render(page, theme, 'skills');
         assert.deepEqual(await page.evaluate(skillsSnapshot), before, `Skills changed at ${label}`);
+        const heading = await page.locator('.skills-console .page-heading').evaluate(node => {
+          const style = getComputedStyle(node);
+          const title = node.querySelector('h1');
+          return { background: style.backgroundColor, grid: style.backgroundImage,
+            border: style.borderBottomWidth, badge: getComputedStyle(node.querySelector('.skills-title-code')).display,
+            lines: Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight)) };
+        });
+        assert.deepEqual(heading, {background:'rgba(0, 0, 0, 0)', grid:'none', border:'0px',
+          badge:'none', lines:1}, `The chapter title belongs to the scene at ${label}`);
         await render(page, theme, null);
         const gate = await page.evaluate(palette);
         assert(!gate.ink && !gate.bg, `Minimal palette leaked into the gate at ${label}`);

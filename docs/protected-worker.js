@@ -139,6 +139,29 @@ async function gate(request, head) {
   }
 }
 
+// Adapt only the original, fixed-budget point renderer in the existing
+// publication. Keep the source private and leave other renderer versions alone.
+function fitSkillScene(bytes) {
+  const source = new TextDecoder().decode(bytes);
+  const budget = "const desired = mobile.matches ? 6500 : 18000;";
+  const scale = "const scale = ringSize * .29;";
+  const measure = "const rect = canvas.getBoundingClientRect();";
+  const phoneCentre = "Math.min(220, height * .512)";
+  if (![budget, scale, phoneCentre, measure].every(marker => source.includes(marker))) return bytes;
+
+  // A 15% increase in size covers 32% more area. Add 50% more surface
+  // samples and reduce the jitter to retain the finer edges during rotation.
+  // Fit the widest rotor sweep inside the stage on narrower viewports.
+  return source.replace(budget, "const desired = mobile.matches ? 9750 : 27000;")
+    .replace(measure, `canvas.closest(".skills-console")?.classList.add("skills-fitted");
+    ${measure}`)
+    .replace("const grain = i % 23 === 0 ? .08 : .012;", "const grain = i % 23 === 0 ? .06 : .008;")
+    .replace(scale, `const wide = active === 5;
+    const limit = small ? (wide ? .78 : .85) : innerWidth <= 1000 ? (wide ? .38 : .45) : (wide ? .45 : .52);
+    const scale = .29 * Math.min(ringSize * 1.15, width * limit, height * .84);`)
+    .replace(phoneCentre, "height * .5");
+}
+
 async function handle(request, path) {
   const head = request.method === "HEAD";
   // Public bootstrap code and ciphertext can never be shadowed by archive data.
@@ -150,6 +173,7 @@ async function handle(request, path) {
     if (!file) return response("Not found", 404, "text/plain; charset=utf-8", head);
     if (/^(?:audio|video)\//i.test(file.type)) return mediaResponse(request, file, head);
     let body = file.data;
+    if (!head && path === "assets/skills-lore-scene.js") body = fitSkillScene(body);
     if (/\.html$/i.test(path) || /^text\/html(?:;|$)/i.test(file.type)) {
       const source = new TextDecoder("utf-8", {fatal:true}).decode(body);
       const style = name => `<link rel="stylesheet" href="${new URL("assets/" + name, base).pathname}">`;
