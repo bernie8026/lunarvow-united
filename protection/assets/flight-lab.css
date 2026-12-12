@@ -101,3 +101,150 @@ body.motion-paused .flight-lab .flight-lab-shadow {transition:none}
 body[data-page="stem"] #flight-lab {scroll-margin-block-start:calc(var(--masthead-height,0px) + 1rem)}
 body[data-page="stem"] .ref-stem .flight-workshop-jump {margin-block-start:1.15rem;border-color:#536c88;color:#bbedff;background:#172b43}
 body[data-page="stem"] .ref-stem .flight-workshop-jump:is(:hover,:focus-visible) {color:#102238;background:#00d5ff}
+
+/* Playback controls belong to the map. Undo and redo belong to the editor. */
+.flight-lab .flight-lab-sr {
+  position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+}
+.flight-lab .flight-lab-abbr {display:none}
+.flight-lab .flight-lab-pose {
+  margin-inline-end:auto;color:var(--fl-soft);font:520 .8125rem/1.45 var(--fl-mono);font-variant-numeric:tabular-nums
+}
+.flight-lab .flight-lab-destination {
+  stroke:var(--fl-focus);stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;fill:var(--fl-paper)
+}
+.flight-lab .flight-lab-timeline {
+  display:flex;align-items:center;gap:12px;min-width:0;padding:.25rem clamp(12px,4cqi,28px);
+}
+.flight-lab .flight-lab-scrub {
+  flex:1 1 44px;display:block;margin:0;border:0;background:transparent;padding:0;min-height:44px;
+  width:100%;min-width:44px;accent-color:var(--fl-focus);cursor:pointer
+}
+.flight-lab .flight-lab-speed {
+  flex:none;min-width:4.7rem;min-height:44px;padding:.35rem .45rem;font-size:1rem;
+  background:var(--ap-raised,var(--fl-paper));font-variant-numeric:tabular-nums
+}
+.flight-lab .flight-lab-history {
+  display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;margin-block-end:.5rem
+}
+.flight-lab .flight-lab-count {
+  margin-inline-end:auto;font-size:.875rem;color:var(--fl-soft);font-variant-numeric:tabular-nums
+}
+.flight-lab .flight-lab-summary {
+  display:flex;align-items:flex-start;flex-wrap:wrap;column-gap:1.6rem;row-gap:.5rem;
+  margin-block-start:1rem;padding-block:1rem;border-block-start:1px solid var(--fl-line)
+}
+.flight-lab .flight-lab-summary>span {
+  display:grid;gap:.35rem;min-width:0;font-size:.875rem;line-height:1.45;color:var(--fl-soft)
+}
+.flight-lab .flight-lab-summary strong {
+  font-size:1.0625rem;font-weight:600;color:var(--fl-ink);font-variant-numeric:tabular-nums
+}
+.flight-lab .flight-lab-error {
+  grid-column:2/-1;color:var(--fl-ink);font:550 .875rem/1.55 var(--fl-mono);text-wrap:pretty;overflow-wrap:anywhere
+}
+.flight-lab .flight-lab-row:has([aria-invalid=true]) {
+  border-inline-start-color:var(--fl-error,#ff847e);
+  background:color-mix(in srgb,var(--fl-error,#ff847e) 8%,transparent)
+}
+.flight-lab .flight-lab-value[aria-invalid=true] {border-color:var(--fl-error,#ff847e)}
+.flight-lab .flight-lab-row:has([aria-invalid=true]) .flight-lab-line {color:var(--fl-error,#ff847e)}
+body[data-theme="light"] .flight-lab {--fl-error:#b22017}
+
+html body[data-page="stem"] #main .ref-chapter #flight-lab {
+  & :is(.flight-lab-stage,.flight-lab-history h3,.flight-lab-row,.flight-lab-row *,.flight-lab-controls > *) {
+    scroll-margin-block:12px
+  }
+  & .flight-lab-stage {text-align:center;padding-top:clamp(8px,1.5cqi,16px)}
+  & .flight-lab-map {max-height:min(50svh,32rem)}
+  & .flight-lab-readout {grid-template-columns:repeat(4,minmax(0,1fr));gap:.5rem;padding:.6rem 12px .3rem}
+  & .flight-lab-readout dd {margin-top:.14rem;line-height:1.28}
+  & .flight-lab-transport {gap:8px;justify-content:center;padding:.35rem 12px}
+  & .flight-lab-transport [data-flight-action="run"] {min-width:min(6rem,100%);font-weight:600}
+  & .flight-lab-icon {
+    display:inline-grid;place-items:center;flex:none;padding:0;width:44px;height:44px;min-width:44px;position:relative
+  }
+  & .flight-lab-icon svg {display:block;width:21px;height:21px}
+  & .flight-lab-history h3 {margin:0 .5rem 0 0;overflow-wrap:anywhere}
+  & .flight-lab-status {
+    color:var(--fl-ink);margin:.45rem 0 0;padding-inline:12px;font:530 .9375rem/1.55 var(--fl-mono);text-wrap:balance
+  }
+  & .flight-lab-view {
+    display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;
+    font-size:.9375rem;padding:.35rem .75rem;background:none;color:var(--fl-focus);border-color:transparent
+  }
+  & .flight-lab-legend {padding: .625rem 1rem 1.125rem;line-height:1.45;text-wrap:balance}
+  & .flight-lab-guide {margin-block:0 .875rem}
+  & :is(button,select):enabled {cursor:pointer}
+  & :is(select,input,button) {touch-action:manipulation}
+  & input[type="range"] {touch-action:pan-y}
+  & .flight-lab-value {padding-inline:.125rem}
+  & .flight-lab-row {column-gap:6px;padding-inline:.25rem}
+  & .flight-lab-unit {min-width:3.6em}
+  &:lang(zh) .flight-lab-unit, &:lang(ja) .flight-lab-unit, &:lang(ko) .flight-lab-unit {min-width:1.1em}
+  & .flight-lab-row-tools {gap:4px}
+  & .flight-lab-row-tools button {width:44px;min-height:44px;padding:.2rem}
+  @container flight-bench (min-width:52rem) {
+    & .flight-lab-view:not([data-fix=true]) {display:none}
+    & .flight-lab-map {max-height:min(52svh,32rem)}
+    & .flight-lab-program {
+      max-height:clamp(21rem,53svh,38rem);overflow:auto;scroll-padding-block:5px
+    }
+    & .flight-lab-row {padding-inline-end:7px}
+  }
+  @container flight-bench (min-width:15rem) and (max-width:23rem) {
+    & .flight-lab-readout {grid-template-columns:.7fr .7fr 1.1fr 1.5fr;column-gap:4px}
+    & .flight-lab-readout dt span:has(+ .flight-lab-abbr) {
+      position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+    }
+    & .flight-lab-abbr {display:inline}
+  }
+  @container flight-bench (width < 15rem) {
+    & .flight-lab-readout {grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  @container flight-bench (max-width:18rem) {
+    & .flight-lab-transport {gap:5px}
+    & .flight-lab-transport [data-flight-action="run"] {min-width:min(5rem,100%);padding-inline:.75rem}
+  }
+  @container flight-strip (min-width:30.5rem) {
+    & .flight-lab-pose {display:none}
+  }
+  @container flight-strip (max-width:19rem) {
+    & .flight-lab-history h3 {flex-basis:100%;margin:0}
+    & .flight-lab-row-tools {grid-column:1/-1}
+    & .flight-lab-unit {min-width:0}
+  }
+  @container flight-strip (width < 17rem) {
+    & .flight-lab-row {grid-template-columns:1.3rem minmax(0,1fr) minmax(0,1.2fr)}
+    & .flight-lab-op {grid-column:2/-1}
+    & .flight-lab-value {grid-column:2;width:100%;max-width:5.5rem}
+    & .flight-lab-unit {grid-column:3}
+    & .flight-lab-pose {display:none}
+  }
+  @media (max-height:680px) and (orientation:portrait) {
+    & .flight-lab-map {max-height:clamp(190px,100svh - 334px,295px)}
+  }
+  @container flight-strip (max-width:13rem) {
+    & .flight-lab-row {grid-template-columns:minmax(44px,1fr) minmax(0,1fr)}
+    & .flight-lab-row > :is(.flight-lab-line,.flight-lab-op,.flight-lab-error) {grid-column:1/-1}
+    & .flight-lab-value {grid-column:1}
+    & .flight-lab-unit {grid-column:2}
+  }
+  @media (max-height:520px) {
+    @container flight-bench (min-width:34rem) and (max-width:51.99rem) {
+      & .flight-lab-stage {display:grid;grid-template-columns:minmax(0,1fr) minmax(17rem,1fr);align-items:center}
+      & .flight-lab-map {grid-column:1;grid-row:1/6;max-height:66svh}
+      & :is(.flight-lab-transport,.flight-lab-readout,.flight-lab-timeline,.flight-lab-status,.flight-lab-view) {
+        grid-column:2;margin-block:0;padding-block:.15rem
+      }
+      & .flight-lab-view {justify-self:center}
+      & .flight-lab-legend {grid-column:1/-1}
+    }
+  }
+  @media (forced-colors:active) {
+    & .flight-lab-destination {fill:Canvas;stroke:Highlight}
+    & .flight-lab-row:has([aria-invalid=true]) {border-inline-start:4px double CanvasText}
+    & :is(button,select,input):focus-visible {outline:3px solid Highlight}
+    & button {border-color:ButtonText}
+  }
+}

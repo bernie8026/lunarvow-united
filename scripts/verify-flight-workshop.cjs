@@ -58,6 +58,7 @@ async function run() {
       const found=lab.locator('[data-flight-action="'+name+'"]');return n===undefined ? found : found.nth(n);
     };
     const op=lab.locator('[data-flight-op]'), amount=lab.locator('[data-flight-value]');
+    const timeline=lab.locator('[data-flight-timeline]'), speed=lab.locator('[data-flight-speed]');
     const craft=lab.locator('[data-flight-craft]'), props=craft.locator('.flight-lab-prop');
     const bladePoses=()=>props.evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).transform));
     const bladesAtRest=()=>props.evaluateAll(nodes=>nodes.every(n=>n.getAnimations().every(a=>a.playState!=='running')));
@@ -79,8 +80,35 @@ async function run() {
     await lab.waitFor();assert.equal(await lab.count(),1);
     assert.deepEqual(await props.evaluateAll(nodes=>nodes.map(n=>n.dataset.spin).sort()),['ccw','ccw','cw','cw'],
       'the aircraft has four propellers, with two counter-rotating pairs');
+    assert(await action('undo').isDisabled()&&await action('redo').isDisabled());
+    assert.equal(await lab.locator('[data-flight-distance]').textContent(),'7');
+    assert.equal(await lab.locator('[data-flight-end]').textContent(),'(3, 4) · 90°');
+    await amount.first().focus();
+    await page.keyboard.press('Control+a');await page.keyboard.type('10');await page.keyboard.press('Tab');
+    await action('undo').click();
+    assert.equal(await amount.first().inputValue(),'4','undo restores the entire numeric edit');
+    await action('redo').click();
+    assert.equal(await amount.first().inputValue(),'10');
+    await action('undo').click();
     await action('example').click();
-    assert((await op.count())>=3,'example is an editable program');
+    assert.equal(await op.count(),8,'example is an editable square');
+    assert.equal(await lab.locator('[data-flight-distance]').textContent(),'16');
+    assert(await action('redo').isDisabled(),'replacing the example starts a new branch of edits');
+    await action('clear').click();
+    assert.equal(await op.count(),0);assert(await timeline.isDisabled());
+    await action('add').focus();await page.keyboard.press('Control+z');
+    assert.equal(await op.count(),8,'the cleared example is recoverable');
+    await page.keyboard.press('Control+Shift+z');assert.equal(await op.count(),0);
+    await action('undo').click();
+    await timeline.press('End');await state('complete');assert.deepEqual(await pose(),[0,0,0]);
+    await action('previous').click();await state('paused');assert.deepEqual(await pose(),[0,0,270]);
+    assert.equal(await timeline.inputValue(),'7');
+    await timeline.press('Home');await state('ready');
+    await timeline.press('ArrowRight');assert.deepEqual(await pose(),[0,4,0]);
+    const recorded=await craft.getAttribute('transform');
+    await action('step').click();await action('previous').click();
+    assert.equal(await craft.getAttribute('transform'),recorded,'scrubbing and stepping agree on the same pose');
+    await action('reset').click();
     while(await op.count()>2) await action('remove',(await op.count())-1).click();
     await setRow(0,'right',90);await setRow(1,'forward',3);
     const beforeAdd=await op.count();
@@ -109,6 +137,13 @@ async function run() {
     await state('invalid');
     assert(await action('run').isDisabled(),'off-grid sequence cannot run');
     assert((await lab.locator('[data-flight-status]').textContent()).trim(),'invalid program explains the problem');
+    assert.equal(await amount.nth(1).getAttribute('aria-invalid'),'true');
+    assert.equal(await lab.locator('.flight-lab-error:visible').count(),1);
+    await action('edit').click();
+    assert(await amount.nth(1).evaluate(n=>document.activeElement===n),'the correction link focuses the first invalid field');
+    await setRow(0,'forward',7);await setRow(1,'forward',4);
+    assert((await lab.locator('.flight-lab-error:visible').textContent()).includes('3'),'the correction includes the available distance');
+    await setRow(0,'forward',10);
     await setRow(1,'back',1);await state('ready');
     // Observe actual motion between waypoints, rather than only inspecting a
     // "playing" flag or endpoint. Compare the painted local blade transforms.
@@ -145,17 +180,31 @@ async function run() {
     await action('reset').click();
     await page.setViewportSize({width:320,height:780});
     await page.emulateMedia({reducedMotion:'reduce'});
-    for(const lang of ['en','ru']) {
+    const speeds=['播放速度','Playback speed','播放速度','再生速度','재생 속도','ความเร็วในการเล่น','Скорость'];
+    let idx=0;
+    for(const lang of ['zh-HK','en','zh-CN','ja','ko','th','ru']) {
       await page.evaluate(lang=>window.__fixtureLanguage(lang),lang);
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(await speed.getAttribute('aria-label'),speeds[idx++]);
       const fits=await lab.evaluate(root=>{
         const controls=[...root.querySelectorAll('input,select,button')].filter(n=>n.getClientRects().length);
         return document.documentElement.scrollWidth<=innerWidth+1 && controls.every(n=>{
-          const r=n.getBoundingClientRect();return r.left>=-1 && r.right<=innerWidth+1 && r.width>0;
+          const r=n.getBoundingClientRect();return r.left>=-1 && r.right<=innerWidth+1 && r.width>=43 && r.height>=43;
         });
       });
       assert(fits,'mobile workshop controls stay in view: '+lang);
     }
+    await page.evaluate(()=>document.documentElement.style.fontSize='200%');
+    assert(await op.first().evaluate(n=>n.getBoundingClientRect().width>=44));
+    assert(await lab.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
+    await speed.selectOption('0.5');
+    await action('run').click();await state('playing');
+    await page.evaluate(()=>document.documentElement.classList.add('portfolio-finder-open'));
+    await state('paused');
+    await page.evaluate(()=>document.documentElement.classList.remove('portfolio-finder-open'));
+    await action('reset').click();
+    await speed.selectOption('2');
     await action('step').click();assert.deepEqual(await pose(),[0,10,0]);
     await action('run').click();await state('playing');
     assert(await bladesAtRest(),'reduced motion disables rotor spin during playback');
@@ -168,11 +217,12 @@ async function run() {
       assert.equal(await page.locator('main').innerHTML(),oldMain('about'));
       await page.evaluate(()=>window.__fixtureNavigate('stem'));
       await lab.waitFor();assert.equal(await lab.count(),1);assert.deepEqual(await pose(),[0,0,0]);
+      assert.equal(await speed.inputValue(),'1');assert(await action('undo').isDisabled());
     }
     assert.deepEqual(await page.evaluate(()=>window.__sensitiveReads),[]);
     assert.deepEqual(errors,[]);assert.deepEqual(offsite,[]);assert.deepEqual(missing,[]);
     await require('./test-route-loader-ui.cjs')(page);
-    console.log('Flight workshop: protected routing, editable commands, bounded playback, languages, mobile and soft-navigation cleanup passed.');
+    console.log('Flight workshop passed routing, history, step controls, bounds, playback, languages, mobile and cleanup checks.');
   } finally {await browser.close();}
 }
 if(require.main===module) run().catch(e=>{console.error(e.stack);process.exitCode=1;});

@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { compile, limits } = require('../../protection/assets/flight-engine.js');
+const { compile, limits, availableCells, createProgram } = require('../../protection/assets/flight-engine.js');
 const cmd = (op, amount) => ({ op, amount });
 const pose = (x, y, heading) => ({ x, y, heading });
 
@@ -44,4 +44,62 @@ test('invalid blocks fail at their own row, without numerical coercion or runnin
   const maximum=Array.from({length:limits.maxCommands},()=>cmd('right',90));
   assert.equal(compile(maximum).states.length, limits.maxCommands+1);
   assert.deepEqual(compile([...maximum,cmd('right',90)]).error,{code:'limit',index:limits.maxCommands});
+});
+
+test('cell hints agree with the compiler in both directions from every reachable grid position', () => {
+  for (let x=-limits.bound; x<=limits.bound; x++) {
+    for (let y=-limits.bound; y<=limits.bound; y++) {
+      for (const heading of [0,90,180,270]) {
+        const route=[];
+        if (y) route.push(cmd(y>0?'forward':'back',Math.abs(y)));
+        route.push(cmd('right',90));
+        if (x) route.push(cmd(x>0?'forward':'back',Math.abs(x)));
+        if (heading!==90) route.push(cmd('right',(heading+270)%360));
+        const current=compile(route).states.at(-1);
+        assert.deepEqual(current,pose(x,y,heading));
+        for (const op of ['forward','back']) {
+          const n=availableCells(current,op);
+          assert(n>=0 && n<=limits.maxDistance);
+          if (n) assert(compile([...route,cmd(op,n)]).ok);
+          assert(!compile([...route,cmd(op,n+1)]).ok);
+        }
+      }
+    }
+  }
+});
+
+test('programme edits are reversible without sharing mutable rows or retaining abandoned changes', () => {
+  const first = [cmd('forward',4)], p=createProgram(first);
+  first[0].amount=9;
+  assert.equal(p.commands[0].amount,4);
+  assert.throws(()=>{p.commands[0].op='left'},TypeError);
+  p.replace([cmd('forward','4')],0);
+  assert(!p.canUndo);
+  for (const value of ['','1','10']) p.replace([cmd('forward',value)],0);
+  p.finishEdit();
+  p.replace([cmd('forward','')],0);
+  p.replace([cmd('forward','10')],0);
+  p.undo();
+  assert.deepEqual(p.commands,[cmd('forward',4)]);
+  assert(!p.canUndo && p.canRedo);
+  p.redo();
+  assert.equal(p.commands[0].amount,'10');
+  p.replace([]);
+  assert.deepEqual(p.commands,[]);
+  p.undo();
+  p.replace([cmd('left',180)]);
+  p.redo();
+  assert(!p.canRedo);
+  assert.deepEqual(p.commands,[cmd('left',180)]);
+});
+
+test('the editor keeps at most 48 changes and never accepts an oversized programme', () => {
+  const p=createProgram([]);
+  p.replace(Array(25).fill(cmd('back',1)));
+  assert(!p.canUndo);
+  for(let i=1;i<=100;i++)p.replace([cmd('forward',String(i))]);
+  for(let i=0;i<60;i++)p.undo();
+  assert.equal(p.commands[0].amount,'52');
+  for(let i=0;i<60;i++)p.redo();
+  assert.equal(p.commands[0].amount,'100');
 });
