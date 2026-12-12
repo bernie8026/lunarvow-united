@@ -12,7 +12,7 @@ const origin = 'https://fixture.test';
 const base = '/lunarvow-united/';
 const endedKey = 'portfolio-protected-ended';
 
-async function session({ idleAfter = 30000, initiallyHidden = false } = {}) {
+async function session({ idleAfter = 30000, initiallyHidden = false, readyState = "complete" } = {}) {
   let now = 1000000, timerId = 0;
   const timers = new Map(), storage = new Map(), messages = [], navigation = [], replayed = [];
   const handlers = { window: new Map(), document: new Map(), worker: new Map() };
@@ -52,6 +52,7 @@ async function session({ idleAfter = 30000, initiallyHidden = false } = {}) {
   html.lang = 'en';
   html.classList = { add: name => classes.add(name), remove: name => classes.delete(name) };
   const document = {
+    readyState,
     hidden: initiallyHidden,
     currentScript: { src: origin + base + 'protected-session.js?v=foreground-1' },
     documentElement: html,
@@ -67,7 +68,7 @@ async function session({ idleAfter = 30000, initiallyHidden = false } = {}) {
   class MessageChannel {
     constructor() {
       this.port1 = { close() {} };
-      this.port2 = { postMessage: data => queueMicrotask(() => this.port1.onmessage?.({ data })) };
+      this.port2 = { postMessage: (data,ports) => queueMicrotask(() => this.port1.onmessage?.({ data,ports })) };
     }
   }
   function worker() {
@@ -80,7 +81,8 @@ async function session({ idleAfter = 30000, initiallyHidden = false } = {}) {
         if (now - this.lastEvent >= idleAfter) this.unlocked = false;
         this.lastEvent = now;
         if (message.type === 'LOCK') this.unlocked = false;
-        const reply = value => ports[0].postMessage({ ok: true, unlocked: value });
+        const reply = value => ports[0].postMessage({ ok: true, unlocked: value },
+          message.type === 'LOCK' && this.receipt ? [this.receipt] : undefined);
         if (message.type === 'STATE' && this.hold) this.pending.push(reply);
         else reply(this.unlocked);
       },
@@ -108,7 +110,7 @@ async function session({ idleAfter = 30000, initiallyHidden = false } = {}) {
   vm.runInNewContext(source, context, { filename: 'protected-session.js' });
   await flush();
   return {
-    document, serviceWorker, storage, messages, navigation, replayed, classes, footer, timers,
+    document, window, serviceWorker, storage, messages, navigation, replayed, classes, footer, timers,
     advance, flush, worker, emit,
     async click(href) {
       const link = new Element();
@@ -125,6 +127,30 @@ async function session({ idleAfter = 30000, initiallyHidden = false } = {}) {
 
 test('published and source session guards match', () => {
   assert.equal(fs.readFileSync(path.join(root, 'docs/protected-session.js'), 'utf8'), source);
+});
+
+test('history verification starts before the deferred router can register the footer', async () => {
+  const page = await session({ readyState: 'interactive' });
+  assert.deepEqual(page.messages, ['STATE']);
+  assert.equal(page.heartbeatCount(), 1);
+  assert.equal(page.footer.children.length, 0);
+  let stopped = false, mountFooter;
+  page.emit('window','popstate',{state:{},stopImmediatePropagation:()=>{ stopped = true; }});
+  await page.flush();
+  assert.equal(stopped, true);
+  assert.deepEqual(page.messages, ['STATE', 'STATE']);
+  page.window.PORTFOLIO_PAGES = {
+    register(name, src, mount) {
+      assert.equal(name,'protected-session');
+      assert.equal(src,page.document.currentScript.src);
+      mountFooter = mount;
+    },
+  };
+  page.emit('document','DOMContentLoaded');
+  assert.equal(typeof mountFooter, 'function');
+  mountFooter({on() {}, cleanup() {}});
+  assert.equal(page.footer.children.length, 1);
+  assert.equal(page.heartbeatCount(), 1);
 });
 
 test('a page opened in the background stays covered until its first visible verification', async () => {
@@ -274,6 +300,29 @@ test('explicit lock cancels a pending click and heartbeat and does not label it 
   assert.equal(page.timers.size, 0);
   assert.equal(worker.unlocked, false);
   assert(page.messages.includes('LOCK'));
+});
+
+test('only an active controller receives the return receipt after the cover and navigation', async () => {
+  for (const path of ['request','broadcast']) {
+    const page=await session();
+    const source=page.serviceWorker.controller;
+    const sent=[];
+    const port={
+      postMessage: message => sent.push([message,page.classes.has('portfolio-session-checking'),page.navigation.length]),
+      close: () => sent.push('closed')
+    };
+    const notice={data:{type:'LOCKED'},ports:[port]};
+    page.emit('worker','message',{...notice,source:page.worker()});
+    assert.deepEqual(sent,[]);
+    assert.deepEqual(page.navigation,[]);
+    if (path==='request') {
+      source.receipt=port;
+      await page.footer.querySelector().handlers.click();
+    } else page.emit('worker','message',{...notice,source});
+    await page.flush();
+    assert.deepEqual(sent,[['RETURNING',true,1],'closed']);
+    assert.equal(page.heartbeatCount(),0);
+  }
 });
 
 test('external, credential-bearing and out-of-scope links never become gate destinations', async () => {

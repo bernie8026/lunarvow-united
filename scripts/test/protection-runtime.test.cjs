@@ -17,11 +17,13 @@ const basePath = '/lunarvow-united/';
 const cli = path.join(root, 'scripts/prepare-protected-site.cjs');
 
 function loadWorker(relative) {
+  const listeners = {};
   const context = vm.createContext({
     URL, Response, Headers, TextDecoder, TextEncoder, ArrayBuffer,
     self: {
       registration: { scope: origin + basePath },
-      addEventListener() {},
+      addEventListener(name, handler) { listeners[name] = handler; },
+      listeners,
     },
     fetch: async () => new Response('<h1>Locked fixture</h1>', {
       headers: { 'Content-Type': 'text/html' },
@@ -32,6 +34,24 @@ function loadWorker(relative) {
 }
 
 for (const relative of ['protection/protected-worker.js', 'docs/protected-worker.js']) {
+  test(`${relative}: only public films use native video range requests`, async () => {
+    const worker = loadWorker(relative);
+    function dispatch(name, method = 'GET') {
+      let response;
+      const request = new Request(origin + basePath + name, { method, headers: { Range: 'bytes=4-10' } });
+      worker.self.listeners.fetch({ request, respondWith(result) { response = result; } });
+      return response;
+    }
+    for (const video of ['assets/anfield-anthem.mp4', 'assets/references/drone-hover.mp4', 'assets/references/studio-lighting-demo.mp4']) {
+      assert.equal(dispatch(video + '?v=2'), undefined);
+      assert.equal(dispatch(video, 'HEAD'), undefined);
+    }
+    for (const video of ['assets/private.mp4', 'assets/references/private.mp4', 'private/assets/anfield-anthem.mp4', 'private.mp4?file=assets/anfield-anthem.mp4']) {
+      assert.equal((await dispatch(video)).status, 401);
+    }
+    assert.equal((await dispatch('assets/anfield-anthem.jpg')).status, 200);
+  });
+
   test(`${relative}: reverification does not reload a fresh gate or an unrelated tab`, async () => {
     const worker = loadWorker(relative);
     const acknowledgements = [], broadcasts = [], navigated = [];
@@ -62,6 +82,258 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.deepEqual(acknowledgements, [true]);
     assert.deepEqual(broadcasts, [['responsive','LOCKED'], ['suspended','LOCKED'], ['leaving','LOCKED']]);
     assert.deepEqual(navigated, ['suspended']);
+  });
+
+  test(`${relative}: slow gate loads do not trigger a second navigation in a responsive tab`, async () => {
+    const worker = loadWorker(relative);
+    const navigated = [], closed = [], receivers = [];
+    worker.MessageChannel = class {
+      constructor() {
+        this.port1 = { close: () => closed.push(this.port1) };
+        this.port2 = { postMessage: data => this.port1.onmessage({data}), close() {} };
+        receivers.push(this.port1);
+      }
+    };
+    const client = (id, acknowledge) => ({
+      id, url:origin + basePath + 'about.html',
+      postMessage(message, ports) {
+        if (id==='closing') throw new Error('Client went away');
+        if (acknowledge) ports[0].postMessage(acknowledge);
+      },
+      async navigate() { navigated.push(id); }
+    });
+    const clients = [client('requester'),client('responsive','RETURNING'),client('closing'),
+      client('suspended'),client('unknown','OTHER')];
+    worker.self.clients = {
+      matchAll:async () => clients,
+      get:async id => id==='closing' ? undefined : clients.find(client=>client.id===id)
+    };
+    worker.setTimeout = (fn, ms) => { assert.equal(ms,100); fn(); };
+    await worker.closeClients(client('reply','RETURNING'),'requester');
+    assert.deepEqual(navigated,['suspended','unknown']);
+    assert.deepEqual(closed,receivers,'the private receipt ports are short-lived');
+  });
+
+  test(`${relative}: simultaneous returns share only the in-flight public entrance`, async () => {
+    const worker = loadWorker(relative);
+    const requests = [];
+    worker.fetch = async (url,options) => {
+      requests.push([url.href,options.cache]);
+      return new Response('gate '+requests.length);
+    };
+    const request = {method:'GET',mode:'navigate',headers:new Headers()};
+    const [one,two,head]=await Promise.all([
+      worker.handle(request,'index.html'),worker.handle(request,'skills.html'),
+      worker.handle({...request,method:'HEAD'},'about.html')
+    ]);
+    assert.deepEqual(requests,[[origin+basePath+'index.html','no-store']]);
+    assert.equal(await one.text(),'gate 1');
+    assert.equal(await two.text(),'gate 1');
+    assert.equal(await head.text(),'');
+    assert.equal(one.headers.get('X-Portfolio-Locked'),'1');
+    assert.equal(two.headers.get('Cache-Control'),'no-store');
+    assert.equal(await (await worker.handle(request,'index.html')).text(),'gate 2');
+    const fetch = worker.fetch;
+    worker.fetch = async () => { throw Error('Offline'); };
+    const failed=await worker.handle(request,'index.html');
+    assert.equal(failed.status,503);
+    worker.fetch=fetch;
+    assert.equal(await (await worker.handle(request,'index.html')).text(),'gate 3');
+  });
+
+  test(`${relative}: native model loads apply only to the eight canonical paths while unlocked`, async () => {
+    const worker = loadWorker(relative);
+    function dispatch(name, method = 'GET') {
+      let response;
+      const request = new Request(origin + basePath + name, {method});
+      worker.self.listeners.fetch({request,respondWith(value) { response = value; }});
+      return response;
+    }
+    const models = Array.from({length:8}, (_,i) => 'assets/skills-0'+(i+1)+'.bin?v=2');
+    for (const name of models) assert.equal((await dispatch(name)).status,401);
+    worker.fixtureFiles = [{path:'index.html',type:'text/html',data:new TextEncoder().encode('<main></main>').buffer}];
+    vm.runInContext('files = receiveFiles(fixtureFiles)',worker);
+    for (const name of models) assert.equal(dispatch(name),undefined);
+    assert(await dispatch(models[0],'HEAD'));
+    for (const name of ['assets/skills-00.bin','assets/skills-09.bin','assets/other.bin']) {
+      assert.equal((await dispatch(name)).status,404);
+    }
+    vm.runInContext('files = null',worker);
+    for (const name of models) assert.equal((await dispatch(name)).status,401);
+  });
+
+  test(`${relative}: reuse matched router styles and registered document controls only`, async () => {
+    const worker = loadWorker(relative);
+    const path = 'assets/navigation.js';
+    const request = { method:'GET' };
+    assert.equal((await worker.handle(request, path)).status, 401);
+    const fixture = `const modules = new Map();
+const loadedScripts = new Set();
+window.PORTFOLIO_PAGES = {};
+function assetURL(value) {
+  const url = new URL(value, root);
+  if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname + "assets/")) throw new Error("Unexpected page asset");
+  return url.href;
+}
+function register(src) { modules.set(src, true); return modules.get(src); }
+function mark(src) { loadedScripts.add(src); }
+function resources(parsed) {
+  return [...parsed.querySelectorAll('script[src]')].map(script => assetURL(script.getAttribute("src")));
+}
+function applyHead(parsed, styles) {
+    const keep = new Set(styles);
+    document.querySelectorAll('link[rel="stylesheet"]').forEach(link => { link.media = keep.has(link) ? "all" : "not all"; });
+    styles.forEach(link => document.head.append(link));
+}`;
+    const file = (path, source) => ({path,type:path.endsWith('.html') ? 'text/html' : 'text/javascript',
+      data:new TextEncoder().encode(source).buffer});
+    async function serve(source) {
+      worker.fixtureFiles = [file('index.html','<main></main>'), file(path,source), file('assets/other.js',source)];
+      vm.runInContext('files = receiveFiles(fixtureFiles)', worker);
+      return (await worker.handle(request, path)).text();
+    }
+    const otherEdition = fixture.replace('function applyHead(', 'function applyDifferentHead(');
+    assert.equal(await serve(otherEdition), otherEdition);
+    const animation = `
+async function navigate(animate, url) {
+  const parsed = parsePage(await getPage(url), url);
+  let activeTransition, routeAnimation;
+  const commit = () => {};
+  if (!animate) return 'still';
+  else if (animate && typeof document.startViewTransition === "function") {
+    activeTransition = document.startViewTransition(commit);
+    return 'snapshot';
+  } else {
+    routeAnimation = document.querySelector("main")?.animate([]);
+    return 'fade';
+  }
+}`;
+    const transition = vm.createContext({
+      window:{}, document:{startViewTransition() {},querySelector:() => null},
+      getPage: target => target, parsePage: target => target
+    });
+    vm.runInContext(await serve(fixture + animation),transition);
+    const scene = selector => selector === '.skills-console [data-lore-canvas]' ? {} : null;
+    const plain = {querySelector:() => null};
+    assert.equal(await transition.navigate(true,plain),'snapshot');
+    transition.window.navigator = {vendor:'Apple Computer, Inc.'};
+    assert.equal(await transition.navigate(true,plain),'fade');
+    assert.equal(await transition.navigate(false,plain),'still');
+    transition.window.navigator = {vendor:'Google Inc.'};
+    assert.equal(await transition.navigate(true,plain),'snapshot');
+    assert.equal(await transition.navigate(true,{querySelector:scene}),'fade');
+    transition.document.querySelector = scene;
+    assert.equal(await transition.navigate(true,plain),'fade');
+    assert.equal(await transition.navigate(false,plain),'still');
+    assert((await serve(fixture + animation.replace('?.animate(', '?.otherAnimation(')))
+      .includes('else if (animate && typeof document.startViewTransition === "function") {'));
+    const source = await serve(fixture);
+    assert.equal(await (await worker.handle(request,'assets/other.js')).text(), fixture);
+    const root = new URL(origin + basePath);
+    const links = [];
+    let moves = 0;
+    const head = {
+      insertBefore(link, before) {
+        moves++;
+        links.splice(links.indexOf(link), 1);
+        links.splice(before ? links.indexOf(before) : links.length, 0, link);
+      }
+    };
+    for (const name of ['shared','detail','entry','late']) links.push({
+      name, parentNode:head, media:'', sheet:{disabled:false},
+      compareDocumentPosition(other) { return links.indexOf(other) > links.indexOf(this) ? 4 : 2; },
+    });
+    const [shared,detail,entry,late] = links;
+    late.media = 'not all';
+    const router = vm.createContext({ URL, root, window:{}, Node:{DOCUMENT_POSITION_FOLLOWING:4},
+      document:{head,querySelectorAll:() => links} });
+    vm.runInContext(source,router);
+    router.applyHead(null,[shared,detail]);
+    assert.equal(moves,0);
+    assert.equal(entry.sheet.disabled,true);
+    assert.equal(detail.sheet.disabled,false);
+    router.applyHead(null,[shared,late,entry]);
+    assert.equal(moves,1);
+    assert.deepEqual(links.filter(n => !n.sheet.disabled).map(n => n.name),['shared','late','entry']);
+    assert.equal(late.media,'all');
+    assert.equal(shared.media,'','an active sheet is left connected and unmodified');
+    router.applyHead(null,[shared,detail]);
+    assert.equal(moves,1);
+    assert.equal(detail.sheet.disabled,false);
+    const lookup = value => router.resources({querySelectorAll:() => [{getAttribute:() => value}]})[0];
+    assert.equal(lookup('assets/detail.js'), origin + basePath + 'assets/detail.js');
+    const session = basePath + 'protected-session.js?v=human-1';
+    assert.throws(() => lookup(session), /Unexpected page asset/);
+    router.mark(origin + session);
+    assert.throws(() => lookup(session), /Unexpected page asset/);
+    router.register(origin + session);
+    assert.equal(lookup(session), origin + session);
+    for (const value of [basePath+'other.js', session+'-other', 'https://other.invalid/assets/page.js']) {
+      assert.throws(() => lookup(value), /Unexpected page asset/);
+    }
+  });
+
+  test(`${relative}: release media in discarded router documents without touching imported players`, async () => {
+    const worker = loadWorker(relative);
+    const fit = source => Buffer.from(worker.fitPortfolioRouter(Buffer.from(source))).toString('utf8');
+    const fixture = `window.PORTFOLIO_PAGES = {};
+  function assetURL(value) { return value; }
+  function applyHead(parsed, styles) { const keep = new Set(styles); }
+  function parsePage(source, url) {
+    const parsed = new DOMParser().parseFromString(source, "text/html");
+    if (!parsed.querySelector("main") || parsed.body.dataset.page !== pageName(url)) throw new Error("Unexpected page response");
+    return parsed;
+  }
+  function validate(source, url) { parsePage(source, url); return source; }
+  async function navigate(url, ticket) {
+    try {
+      const parsed = parsePage(await getPage(url), url);
+      if (ticket !== sequence) return;
+      if (url === 'failed') throw new Error('Failed to prepare');
+      document.body.replaceChildren(...[...parsed.body.childNodes].map(node => document.importNode(node, true)));
+    } finally {
+      if (ticket === sequence) { preparing = false; busy(false); }
+    }
+  }`;
+    for (const changed of ['document.importNode', 'parsePage(source, url); return source;', 'busy(false);']) {
+      const variant = fixture.replace(changed, 'otherEdition');
+      assert.equal(fit(variant), variant);
+    }
+    const copies = [], visible = [];
+    const router = vm.createContext({
+      window:{}, sequence:1, busy() {}, getPage:value => value, pageName:value => value,
+      document:{
+        body:{replaceChildren(...nodes) { visible.splice(0, visible.length, ...nodes); }},
+        importNode(node, deep) {
+          assert(deep && !node.removed);
+          return {...node};
+        },
+      },
+      DOMParser:class {
+        parseFromString(page) {
+          const nodes = ['audio','video'].map(type => ({type, remove() { this.removed = true; }}));
+          copies.push(nodes);
+          return {
+            defaultView:page === 'active' ? {} : null,
+            body:{dataset:{page}, childNodes:nodes},
+            querySelector:() => page !== 'invalid',
+            querySelectorAll(selector) { assert.equal(selector,'audio,video'); return nodes; },
+          };
+        }
+      }
+    });
+    vm.runInContext(fit(fixture), router);
+    assert.equal(router.validate('probe','probe'), 'probe');
+    await router.navigate('complete',1);
+    await router.navigate('superseded',0);
+    await assert.rejects(router.navigate('failed',1), /Failed to prepare/);
+    await assert.rejects(router.navigate('invalid',1), /Unexpected page response/);
+    assert.equal(copies.length,5);
+    assert(copies.flat().every(node => node.removed));
+    assert.equal(visible.length,2);
+    assert(visible.every(node => !node.removed));
+    router.validate('active','active');
+    assert(copies.at(-1).every(node => !node.removed));
   });
 
   test(`${relative}: only the unlocked legacy Skills renderer gets the fitted projection`, async () => {
@@ -165,6 +437,10 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     const entry = (path, type, text) => ({ path, type, data: new TextEncoder().encode(text).buffer });
     worker.fixtureFiles = [
       entry('index.html', 'text/html', '<!doctype html><html><head></head><body><main>Synthetic private home</main></body></html>'),
+      entry('about.html', 'text/html', '<!doctype html><html><head><meta charset="utf-8"><script defer src="./assets/navigation.js?v=4"></script></head><body><main>About</main></body></html>'),
+      entry('projects.html', 'text/html', '<!doctype html><html><head><script src="assets/navigation.js.map" defer></script></head><body><main>Projects</main></body></html>'),
+      entry('skills.html', 'text/html', '<!doctype html><html><head><script src="assets/skills-console.js" defer></script></head><body><main>Skills</main></body></html>'),
+      ...['photography','equipment','stem','education','contact','experience'].map(name => entry(name+'.html','text/html','<html><head></head></html>')),
       entry('lunarvow/index.html', 'text/html', '<!doctype html><head></head><main>Synthetic nested page</main>'),
       entry('assets/example.css', 'text/css', '.synthetic-example{color:blue}'),
     ];
@@ -180,9 +456,47 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       assert(!html.includes('gate-video.js') && !html.includes('gate-background.js'), 'the gate video controller is never injected into private pages');
       assert(html.indexOf(sessionScript) < html.indexOf(uiScript), 'session guard executes before UI enhancements');
       assert(html.indexOf(uiScript) < html.indexOf('</head>'));
+      const topLevel = path === 'index.html';
+      assert.equal(html.includes('assets/portfolio-tools.css'), topLevel);
+      assert.equal(html.includes('assets/portfolio-finder.js'), topLevel);
+      assert.equal(html.includes('assets/portfolio-viewer.js'), topLevel);
+      assert.equal(html.includes('assets/portfolio-viewer.css'), topLevel);
+      assert(!html.includes('assets/reference-film.js'));
+      if (topLevel) assert(html.indexOf(uiScript) < html.indexOf('assets/portfolio-finder.js'));
       const head = await worker.handle({ method: 'HEAD' }, path);
       assert.equal(await head.text(), '');
     }
+    const about = await (await worker.handle({ method:'GET' }, 'about.html')).text();
+    assert(!about.includes('portfolio-viewer.'), 'unrelated chapters do not fetch the image viewer');
+    assert(!about.includes('skill-view.'), 'model controls load only for Skills');
+    assert(!about.includes('chapter-tools.'), 'page-specific tools are not global');
+    for (const chapter of ['experience','education','projects','contact']) {
+      const page=await (await worker.handle({method:'GET'},chapter+'.html')).text();
+      assert.equal(page.split('assets/chapter-tools.js').length,2);
+    }
+    for (const chapter of ['education','projects','experience','contact']) {
+      const page=await (await worker.handle({method:'GET'},chapter+'.html')).text();
+      assert.equal(page.includes('assets/portfolio-viewer.js'),chapter !== 'contact');
+      assert.equal(page.includes('assets/portfolio-viewer.css'),chapter !== 'contact');
+    }
+    assert(!about.includes('reference-film.'), 'unrelated chapters do not load the film controls');
+    for (const chapter of ['photography','equipment','stem']) {
+      const article=await (await worker.handle({method:'GET'},chapter+'.html')).text();
+      assert.equal(article.split('assets/reference-film.js').length,2);
+      assert(article.indexOf('assets/reference-film.js')<article.indexOf('assets/protected-media.js'));
+    }
+    const skills = await (await worker.handle({ method: 'GET' }, 'skills.html')).text();
+    assert(skills.includes('assets/skill-view.css') && skills.includes('assets/skill-view.js'));
+    assert(skills.indexOf('assets/skills-console.js') < skills.indexOf('assets/skill-view.js'));
+    assert(!skills.includes('portfolio-viewer.'));
+    const router = about.indexOf('<script defer src="./assets/navigation.js?v=4"');
+    assert.equal(about.split(sessionScript).length - 1, 1);
+    assert(about.indexOf('<meta charset="utf-8">') < about.indexOf(sessionScript));
+    assert(about.indexOf(sessionScript) < router && router < about.indexOf(uiScript),
+      'install the history guard before the page router, then mount the UI');
+    const projects = await (await worker.handle({ method:'GET' }, 'projects.html')).text();
+    assert(projects.indexOf('assets/navigation.js.map') < projects.indexOf(sessionScript),
+      'a similarly named file is not the page router');
     const css = await worker.handle({ method: 'GET' }, 'assets/example.css');
     assert.equal(await css.text(), '.synthetic-example{color:blue}', 'non-HTML private files are unchanged');
     const invitation = await worker.handle({ method: 'GET', mode: 'navigate' }, 'unlock.html');
@@ -197,6 +511,14 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       'assets/gate-video.js': '/* Synthetic public video controller */',
       'assets/gate-background.js': '/* Synthetic public background controller */',
       'assets/protected-media.js': '/* Synthetic reference media runtime */',
+      'assets/portfolio-tools.css': '/* Synthetic shared controls */',
+      'assets/portfolio-finder.js': '/* Synthetic finder */',
+      'assets/chapter-tools.js': '/* Synthetic chapter helpers */',
+      'assets/portfolio-viewer.js': '/* Synthetic photo viewer */',
+      'assets/portfolio-viewer.css': '/* Synthetic photo viewer styles */',
+      'assets/skill-view.css': '/* Synthetic skills controls */',
+      'assets/skill-view.js': '/* Synthetic skills interface */',
+      'assets/reference-film.js': '/* Synthetic film controls */',
       'assets/reference-media.css': '/* Synthetic reference styles */',
       'assets/reference-photography.js': '/* Synthetic photo module */',
       'assets/reference-equipment.js': '/* Synthetic equipment module */',
@@ -205,6 +527,8 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       'assets/references/drone-hover.mp4': 'synthetic-public-flight-video',
       'assets/anfield-anthem.mp4': 'synthetic-public-video',
       'assets/anfield-anthem.jpg': 'synthetic-public-poster',
+      'assets/anfield-anthem.webp': 'synthetic-efficient-poster',
+      'assets/liverpool-liver-bird-red.svg': 'synthetic-mark',
       'protected-site.json': '{"ciphertext":"synthetic-public-ciphertext"}',
     };
     worker.fetch = async (request, options) => {
@@ -235,6 +559,36 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     }
     assert.equal(requests.length, Object.keys(publicBodies).length * 2);
     assert(requests.every(request => request.cache === 'no-store'));
+  });
+
+  test(`${relative}: offline navigation stays locked, localizes its retry and never echoes a URL`, async () => {
+    const worker = loadWorker(relative);
+    worker.fetch = async () => { throw new Error('Offline'); };
+    for (const [query, language, expected] of [
+      ['zh-HK', 'en', 'zh-HK'], ['en', 'zh-HK', 'en'], ['ru', 'en', 'ru'],
+      ['th', 'ru', 'th'], ['ko', 'en', 'ko'], ['ja', 'en', 'ja'], ['zh-CN', 'en', 'zh-CN'],
+      ['unknown', 'zh-Hans', 'zh-CN'], ['__proto__', 'en-GB', 'en'], ['invalid', 'und', 'zh-HK'],
+    ]) {
+      const request = {
+        method: 'GET', mode: 'navigate', headers: new Headers({ 'Accept-Language': language }),
+        url: origin + basePath + 'projects.html?lang=' + query + '&private=DO_NOT_REFLECT',
+      };
+      const result = await worker.handle(request, 'projects.html');
+      assert.equal(result.status, 503);
+      assert.equal(result.headers.get('X-Portfolio-Locked'), '1');
+      assert.equal(result.headers.get('Cache-Control'), 'no-store');
+      assert.match(result.headers.get('Content-Security-Policy'), /default-src 'none'/);
+      const content = await result.text();
+      assert(content.includes('<html lang="' + expected + '">'));
+      assert.match(content, /<a href="">[^<]+<\/a>/);
+      assert.doesNotMatch(content, /<script\s|<iframe|<input|protected-site|DO_NOT_REFLECT/i);
+      const scripts = [...content.matchAll(/<script>([^<]*)<\/script>/g)];
+      assert.equal(scripts.length, 1);
+      assert.match(scripts[0][1], /location\.reload\(\)/);
+      const hash = crypto.createHash('sha256').update(scripts[0][1]).digest('base64');
+      assert(result.headers.get('Content-Security-Policy').includes("script-src 'sha256-" + hash + "';"));
+      assert.equal(await (await worker.handle({ ...request, method: 'HEAD' }, 'projects.html')).text(), '');
+    }
   });
 
   test(`${relative}: directory links resolve and serve the nested index after unlock`, async () => {
@@ -314,8 +668,10 @@ test('protected builds require and copy nested public runtimes without exposing 
   fs.writeFileSync(path.join(protectionRoot, 'assets/gate-background.js'), videoCode);
   fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.mp4'), 'synthetic-video');
   fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.jpg'), 'synthetic-poster');
+  fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.webp'), 'synthetic-poster');
+  fs.writeFileSync(path.join(protectionRoot, 'assets/liverpool-liver-bird-red.svg'), '<svg/>');
   assert.throws(() => prepareProtectedSite(options), /Protection runtime is incomplete/, 'reference chapter runtimes must also be present');
-  for (const name of ['industrial.css','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
+  for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','chapter-tools.js','portfolio-viewer.js','portfolio-viewer.css','skill-view.css','skill-view.js','reference-film.js','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
   prepareProtectedSite(options);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/protected-ui.js'), 'utf8'), uiCode);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/gate-video.js'), 'utf8'), videoCode);

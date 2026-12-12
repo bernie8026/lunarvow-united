@@ -6,10 +6,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { chromium } = require('playwright');
+const { viewerInteractions, viewerNavigation } = require('./verify-portfolio-viewer.cjs');
 const root = path.resolve(__dirname, '..');
 const prefix = '/lunarvow-united/';
 const locales = ['zh-HK', 'en', 'zh-CN', 'ja', 'ko', 'th', 'ru'];
 const pages = ['photography', 'equipment', 'stem'];
+const creditSource = require('../protection/assets/references/sources.json');
 const onePixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 const mime = { '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 
@@ -19,14 +21,14 @@ function oldMain(name, svgRoots = false) {
   if (name === 'stem') {
     const assembly = `<svg ${svgRoots ? 'data-stem-assembly' : ''} viewBox="0 0 800 450"><g data-stem-layer transform="translate(400 140)"><rect width="100" height="30"/></g><g data-stem-layer transform="translate(400 230)"><rect width="80" height="30"/></g></svg>`;
     const map = `<svg ${svgRoots ? 'data-flight-map' : ''} viewBox="0 0 800 450"><g data-flight-drone transform="translate(100 100)"><circle r="20"/></g><g data-flight-waypoint tabindex="0" transform="translate(100 100)"><circle r="14"/></g></svg>`;
-    return `<section data-fixture-old="assembly"><h1>Original synthetic STEM chapter</h1>${svgRoots ? assembly : `<div data-stem-assembly>${assembly}</div>`}</section><section data-fixture-old="flight">${svgRoots ? map : `<div data-flight-map>${map}</div>`}<button data-flight-add>Add</button><button data-flight-play>Play</button><button data-flight-reset>Reset</button><input data-flight-scrub type="range" min="0" max="100" value="0"></section>`;
+    return `<section data-fixture-old="assembly" id="drone-reference"><h1>Original synthetic STEM chapter</h1>${svgRoots ? assembly : `<div data-stem-assembly>${assembly}</div>`}</section><section data-fixture-old="flight">${svgRoots ? map : `<div data-flight-map>${map}</div>`}<button data-flight-add>Add</button><button data-flight-play>Play</button><button data-flight-reset>Reset</button><input data-flight-scrub type="range" min="0" max="100" value="0"></section>`;
   }
   return '<section data-fixture-old="unrelated"><h1>Untouched synthetic page</h1><p>Unrelated chapter.</p></section>';
 }
 
 function fixture(name, svgRoots = false) {
   const allMarkup = Object.fromEntries([...pages, 'about'].map(page => [page, oldMain(page, svgRoots)]));
-  return `<!doctype html><html lang="zh-HK"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;background:#07101b;color:#edf6ff;font:16px/1.6 system-ui;--ink:#edf6ff;--muted:#a8bdcc;--signal:#54c8ff;--line:#62778a;--bg:#07101b}body[data-theme=light]{background:#f4f7fa;color:#102133;--ink:#102133;--muted:#456;--bg:#f4f7fa}.masthead,.footer{padding:18px 24px}.main-nav{display:flex;flex-wrap:wrap;gap:8px 14px}.main-nav a{color:inherit}main{max-width:1200px;margin:auto;padding:24px}svg{width:100%;max-height:550px}button{min-height:44px}img{max-width:100%}[hidden]{display:none!important}</style><link rel="stylesheet" href="assets/industrial.css"><script src="assets/protected-media.js?v=reference-test" defer></script></head><body data-page="${name}" data-theme="dark"><header class="masthead"><nav id="main-nav" class="main-nav">${[...pages, 'about'].map((page, i) => `<a href="${page}.html" data-internal><span class="nav-index">0${i + 1}</span><span data-i18n="fixtureNav">${page}</span></a>`).join('')}</nav></header><main id="main" tabindex="-1">${allMarkup[name]}</main><footer class="footer">Shared original footer fixture</footer><form id="fixture-auth" hidden><input id="site-password" type="password"></form><script>
+  return `<!doctype html><html lang="zh-HK"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;background:#07101b;color:#edf6ff;font:16px/1.6 system-ui;--ink:#edf6ff;--muted:#a8bdcc;--signal:#54c8ff;--line:#62778a;--bg:#07101b}body[data-theme=light]{background:#f4f7fa;color:#102133;--ink:#102133;--muted:#456;--bg:#f4f7fa}.masthead,.footer{padding:18px 24px}.main-nav{display:flex;flex-wrap:wrap;gap:8px 14px}.main-nav a{color:inherit}main{max-width:1200px;margin:auto;padding:24px}svg{width:100%;max-height:550px}button{min-height:44px}img{max-width:100%}[hidden]{display:none!important}</style><link rel="stylesheet" href="assets/industrial.css"><link rel="stylesheet" href="assets/portfolio-viewer.css"><script src="assets/portfolio-viewer.js" defer></script><script src="assets/reference-film.js" defer></script><script src="assets/protected-media.js?v=reference-test" defer></script></head><body data-page="${name}" data-theme="dark"><header class="masthead"><nav id="main-nav" class="main-nav">${[...pages, 'about'].map((page, i) => `<a href="${page}.html" data-internal><span class="nav-index">0${i + 1}</span><span data-i18n="fixtureNav">${page}</span></a>`).join('')}</nav></header><main id="main" tabindex="-1">${allMarkup[name]}</main><footer class="footer">Shared original footer fixture</footer><form id="fixture-auth" hidden><input id="site-password" type="password"></form><script>
 window.__fixtureEqOriginal=document.querySelector("[data-eq-stage]")?.outerHTML;window.__fixtureChrome={header:document.querySelector(".masthead").outerHTML,footer:document.querySelector(".footer").outerHTML};window.__fixtureMarkup=${JSON.stringify(allMarkup)};window.__fixtureScopeCleanups=[];window.__fixtureModules=[];window.__sensitiveReads=[];window.__fixtureOldReferences=[...document.querySelector('#main').children];window.PORTFOLIO_TEXT={};
 const trap=name=>{window.__sensitiveReads.push(name);throw new Error('Private API read: '+name)};
 for(const name of ['localStorage','sessionStorage'])Object.defineProperty(window,name,{configurable:true,get(){return trap(name)}});
@@ -147,6 +149,97 @@ async function retained(page, name) {
   } else assert(result.old.every(node => node.hidden && node.marked && !node.visible), name + ' old chapter is hidden without deletion');
 }
 
+async function mediaCredits(page, name) {
+  const panel = page.locator('[data-reference-media] details.ref-credits');
+  const originals = Object.values(creditSource);
+  const edits = new Map();
+  const originalLang = await page.evaluate(() => document.documentElement.lang);
+  await page.setViewportSize({width:320,height:568});
+  await panel.evaluate(node => {
+    document.documentElement.style.fontSize = '200%';
+    node.open = true;
+  });
+  for (const lang of locales) {
+    await page.evaluate(lang => window.__fixtureLanguage(lang), lang);
+    await frame(page);
+    const rows = await panel.locator('[data-ref-file]').evaluateAll(items => items.map(item => {
+      const links = [...item.querySelectorAll('a')];
+      return {file:item.dataset.refFile, author:item.querySelector('strong').textContent,
+        changes:item.querySelector('.ref-credit-note').textContent,
+        text:links.map(link => link.textContent), urls:links.map(link => link.href),
+        isolated:links.every(link => link.target === '_blank' &&
+          link.relList.contains('noopener') && link.relList.contains('noreferrer')),
+        usable:links.every(link => {
+          const box = link.getBoundingClientRect();
+          return link.getAttribute('aria-label')?.includes(link.textContent) && box.height >= 44 &&
+            box.width >= 44 && box.left >= -1 && box.right <= innerWidth + 1 &&
+            link.scrollWidth <= link.clientWidth + 2;
+        })};
+    }));
+    assert.equal(rows.length, {photography:5, equipment:2, stem:4}[name]);
+    for (const row of rows) {
+      const original = originals.find(item => item.file === row.file);
+      const label = name + '/' + lang + '/' + row.file;
+      assert(original && row.isolated && row.usable, label + ' accessible source and licence links');
+      assert.equal(row.author, original.author);
+      assert.deepEqual(row.text, [original.title,original.license]);
+      assert.deepEqual(row.urls, [original.source,original.license_url].map(url => new URL(url).href));
+      assert(row.changes.length > 10);
+      if (lang === 'en') {
+        assert(row.changes.includes(original.changes));
+        if (row.file === creditSource.hover.file) assert(row.changes.includes(creditSource['hover-poster'].changes));
+      }
+      if (!edits.has(row.file)) edits.set(row.file, new Set());
+      edits.get(row.file).add(row.changes);
+    }
+  }
+  for (const set of edits.values()) assert.equal(set.size, locales.length);
+  await panel.evaluate((node, lang) => {
+    node.open = false;
+    document.documentElement.style.removeProperty('font-size');
+    window.__fixtureLanguage(lang);
+  }, originalLang);
+}
+
+async function enlargedControls(page, name) {
+  // Match the site-wide form rule still used by some chapter templates.
+  const legacy = await page.addStyleTag({content:'select { width: 100% }'});
+  const lang = await page.evaluate(() => document.documentElement.lang);
+  await page.evaluate(() => window.__fixtureLanguage('ru'));
+  for (const [width, zoom] of [[320, 200], [390, 100], [568, 200]]) {
+    await page.setViewportSize({width, height: 810});
+    await page.evaluate(value => { document.documentElement.style.fontSize = value + '%'; }, zoom);
+    await frame(page);
+    const label = name + '/' + width + '/' + zoom + '%';
+    const controls = page.locator('.ref-film-tools :is(button, select), .ref-photo-controls .ref-button,' +
+      '.flight-workshop-jump, .ref-stem-part-heading, .ref-stem-lab-figure');
+    const clipped = await controls.evaluateAll(nodes => nodes.flatMap(node => {
+      const r = node.getBoundingClientRect();
+      if (!r.width) return [];
+      if (r.left < -1 || r.right > document.documentElement.clientWidth + 1 ||
+          node.scrollWidth > node.clientWidth + 2 ||
+          (node.hasAttribute('data-ref-photo-direction') && r.height > 88)) {
+        return [node.className || node.dataset.film];
+      }
+      return [];
+    }));
+    assert.deepEqual(clipped, [], label + ' keeps controls and images within the page');
+    if (name === 'photography') {
+      for (const direction of ['previous','next']) {
+        const copy = page.locator('.ref-photo-controls [data-ref-copy="' + direction + '"]');
+        const text = (await copy.textContent()).trim();
+        assert(text && await page.locator('.ref-photo-controls').getByRole('button', {name:text, exact:true}).count() === 1,
+          label + ' retains accessible ' + direction + ' control');
+      }
+    }
+  }
+  await legacy.evaluate(style => style.remove());
+  await page.evaluate(lang => {
+    document.documentElement.style.removeProperty('font-size');
+    window.__fixtureLanguage(lang);
+  }, lang);
+}
+
 async function photoHeading(page, lang, width) {
   const expected = lang === 'zh-HK' ? ['由眼神，', '到角色嘅故事。'] : ['从眼神，', '到角色的故事。'];
   const label = 'photography/' + lang + '/' + width;
@@ -187,6 +280,28 @@ async function photoInteractions(page) {
   assert.equal(await root.locator('[data-ref-photo-slide]:visible').count(), 1);
   async function split(value) { await root.locator('#ref-photo-compare').evaluate((node, value) => { node.value = value; node.dispatchEvent(new Event('input', { bubbles: true })); }, String(value)); return root.locator('.ref-photo-cool').evaluate(node => getComputedStyle(node).clipPath); }
   const first = await split(18), second = await split(82); assert.notEqual(first, second, 'comparison changes rendered clip'); assert.equal(await split(18), first, 'comparison reverses precisely');
+  const slider = root.locator('#ref-photo-compare'), picture = root.locator('.ref-photo-comparison');
+  for (const value of ['100','0','50']) {
+    const preset = root.locator('[data-ref-split="' + value + '"]');
+    await preset.click();
+    assert.equal(await slider.inputValue(), value);
+    assert.equal(await preset.getAttribute('aria-pressed'), 'true');
+    assert.equal(await picture.locator('.ref-photo-handle').isVisible(), value === '50');
+  }
+  await picture.evaluate(node => node.scrollIntoView({block:'center',behavior:'instant'}));
+  const rect = await picture.boundingBox();
+  await page.mouse.move(rect.x + rect.width * .25, rect.y + rect.height * .5);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + rect.width * .73, rect.y + rect.height * .6, {steps:8});
+  await page.mouse.up();
+  assert(Math.abs(Number(await slider.inputValue()) - 73) < 2, 'direct dragging and range use the same coordinates');
+  assert.match(await slider.getAttribute('aria-valuetext'), /7[234]%/);
+  await slider.focus();
+  await page.keyboard.press('Home');
+  assert.equal(await slider.inputValue(), '0');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await slider.inputValue(), '1');
+  await split(50);
   assert.equal(await root.locator('svg').count(), 0, 'new photography uses actual images rather than drawn scene');
   await decoded(page);
 }
@@ -201,6 +316,59 @@ async function stemInteractions(page) {
   assert.equal(await root.locator('svg').count(), 0, 'new STEM uses actual photographs and footage');
 }
 
+async function frameControls(page, name, video) {
+  const tools = page.locator('[data-ref-film-tools]');
+  const button = key => tools.locator('[data-film="'+key+'"]');
+  const count = name === 'stem' ? 256 : 204;
+  const atFrame = async index => {
+    await page.waitForFunction(index => {
+      const v=document.querySelector('[data-ref-video]'), controls=document.querySelector('[data-ref-film-tools]');
+      return v.paused && !v.seeking && v.readyState>=2 && !controls.hasAttribute('aria-busy') &&
+        Math.floor(v.currentTime/v.duration*Number(v.dataset.refFrames))===index;
+    },index);
+    await frame(page);
+    assert.equal(await tools.locator('.ref-film-counter span').first().textContent(),(index+1)+' / '+count);
+  };
+  const pixels = () => video.evaluate(video => {
+    const canvas=document.createElement('canvas');
+    canvas.width=48; canvas.height=27;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(video,0,0,48,27);
+    return Array.from(ctx.getImageData(0,0,48,27).data);
+  });
+  assert.equal(await tools.count(),1);
+  assert.equal(await video.getAttribute('preload'),'none');
+  assert.equal(await video.getAttribute('data-ref-frames'),String(count));
+  await button('next').click();
+  assert(await video.evaluate(v=>v.paused),'stepping pauses native playback');
+  await video.evaluate(v=>{v.currentTime=0});
+  await atFrame(0);
+  const first = await pixels();
+  await button('next').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await atFrame(5);
+  await tools.evaluate(n=>{for(let i=0;i<9;i++)n.querySelector('[data-film="next"]').click()});
+  await atFrame(14);
+  assert.notDeepEqual(await pixels(),first,'the actual video frame advances');
+  await button('previous').click();await atFrame(13);
+  await video.evaluate(v=>{v.currentTime=v.duration-.012});
+  await atFrame(count-1);
+  await button('previous').click();await atFrame(count-2);
+  await video.evaluate(v=>{v.currentTime=0});
+  await atFrame(0);
+  assert.deepEqual(await pixels(),first,'the original first frame can be recovered after a backwards seek');
+  await button('repeat').click();
+  assert.equal(await video.evaluate(v=>v.loop),false);
+  assert.equal(await button('repeat').getAttribute('aria-pressed'),'false');
+  await button('repeat').click();
+  assert.equal(await video.evaluate(v=>v.loop),true);
+  await button('speed').selectOption('0.25');
+  assert.equal(await video.evaluate(v=>v.playbackRate),.25);
+  await video.evaluate(v=>{v.playbackRate=1.25});
+  await page.waitForFunction(()=>document.querySelector('[data-film="speed"]').value==='1.25');
+  await button('speed').selectOption('1');
+}
+
 async function videoBehavior(page, name) {
   const video = page.locator('[data-reference-media="' + name + '"] video[data-ref-video]').first();
   assert.equal(await video.count(), 1, name + ' contains native reference footage');
@@ -213,6 +381,11 @@ async function videoBehavior(page, name) {
   assert(await video.evaluate(node => node.muted), name + ' moving footage stays muted');
   await video.evaluate(node => node.pause());
   await frame(page); assert(await video.evaluate(node => node.paused), name + ' user pause is retained');
+  await frameControls(page, name, video);
+  await video.evaluate(node => node.play());
+  await page.evaluate(()=>document.documentElement.classList.add('portfolio-finder-open'));
+  await page.waitForFunction(()=>document.querySelector('[data-ref-video]').paused);
+  await page.evaluate(()=>document.documentElement.classList.remove('portfolio-finder-open'));
   await video.evaluate(node => node.play());
   await page.locator('main').evaluate(node => { node.inert = true; });
   await page.waitForFunction(selector => { const v = document.querySelector(selector); return v.paused && v.muted; }, '[data-reference-media="' + name + '"] video[data-ref-video]');
@@ -226,7 +399,50 @@ async function videoBehavior(page, name) {
   await page.evaluate(() => { window.__fixtureDetachedVideo = document.querySelector('[data-reference-media] video[data-ref-video]'); });
 }
 
+async function interruptedFilm(page, base) {
+  await page.emulateMedia({ reducedMotion:'reduce' });
+  const route = /\/assets\/references\/studio-lighting-demo\.mp4(?:\?|$)/;
+  let attempts = 0;
+  const unavailable = request => {
+    attempts++;
+    return request.fulfill({ status:503, contentType:'text/plain', body:'Offline fixture' });
+  };
+  await page.route(route,unavailable);
+  await page.goto(base+'photography.html');
+  await mount(page,'photography');
+  const video=page.locator('[data-ref-video]'), next=page.locator('[data-film="next"]');
+  await video.scrollIntoViewIfNeeded();
+  await page.waitForFunction(()=>document.querySelector('[data-ref-video]').poster);
+  assert.equal(attempts,0,'no movie bytes before the first interaction in reduced motion');
+  await next.click();
+  const retry=page.locator('[data-film="retry"]');
+  await retry.waitFor();
+  assert(attempts>0);
+  assert.equal(await page.locator('[data-ref-media-error]:visible').count(),1);
+  await page.evaluate(()=>window.__fixtureLanguage('en'));
+  await frame(page);
+  assert.equal(await retry.textContent(),'Try again');
+  await page.unroute(route,unavailable);
+  await retry.click();
+  await page.waitForFunction(()=>{
+    const v=document.querySelector('[data-ref-video]');
+    return v && !v.paused && !v.error && v.readyState>=2 && v.currentTime>0;
+  });
+  assert(await next.isVisible());
+  assert(!await retry.isVisible());
+  assert.equal(await page.locator('[data-ref-media-error]:visible').count(),0);
+  await video.evaluate(v=>v.pause());
+  await page.emulateMedia({ reducedMotion:'no-preference' });
+}
+
 async function cleanupAndNavigate(page, next) {
+  // As in the portfolio router, sheets not in the next HTML head are inactive.
+  await page.locator('link[data-reference-styles]').evaluateAll((links, legacy) => {
+    for (const link of links) {
+      if (!legacy && link.sheet) link.sheet.disabled = true;
+      else link.media = 'not all';
+    }
+  }, next === 'about' || next === 'photography');
   await page.evaluate(next => { window.__fixtureNavigate(next); }, next);
   if (next === 'about') {
     await frame(page);
@@ -234,7 +450,13 @@ async function cleanupAndNavigate(page, next) {
     assert.equal(await page.locator('main').innerHTML(), oldMain('about'));
     const stopped = await page.evaluate(() => !window.__fixtureDetachedVideo || (window.__fixtureDetachedVideo.paused && window.__fixtureDetachedVideo.muted));
     assert(stopped, 'disposed video cannot keep audio or playback running');
-  } else { await mount(page, next); assert.equal(await page.locator('[data-reference-media]').count(), 1, 'one helper mounts after soft navigation'); }
+  } else {
+    await mount(page, next);
+    assert.equal(await page.locator('[data-reference-media]').count(), 1, 'one helper mounts after soft navigation');
+    assert.equal(await page.locator('link[data-reference-styles]').evaluate(link =>
+      (!link.media || matchMedia(link.media).matches) && link.sheet?.disabled === false),
+      true, 'the shared reference styles are active on the new page');
+  }
 }
 
 async function restoreOriginals(page) {
@@ -266,6 +488,74 @@ async function screenshot(page, name, mobile) {
   }
 }
 
+async function sectionsAfterLoad(page, base) {
+  await page.setViewportSize({width:390, height:844});
+  for (const [name, id] of [['photography','ref-photo-compare-title'], ['equipment','lighting-notes'], ['stem','drone-reference']]) {
+    await page.goto(base + name + '.html#' + id);
+    await mount(page, name);
+    const target = page.locator('#' + id);
+    assert.equal(await target.count(), 1);
+    assert(await target.isVisible(), id + ' is a visible destination');
+    // A reload can restore the entrance's offset after chapter setup.
+    await page.evaluate(() => scrollTo({top:0, behavior:'instant'}));
+    await page.reload({waitUntil:'load'});
+    await mount(page, name);
+    await page.waitForFunction(id => {
+      const bounds = document.getElementById(id)?.getBoundingClientRect();
+      return bounds?.height && bounds.y >= -1 && bounds.y < innerHeight - 40;
+    }, id);
+    assert.equal(new URL(page.url()).hash, '#' + id);
+    if (name === 'stem') {
+      await restoreOriginals(page);
+      assert.equal(await page.locator('[data-fixture-old="assembly"]#drone-reference').count(), 1);
+    }
+  }
+  // A visitor scrolling before the images arrive takes precedence.
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  const pattern = '**/reference-photography.js*';
+  const pause = async route => { await hold; await route.fallback(); };
+  await page.route(pattern, pause);
+  try {
+    const url = base + 'photography.html#ref-photo-details-title';
+    const requested = page.waitForRequest(pattern);
+    await page.goto(url, {waitUntil:'domcontentloaded'});
+    await requested;
+    await page.evaluate(() => window.dispatchEvent(new WheelEvent('wheel', {deltaY:3})));
+    release();
+    await mount(page, 'photography'); await page.waitForLoadState('load'); await frame(page);
+    assert(await page.evaluate(() => scrollY < 2), 'delayed media respects the new scroll position');
+  } finally {
+    release();
+    await page.unroute(pattern, pause);
+  }
+  // A browser can preserve just the first line of a linked section after
+  // verification. Reproduce that late offset on a short, wide phone.
+  await page.setViewportSize({ width:667, height:375 });
+  await page.addInitScript(() => {
+    if (location.hash !== '#reading-start') return;
+    window.addEventListener('load', () => {
+      const main = document.querySelector('main');
+      const target = document.createElement('section');
+      target.id = 'reading-start';
+      target.textContent = 'Linked section';
+      target.style.cssText = 'margin-top:130vh; min-height:150vh';
+      main.append(target);
+      requestAnimationFrame(() => {
+        window.scrollBy({top:target.getBoundingClientRect().top - innerHeight + 55, behavior:'instant'});
+        window.__initialSectionTop = target.getBoundingClientRect().top;
+      });
+    }, {once:true});
+  });
+  await page.goto(base + 'about.html#reading-start');
+  await frame(page);
+  await frame(page);
+  const position = await page.evaluate(() => [window.__initialSectionTop, document.querySelector('#reading-start').getBoundingClientRect().top]);
+  assert(Math.abs(position[0] - 320) <= 1, 'only the first line was visible');
+  assert(position[1] >= -1 && position[1] < 180, 'a deep link exposes enough room to begin reading');
+  await page.setViewportSize({width:1440, height:1000});
+}
+
 async function run() {
   let browser, server; const errors = [], blocked = [], missing = []; let cases = 0;
   server = http.createServer((request, response) => {
@@ -293,15 +583,18 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });
     await context.route('**/*', route => { const url = new URL(route.request().url()); if (url.origin === origin) return route.continue(); blocked.push(route.request().method() + ' ' + url.href); return route.abort('blockedbyclient'); });
     const page = await context.newPage(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
+    await sectionsAfterLoad(page, origin + prefix);
+    await interruptedFilm(page, origin + prefix);
     for (const name of pages) {
       await page.goto(origin + prefix + name + '.html', { waitUntil: 'load' });
       await mount(page, name); await decoded(page); await retained(page, name);
-      const languageContent = new Set();
+      const languageContent = new Set(), frameLabels = new Set();
       for (const lang of locales) {
         await page.evaluate(lang => window.__fixtureLanguage(lang), lang); await frame(page);
         const copy = await page.locator('[data-reference-media] [data-ref-copy]').evaluateAll(nodes => nodes.map(node => node.textContent.trim()));
         assert(copy.length > 0 && copy.every(Boolean), name + '/' + lang + ' translated copy is populated');
         languageContent.add(copy.join('|'));
+        frameLabels.add(await page.locator('[data-film="next"]').getAttribute('aria-label'));
         if (lang === 'zh-HK') {
           // The real late-loaded chapter styles must not bring back a separate theme.
           for (const [theme, bodyColour] of [
@@ -324,23 +617,33 @@ async function run() {
         }
       }
       assert.equal(languageContent.size, 7, name + ' has seven distinct translated versions');
+      assert.equal(frameLabels.size, 7, name + ' translates the frame controls');
+      await enlargedControls(page, name);
+      await mediaCredits(page, name);
       await page.setViewportSize({ width: 1440, height: 1000 });
       if (name === 'equipment') await equipmentReadingSpace(page);
       if (name === 'photography') await photoInteractions(page);
       if (name === 'stem') await stemInteractions(page);
+      await viewerInteractions(page, name);
       await videoBehavior(page, name);
       if (name !== 'equipment') await screenshot(page, name, false);
       await screenshot(page, name, true);
       await restoreOriginals(page);
       await cleanupAndNavigate(page, 'about');
       await cleanupAndNavigate(page, name); await retained(page, name);
-      await cleanupAndNavigate(page, name); await retained(page, name);
+      const prepared = await page.evaluate(name => {
+        window.__fixtureNavigate(name);
+        return document.querySelector('[data-reference-media]')?.dataset.referenceMedia;
+      }, name);
+      assert.equal(prepared, name, 'revisiting a chapter restores its height before the router scrolls');
+      await retained(page, name);
     }
     // SVG-root and container-root fixtures both exercise complete replacement,
     // without relying on unknown encrypted wrapper class names.
     await page.goto(origin + prefix + 'stem.html?svg-roots', { waitUntil: 'load' }); await mount(page, 'stem'); await retained(page, 'stem');
     await cleanupAndNavigate(page, 'photography'); await photoInteractions(page);
     await cleanupAndNavigate(page, 'equipment'); await retained(page, 'equipment');
+    await viewerNavigation(page);
     await cleanupAndNavigate(page, 'about');
     assert.deepEqual(errors, []); assert.deepEqual(blocked, []); assert.deepEqual(missing, []);
     console.log(JSON.stringify({ layoutCases: cases, languages: locales, pages, syntheticCurrentContracts: true, actualEncryptedMarkupTested: false, productionLogin: false }));

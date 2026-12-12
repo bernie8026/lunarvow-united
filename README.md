@@ -3,6 +3,29 @@
 The existing GitHub Pages address and page routes are retained. The published
 `docs/` directory contains a Cloudflare Turnstile gate, its runtime and one encrypted site
 archive. Original pages, scripts, styles and images are inside that archive.
+The gate artwork, shared interface code, particle models, reference media
+and their credits are public files.
+
+## Visiting the portfolio
+
+Open [Lunar Vow United](https://bernie8026.github.io/lunarvow-united/).
+Turnstile may verify the browser automatically or display a checkbox. After
+verification the browser opens the requested page, including links to
+[the STEM workshop](https://bernie8026.github.io/lunarvow-united/stem.html#flight-lab).
+Use the footer verification button to close the session across tabs.
+
+| Task | Controls |
+| --- | --- |
+| Find a page or heading | Choose Search, press `/`, or use `Ctrl+K` or `⌘K`. Filter by pages or the current page. Use the arrow keys and Enter to open a result. |
+| Inspect a photo | Choose the expand icon. Swipe or use Left and Right to browse. Pinch or use `+` and `-` to zoom up to 4×. The arrows pan a magnified image. Press `0` to fit it again. |
+| Compare colours | Drag the split in Photography, switch between the three presets, or use the slider with the keyboard. |
+| Study a short film | Use the native playback controls, move a frame at a time, change speed from 0.25× to 2× or switch repeat on and off. |
+| Inspect a Skills model | Drag to turn it or use the arrow keys. In the expanded view, pinch or use `+` and `-` to zoom. Use Shift with the arrows to pan, Page Up and Page Down to change models, or `0` to reset. |
+| Review a STEM route | Edit the grid instructions, step through them, scrub the timeline or change playback speed. Use Undo and Redo to revisit recent edits. |
+
+Escape closes the active viewer or search. The search works locally with
+chapter links, headings and course titles. Queries stay out of URLs and
+browser storage. Keyboard shortcuts leave text fields alone.
 
 ## Local source and access configuration
 
@@ -43,11 +66,16 @@ account, registered device or passkey. The Worker must verify a fresh token
 before returning the key for this portfolio. The original Lunar Vow site keeps
 its independent password, passkeys, archive and IP policy.
 
-To update only the verification UI while preserving the encrypted publication,
-edit `protection/` and run `node scripts/sync-verification-gate.cjs`. This refreshes
-the existing HTML routes and three runtimes without the private key or source.
-Use `--check` to check for stale files. Deploy the [Worker](cloudflare/README.md)
-before publishing the new entry points.
+To edit the public interface while preserving the encrypted publication,
+edit `protection/` and run `node scripts/sync-verification-gate.cjs`. This updates
+the HTML routes, service worker, session guard and the explicitly listed scripts,
+styles and binary assets without the private key or source. Use `--check` to
+detect stale copies. List new runtime files in the sync script and update the
+service worker's routing rules and the full build's required assets as needed.
+The [verification service](cloudflare/README.md)
+is deployed independently. A UI release uses the existing service.
+
+### Private source layout
 
 The homepage is authored in `public/index.html` and `public/assets/home*`.
 The personal profile is in `public/about.html` and `public/assets/about-apple*`;
@@ -55,8 +83,9 @@ both pages share `public/assets/apple-shell.css` for page colours and footer typ
 All eleven pages use the same navigation in `public/assets/theme.css`: a numbered
 left rail above 1000px, and an expandable top menu on narrower screens.
 They use large typography, subject-specific motion, seven-language copy and
-responsive light/dark layouts. These source files remain local;
-the published update is included only in the encrypted archive. Each build
+responsive light/dark layouts. The complete pages remain local and ship in
+the encrypted archive. The public runtime enhances recognised structures after
+the browser opens the archive. Each full build
 also changes the worker revision so browser update checks can discard an old
 in-memory publication and require fresh verification.
 
@@ -122,6 +151,33 @@ with a centred introduction followed by the web project. The Experience film
 is presented in monochrome, with the animated text decoration switched off.
 These styles leave the print layout and the nested archive alone.
 
+The worker adds `portfolio-finder.js` and `portfolio-tools.css` to portfolio
+pages. The finder reads the current navigation, footer and visible headings.
+It reuses the existing links so language choices, history and section
+destinations survive a search. The browser's Back and Forward controls can
+restore recent reading positions during the same visit.
+
+`chapter-tools.js` loads only on the pages it enhances. Education can expand
+or collapse courses and reveal a course found by search. Projects can clear
+the current filters and keep the close button reachable in a long detail
+view. Experience mirrors the site's motion control near the background film.
+On the local contact composer, editing a prepared draft hides its obsolete
+preview until the visitor prepares a new one. The helper tracks that change
+as a boolean and adds no network request or saved draft.
+
+`portfolio-viewer.js` adds a native dialog to supported image layouts on
+Home, Experience, Education, Projects, Photography, Equipment and STEM.
+It skips linked images and existing interactive product controls. The viewer
+uses the visible group of images, restores focus on close and clears its
+contents when the session is locked.
+
+The service worker recognises a specific version of `assets/navigation.js`.
+For that version, it keeps loaded styles in place on route changes, reuses
+the registered session guard, and uses the router's existing fade or slide
+on WebKit and during live canvas transitions. When changing the private
+router, carry these behaviours into its source and recheck Back, Forward
+and direct links before retiring the adapter.
+
 Chapter 04 (Skills) keeps its Endfield interface. Its heading sits directly
 on the scene, without the shared heading background or label strip. The
 worker extends the recognised original `assets/skills-lore-scene.js` only after
@@ -131,14 +187,16 @@ quarters of the dial gives one turn. Each change flows from the current
 points into the next shape over 640 ms, even when interrupted. The propellers,
 clock hands (12× display time) and other moving parts use local pivots.
 Reduced motion keeps manual rotation and skips automatic movement. The
-renderer pauses when hidden and releases resources on exit.
+expanded viewer reuses the original canvas and the active model. The renderer
+pauses behind foreground overlays and releases resources on exit.
 
 The public artwork in `assets/skills-01.bin` through `skills-08.bin` contains
 geometry, intensity and component IDs. Each gzip payload starts with LVP2,
 a little-endian point count, then six byte planes for delta-coded XYZ, a
 brightness plane and a component plane. The renderer selects up to 102,400 points on desktop
-or 51,200 on phones and preloads adjacent models at low priority unless data saving
-is enabled. Keep these files and `assets/skill-particles.js` identical under
+or 51,200 on phones. It skips adjacent model preloads when the browser reports
+data saving or a connection of 3G or slower. Keep these files and
+`assets/skill-particles.js` identical under
 `protection/` and `docs/`. The fitted procedural renderer remains available if
 a resource fails. An unrecognised renderer keeps its own geometry. When rebuilding with a new
 renderer, move these settings into its source, keep the `skills-fitted`
@@ -210,29 +268,39 @@ archive generation. It releases only the corresponding portfolio key.
 
 The verification screen reports the check, archive download, decryption,
 unpacking and handoff separately. A percentage is shown only when the download
-has a usable total. After unlock, `assets/transition-loading.css` styles initial
-arrival, resource loading and departure using the existing loader state.
+has a usable total. The gate leaves its own scroll position behind when the
+requested document opens. After unlock, `assets/transition-loading.css` styles
+initial arrival, resource loading and departure using the existing loader state.
 
 The STEM chapter links to `stem.html#flight-lab`. Visitors arrange movement
 and turn instructions, preview the route and run or step through it on a grid.
 The program runs entirely in the browser and does not connect to a physical
 drone. The worker includes the editor, simulator and workshop styles only
 in the STEM document, including when the router opens it from another page.
+The editor supports 24 instructions and 48 undo steps. It shows available
+space at an invalid row, the end point and the distance travelled. Recent
+programmes are kept in memory for Back and Forward in the same document.
 
 ## Verification background video
 
 The verification gate uses the supplied anthem MP4 as a full-screen, looping H.264/AAC
-background, with a poster and a dark overlay to keep the form readable. The
-compressed public clip and poster live in `protection/assets/anfield-anthem.*`
-and are mirrored in `docs/assets/`; these gate assets are available before verification.
+background, with a poster and a dark overlay to keep the verification panel readable.
+The clip and posters live in `protection/assets/anfield-anthem.*` and are mirrored
+in `docs/assets/`. The gate uses a 910 × 512 WebP rendition of the original
+JPEG and falls back to the JPEG if necessary. The header, loading screen and tab
+share one public SVG. On a returning visit the gate checks which artwork the current
+service worker supports before requesting new paths.
 The original upload is not included. `gate-background.js` owns only the public
 media controls and has no access to credentials, keys or browser storage.
 
 Playback starts muted when the browser permits it. Sound requires pressing the
 sound button. Pause, leaving the tab or page, reduced-motion changes and the verification
-loading overlay pause the clip and mute it. Returning never restores sound
-automatically. Reduced motion starts with the poster and loads video only after
-an explicit play or sound action. Failed playback keeps the form available and
+loading overlay pause the clip and mute it. On verification, the player also
+releases a partially buffered transfer so the encrypted download can use the
+connection. A complete video stays buffered. If verification fails, the visitor
+can explicitly resume playback. Returning never restores sound automatically.
+Reduced motion, data saving, forced colours and connections reported
+as 3G or slower wait for an explicit play or sound action. Failed playback keeps verification available and
 offers a retry and an independent YouTube link. The seven language choices
 update both media buttons and playback status.
 
@@ -243,6 +311,13 @@ the page. The worker passes through only the exact public media filenames,
 including normal browser byte-range requests, without opening neighbouring
 private assets. Rebuilds require all background assets before replacing output.
 
+The first keyboard stop skips to verification. Arrow keys, Home and End move
+focus among the language choices. Enter or Space selects a language. Both the
+compact and flexible widgets have reserved space while they load. The panel and
+progress display follow the device's colour scheme. If the locked worker cannot
+reach the entry page, the seven-language offline view offers a reload that keeps
+the requested page and fragment. It never caches a decrypted page.
+
 ## Browser behaviour and limits
 
 After unlock, the site is served at its existing URLs from Service Worker
@@ -250,6 +325,16 @@ memory. The site does not persist the archive key or decrypted files in browser
 storage. A verified visitor can still copy files or retain the key they received.
 Changing the gate cannot revoke previously released keys or protect old public
 copies. Use the footer control to clear the in-memory session and verify again.
+
+The service worker clears its file map immediately on manual lock. Open
+documents cover their content before returning to the gate. A one-use
+message port acknowledges each navigation so a slow connection does not
+trigger another reload. The worker retains the existing forced-navigation
+fallback for unresponsive tabs and older clients.
+
+Installing a new version of the service worker can require a fresh human
+check in open tabs. The replacement worker starts with empty memory. The
+old worker never transfers verified content or keys to the new one.
 
 While an unlocked page is visible, the session guard checks the worker every
 15 seconds to mitigate ordinary idle eviction during reading. It stops these
@@ -267,10 +352,11 @@ The **Protection checks** workflow runs the local route/recovery regression
 checks, Turnstile integration and the shared backend tests on pushes and pull requests to
 `main`. It uses Node.js 24 and pnpm 11.25.0 with the committed lockfile. These
 tests generate temporary credentials and need no private source, archive key or
-production service. Run the same checks locally with those tool versions:
+production service. Run the same checks locally with those tool versions.
 
 ```sh
 pnpm --dir cloudflare install --frozen-lockfile
+node scripts/sync-verification-gate.cjs --check
 node --test scripts/test/*.test.cjs cloudflare/test/*.test.mjs
 ```
 
@@ -279,12 +365,18 @@ With Playwright and Chromium available, run the isolated browser suites.
 ```sh
 node scripts/verify-human-check.cjs
 node scripts/verify-gate-cinematic.cjs
+node scripts/verify-ui-clarity.cjs
+node scripts/verify-reference-media.cjs
+node scripts/verify-about-hero.cjs
 ```
 
 The first suite generates an encrypted site and tests actual Worker code in
 Miniflare, browser decryption, deep links and navigation. It stubs the widget
 and Siteverify. The second covers seven languages, six viewports and video
-controls. Set `CHROMIUM_PATH` to a system Chromium executable if needed.
+controls. The interface suite includes search, chapter tools, the homepage
+and Skills. The media suite also covers the image viewer and the STEM
+workshop. The final suite checks the About hero and its fallback layouts.
+Set `CHROMIUM_PATH` to a system Chromium executable if needed.
 No live credentials or production challenge completions are used in CI.
 
 Recover a current encrypted publication into a **new local directory** with
@@ -320,9 +412,10 @@ Quick preview after unlocking: [06 Photography](https://bernie8026.github.io/lun
 [07 Equipment](https://bernie8026.github.io/lunarvow-united/equipment.html?lang=zh-HK) and
 [08 STEM Lab](https://bernie8026.github.io/lunarvow-united/stem.html?lang=zh-HK).
 
-The public `protected-media.js` presentation helper runs only after unlock on
-the three recognised top-level chapter routes. The Photography and STEM chapters
-use new media layouts; Equipment replaces only the recognised light-studio region.
+The public `protected-media.js` helper runs after verification. It restores
+fragment destinations when an initial reload or late media layout would miss
+them. Only three top-level chapters load the media layouts. Photography and
+STEM use full chapter layouts. Equipment replaces only the recognised light-studio region.
 Original nodes stay connected and hidden for existing controllers and are restored
 on disposal. Shared navigation and the Nikon/Godox viewer remain in place. The
 worker permits only exact public asset filenames; authentication, archive ciphertext
@@ -331,10 +424,13 @@ canonical private source when the complete current source is available.
 
 Public reference files are self-hosted in `protection/assets/references/` and mirrored
 in `docs/assets/references/`. Each chapter includes author, source, licence and
-adaptation credits; `sources.json` records the same metadata. Wikimedia CC BY /
-CC BY-SA and Pexels assets are clearly external references, not the portfolio owner's
-photographs, hardware build or flight record. MP4 clips use H.264, native controls,
-muted inline playback, offscreen/hidden-page pause and reduced-motion support.
+adaptation credits. `sources.json` records the original metadata. The source and
+licence links preserve those URLs, creator names and titles across languages.
+The notes describe resizing, encoding and poster frames in all seven languages.
+Wikimedia CC BY / CC BY-SA and Pexels materials are external references.
+MP4 clips use H.264 and native byte-range playback. Loading is deferred until
+the clip is in view or the visitor requests it. Automatic playback is muted
+and respects reduced motion, data saving, visibility and foreground dialogs.
 
 Run `node scripts/verify-reference-media.cjs` for real media decoding, controls,
 cleanup, soft navigation, source boundaries and 84 responsive language/theme cases.
@@ -353,7 +449,8 @@ in `protection/assets/liverpool-liver-bird-*` and their `docs/assets/` mirrors.
 The helper embeds the same public SVG in a data URI so already-unlocked browsers
 can display the emblem with their existing worker's asset boundary.
 
-The public unlock shell embeds the same Liver bird in its header, loading screen
-and favicon. All public HTML route aliases are rendered from the gate template;
-the embedded image works with already-installed locked workers without adding
-a bootstrap asset or changing authentication.
+The verification template shares a single SVG across the header, loading
+screen and favicon. A returning browser checks whether its installed worker
+supports the artwork paths. A locked legacy worker can keep showing the JPEG
+poster while it updates. An already open session continues to use its own
+worker until the browser replaces it.

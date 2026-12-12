@@ -30,7 +30,8 @@ async function until(pred) {
 // Exercise the complete runtime. Only browser APIs and the two HTTP boundaries
 // are synthetic. AES-GCM, gzip decompression and path selection are real.
 async function gate({ language = 'en', page = 'skills.html', hash = '#detail', sessionMarker, unlocked = false,
-  getSettings, verify, archive, loadError = false, supported = true, width = 320, stallRegistration = false } = {}) {
+  getSettings, verify, archive, loadError = false, supported = true, width = 320,
+  stallRegistration = false, pendingActivation = false, artwork } = {}) {
   function element(extra = {}) {
     return {
       hidden: true, textContent: '', dataset: {}, attributes: {}, handlers: {}, clientWidth: width,
@@ -44,6 +45,10 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
   const names = ['verification-panel', 'verification-retry', 'gate-challenge', 'gate-status',
     'gate-loading', 'gate-loading-title', 'gate-loading-status', 'gate-loading-amount', 'gate-loading-progress', 'gate-loading-steps'];
   const elements = Object.fromEntries(names.map(name => [name, element()]));
+  if (artwork) elements['gate-poster'] = Object.assign(new EventTarget(), {
+    src:'', naturalWidth:0, complete:false,
+    hasAttribute(name) { return name === 'src' && !!this.src; },
+  });
   const copies = ['title', 'heading', 'intro', 'footer', 'retry'].map(gateCopy => element({ dataset: { gateCopy } }));
   const buttons = Object.keys(languages).map(gateLanguage => element({ dataset: { gateLanguage } }));
   const stages = Array.from({ length: 5 }, () => element());
@@ -55,14 +60,18 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
   };
   location.reload = () => navigations.push(location.href);
   if (sessionMarker !== undefined) storage.set('portfolio-protected-ended', JSON.stringify(sessionMarker));
-  const controller = {
+  const controller = Object.assign(new EventTarget(), {
     scriptURL: base + 'protected-worker.js',
     postMessage(message, [port]) {
       messages.push(message);
-      port.postMessage({ ok: true, unlocked });
+      port.postMessage({ ok: true, unlocked, gateArtwork:artwork === 'current' });
     },
-  };
-  const registration = { scope: base, active: controller };
+  });
+  const registration = Object.assign(new EventTarget(), {
+    scope: base, active: pendingActivation ? null : controller,
+    installing: pendingActivation ? controller : null,
+    update: async () => {},
+  });
   class MessageChannel {
     constructor() {
       this.port1 = { close() {} };
@@ -79,7 +88,9 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
       head: { append(script) { scripts.push(script.src); queueMicrotask(() => loadError ? script.onerror() : script.onload()); } },
     },
     navigator: {
-      serviceWorker: { controller, register: async () => stallRegistration ? new Promise(() => {}) : registration },
+      serviceWorker: Object.assign(new EventTarget(), {
+        controller, register: async () => stallRegistration ? new Promise(() => {}) : registration,
+      }),
       get credentials() { throw new Error('Unexpected credential API access'); },
     },
     window: { DecompressionStream, turnstile: {
@@ -206,6 +217,152 @@ test('a stalled service worker registration offers a retry without loading the c
   assert.equal(view.elements['verification-retry'].hidden, false);
   assert.equal(view.requests.length, 0);
   assert.equal(view.scripts.length, 0);
+});
+
+test('an early controllerchange waits for activation of that exact worker', async () => {
+  const view = await gate({ pendingActivation: true });
+  const workers = view.context.navigator.serviceWorker;
+  const pending = view.registration.installing;
+  workers.dispatchEvent(new Event('controllerchange'));
+  // Identical script URLs on two different controllers must never be enough.
+  view.registration.active = { scriptURL: pending.scriptURL };
+  pending.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert.equal(view.messages.length, 0);
+  assert.equal(view.requests.length, 0);
+  view.registration.active = pending;
+  view.registration.installing = null;
+  pending.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert.equal(view.phase(), 'ready');
+  assert.equal(view.messages.length, 1);
+  assert.equal(view.messages[0].type, 'STATE');
+  assert.equal(view.widgets.length, 1);
+  assert.equal(view.requests.length, 1);
+  assert.equal(view.requests[0].method, 'GET');
+});
+
+test('an interrupted legacy poster recovers on takeover without replacing a loaded poster', async () => {
+  const jpg = base + 'assets/anfield-anthem.jpg';
+  const webp = base + 'assets/anfield-anthem.webp';
+  for (const timing of ['before','during','loaded']) {
+    const view = await gate({artwork:'legacy'});
+    const poster = view.elements['gate-poster'];
+    assert.equal(poster.src, jpg);
+    if (timing === 'before') { poster.complete = true; poster.dispatchEvent(new Event('error')); }
+    if (timing === 'loaded') { poster.complete = true; poster.naturalWidth = 910; }
+    const workers = view.context.navigator.serviceWorker;
+    view.registration.active = workers.controller = Object.assign(new EventTarget(), {
+      scriptURL:workers.controller.scriptURL,
+    });
+    workers.dispatchEvent(new Event('controllerchange'));
+    if (timing === 'during') {
+      assert.equal(poster.src, jpg, 'no second download while the first is pending');
+      poster.dispatchEvent(new Event('error'));
+    }
+    assert.equal(poster.src, timing === 'loaded' ? jpg : webp);
+    poster.dispatchEvent(new Event('error'));
+    assert.equal(poster.src, timing === 'loaded' ? jpg : webp);
+    assert.equal(view.widgets.length, 1);
+    assert.deepEqual(view.navigations, []);
+  }
+  const current = await gate({artwork:'current'});
+  const poster = current.elements['gate-poster'];
+  assert.equal(poster.src, webp);
+  poster.dispatchEvent(new Event('error'));
+  poster.dispatchEvent(new Event('error'));
+  assert.equal(poster.src, jpg);
+});
+
+test('a new controller can answer a dropped initial state check, never the old reply', async () => {
+  const view = await gate({pendingActivation:true});
+  const workers = view.context.navigator.serviceWorker;
+  const first = workers.controller;
+  const replacement = Object.assign(new EventTarget(), {
+    scriptURL:first.scriptURL,
+    postMessage:first.postMessage,
+  });
+  let late;
+  first.postMessage = (message, [port]) => {
+    assert.equal(message.type, 'STATE');
+    late = port;
+  };
+  view.registration.active = first;
+  view.registration.installing = null;
+  first.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert(late);
+  workers.controller = replacement;
+  view.registration.installing = replacement;
+  workers.dispatchEvent(new Event('controllerchange'));
+  await view.flush();
+  assert.equal(view.messages.length, 0);
+  assert.equal(view.requests.length, 0);
+  view.registration.active = replacement;
+  view.registration.installing = null;
+  replacement.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  late.postMessage({ok:true, unlocked:true});
+  await view.flush();
+  assert.deepEqual(view.messages.map(m => m.type), ['STATE']);
+  assert.deepEqual(view.requests.map(r => r.method), ['GET']);
+  assert.equal(view.widgets.length, 1);
+  assert.equal(view.phase(), 'ready');
+  assert.deepEqual(view.navigations, []);
+});
+
+test('a second controller change leaves a visible retry instead of a loop', async () => {
+  const view = await gate({pendingActivation:true});
+  const workers = view.context.navigator.serviceWorker;
+  const first = workers.controller;
+  const calls = [];
+  const change = (message, [port]) => {
+    calls.push(message.type);
+    const next = Object.assign(new EventTarget(), {
+      scriptURL:first.scriptURL,
+      postMessage:calls.length === 1 ? change : firstReply,
+    });
+    view.registration.active = workers.controller = next;
+    workers.dispatchEvent(new Event('controllerchange'));
+    port.postMessage({ok:true, unlocked:true});
+  };
+  const firstReply = first.postMessage;
+  first.postMessage = change;
+  view.registration.active = first;
+  view.registration.installing = null;
+  first.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert.deepEqual(calls, ['STATE','STATE']);
+  assert(view.error());
+  assert.equal(view.elements['verification-retry'].hidden, false);
+  assert.equal(view.messages.length, 0);
+  assert.equal(view.requests.length, 0);
+  assert.deepEqual(view.navigations, []);
+  view.retry();
+  await view.flush();
+  assert.equal(view.phase(), 'ready');
+  assert.equal(view.widgets.length, 1);
+});
+
+test('controller changes while unlocking cannot replay a proof or send files to another worker', async () => {
+  const view = await gate();
+  const workers = view.context.navigator.serviceWorker;
+  const first = workers.controller;
+  const replacement = Object.assign(new EventTarget(), {
+    scriptURL:first.scriptURL,
+    postMessage:first.postMessage,
+  });
+  first.postMessage = (message, [port]) => {
+    assert.equal(message.type, 'UNLOCK');
+    view.registration.active = workers.controller = replacement;
+    workers.dispatchEvent(new Event('controllerchange'));
+    port.postMessage({ok:true});
+  };
+  view.complete();
+  await until(view.error);
+  assert.deepEqual(view.messages.map(m => m.type), ['STATE']);
+  assert.deepEqual(view.requests.map(r => r.method ?? 'GET'), ['GET','POST','GET']);
+  assert.deepEqual(view.navigations, []);
 });
 
 test('challenge failures, expired checks and loading failures have distinct messages', async () => {

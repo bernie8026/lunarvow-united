@@ -8,7 +8,7 @@ const forbidden = name => { throw new Error('Background controller crossed its b
 
 // Playback promises and events remain separate, matching native media. No login
 // fields, credentials, storage or network APIs are available in this model.
-function gate({ language = 'en', reduced = false, hidden = false, missing = [], throws = false } = {}) {
+function gate({ language = 'en', reduced = false, manual = false, hidden = false, missing = [], throws = false } = {}) {
   function element() {
     const attributes = new Map(), listeners = new Map(); let text = '';
     return { attributes, listeners, textWrites: 0,
@@ -22,6 +22,7 @@ function gate({ language = 'en', reduced = false, hidden = false, missing = [], 
   const stage = element(), video = element(), toggle = element(), sound = element(), status = element(), link = element();
   const label = element(), group = element(), main = { inert: false }, loading = { hidden: true };
   for (const [name, node] of [['main', main], ['loading', loading]]) Object.defineProperty(node, 'textContent', { get() { return forbidden(name + ' content'); } });
+  if (manual) stage.setAttribute('data-manual-playback', '');
   toggle.disabled = sound.disabled = true; toggle.parentElement = group; group.setAttribute('role', 'group');
   toggle.querySelector = selector => { assert.equal(selector, '[data-gate-video-copy="toggle"]'); return label; };
   toggle.closest = selector => { assert.equal(selector, 'main'); return main; };
@@ -62,11 +63,34 @@ function gate({ language = 'en', reduced = false, hidden = false, missing = [], 
 
 test('published background controller matches source', () => assert.equal(fs.readFileSync(path.join(root, 'docs/assets/gate-background.js'), 'utf8'), source));
 test('native autoplay is muted and reports success only after playing', () => {
-  const p = gate(); assert.equal(p.plays.length, 1); assert.equal(p.video.muted, true); assert.equal(p.video.defaultMuted, true); assert.equal(p.video.playsInline, true); assert.equal(p.video.loop, true);
+  const p = gate(); assert.equal(p.plays.length, 1); assert.equal(p.video.muted, true); assert.equal(p.video.defaultMuted, true); assert.equal(p.video.playsInline, true); assert.equal(p.video.loop, false);
   assert.equal(p.video.src, '/lunarvow-united/assets/anfield-anthem.mp4'); assert.equal(p.toggle.disabled, false); assert.equal(p.sound.disabled, false);
   for (const node of [p.toggle, p.sound]) assert.equal(node.getAttribute('aria-controls'), 'gate-video-background');
   assert.match(p.status.textContent, /^Loading/); assert.equal(p.stage.hasAttribute('data-video-visible'), false);
   p.playing(); assert.equal(p.stage.getAttribute('data-video-visible'), 'true'); assert.match(p.status.textContent, /playing muted/);
+});
+test('the complete film repeats with the chosen sound and never overrides a pause or check', () => {
+  for (const audible of [false, true]) {
+    const p = gate();
+    p.playing();
+    if (audible) p.soundClick();
+    p.video.currentTime = 168;
+    p.video.ended = p.video.paused = true;
+    p.video.dispatch('pause');
+    p.video.dispatch('ended');
+    assert.equal(p.plays.length, 2);
+    assert.equal(p.video.currentTime, 0);
+    assert.equal(p.video.muted, !audible);
+    p.video.ended = false;
+    p.playing();
+    p.video.dispatch('pause');
+    assert.equal(p.toggle.getAttribute('aria-pressed'), 'true', 'late pause is stale after play resumes');
+    if (audible) p.coverLoading(true); else p.click();
+    p.video.ended = true;
+    p.video.dispatch('ended');
+    assert.equal(p.plays.length, 2);
+    assert.equal(p.video.muted, true);
+  }
 });
 test('sound and pause controls follow actual native states', () => {
   const p = gate(); p.playing(); p.soundClick(); assert.equal(p.video.muted, false); assert.equal(p.sound.getAttribute('aria-pressed'), 'true'); assert.match(p.status.textContent, /sound is on/);
@@ -76,6 +100,17 @@ test('sound and pause controls follow actual native states', () => {
 test('reduced motion avoids loading media and permits deliberate playback', () => {
   const p = gate({ reduced: true }); assert.equal(p.plays.length, 0); assert.equal(p.video.getAttribute('src'), null); p.click(); assert.equal(p.plays.length, 1);
   p.playing(); p.soundClick(); p.reduced(true); assert.equal(p.video.paused, true); assert.equal(p.video.muted, true); p.reduced(false); assert.equal(p.plays.length, 1);
+});
+test('manual playback uses only the poster until a visitor chooses to play', () => {
+  const p = gate({ manual: true });
+  assert.equal(p.plays.length, 0);
+  assert(!p.video.src);
+  assert.match(p.label.textContent, /Play/);
+  p.click();
+  assert.equal(p.plays.length, 1);
+  assert.equal(p.video.muted, true);
+  p.playing();
+  assert.equal(p.stage.getAttribute('data-video-visible'), 'true');
 });
 test('hidden and departed pages silence media without automatic restart', () => {
   const p = gate(); p.playing(); p.soundClick(); p.visibility('hidden'); assert.equal(p.video.paused, true); assert.equal(p.video.muted, true);
@@ -87,6 +122,42 @@ test('hidden and departed pages silence media without automatic restart', () => 
 test('auth overlay visibility stops media without reading its contents', () => {
   for (const cover of ['coverMain', 'coverLoading']) { const p = gate(); p.playing(); p.soundClick(); p[cover](true); assert.equal(p.video.paused, true); assert.equal(p.video.muted, true);
     p.click(); p.soundClick(); assert.equal(p.plays.length, 1); p[cover](false); assert.equal(p.plays.length, 1); p.click(); assert.equal(p.plays.length, 2); assert.equal(p.video.muted, true); }
+});
+test('release a partially buffered film behind verification and resume only on request', () => {
+  const p = gate();
+  p.playing(); p.soundClick();
+  Object.assign(p.video, {networkState:1, currentTime:12.5, duration:168,
+    buffered:{length:1, start:()=>0, end:()=>19}});
+  p.coverLoading(true);
+  p.coverMain(true);
+  assert.equal(p.video.src, null);
+  assert.equal(p.stage.hasAttribute('data-video-visible'), false);
+  assert.equal(p.video.loadCalls, 1, 'release a partial transfer exactly once');
+  p.video.currentTime = 0;
+  p.coverLoading(false);
+  p.coverMain(false);
+  assert.equal(p.video.src, null, 'no restart on failure or retry');
+  assert.equal(p.video.muted, true);
+  p.click();
+  assert.equal(p.video.currentTime, 12.5);
+  assert.equal(p.video.muted, true);
+  assert.equal(p.plays.length, 2);
+  p.playing();
+  p.click();
+  assert(p.video.src, 'ordinary pauses retain the current frame');
+});
+test('keep a complete local buffer and never load an untouched manual film', () => {
+  const p = gate();
+  Object.assign(p.video, {currentTime:20, duration:168, buffered:{length:1, start:()=>0, end:()=>167.99}});
+  p.playing();
+  p.coverLoading(true);
+  assert(p.video.src);
+  assert.equal(p.video.loadCalls, 0);
+  assert.equal(p.video.paused, true);
+  const manual = gate({manual:true});
+  manual.coverLoading(true);
+  assert.equal(manual.video.loadCalls, 0);
+  assert.equal(manual.video.src, null);
 });
 test('late playing events cannot override a user pause', () => {
   const p = gate(); p.click(); p.playing(); assert.equal(p.video.paused, true); assert.equal(p.video.muted, true); assert.equal(p.toggle.getAttribute('aria-pressed'), 'false');

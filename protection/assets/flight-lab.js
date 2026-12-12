@@ -29,6 +29,16 @@
   };
   const keys = 'eyebrow title intro editor map legend x y heading progress forward back left right cells degrees instruction amount up down remove add example clear run pause resume step reset ready playing paused complete empty limit op invalidAmount bounds line replay list guide'.split(' ');
   const dictionaries = Object.fromEntries(Object.entries(locales).map(([tag,strings])=>[tag,Object.fromEntries(keys.map((k,j)=>[k,strings[j]]))]));
+  const more = 'undo redo previous speed edit view fix destination distance allowance edge'.split(' ');
+  for (const [tag,strings] of Object.entries({
+    'zh-HK': ['復原','重做','上一步','播放速度','編輯指令','睇航線','修改第 {n} 行','預計終點','總格數','呢個方向最多仲可以行 {n} 格。','已經到邊界，試下轉向或者掉轉行。'],
+    'zh-CN': ['撤销','重做','上一步','播放速度','编辑指令','查看航线','修改第 {n} 行','预计终点','总格数','这个方向最多还能走 {n} 格。','已到边界，请转向或反向移动。'],
+    en: ['Undo','Redo','Previous step','Playback speed','Edit programme','View route','Fix line {n}','Destination','Total cells','Maximum in this direction is {n}.','At the edge. Turn or reverse direction.'],
+    ja: ['元に戻す','やり直す','1つ戻る','再生速度','命令を編集','ルートを見る','{n} 行目を修正','到着予定地点','合計マス数','この方向にはあと {n} マス進めます。','端まで来ました。向きを変えるか、逆方向に進んでください。'],
+    ko: ['실행 취소','다시 실행','이전 단계','재생 속도','명령 편집','경로 보기','{n}번째 줄 수정','예상 도착점','총 이동 칸 수','이 방향으로는 최대 {n}칸 더 이동할 수 있어요.','경계에 도달했어요. 회전하거나 반대 방향으로 이동하세요.'],
+    th: ['เลิกทำ','ทำซ้ำ','ย้อนหนึ่งขั้น','ความเร็วในการเล่น','แก้ไขคำสั่ง','ดูเส้นทาง','แก้ไขบรรทัดที่ {n}','จุดหมาย','จำนวนช่องทั้งหมด','ไปทางนี้ได้อีกไม่เกิน {n} ช่อง','ถึงขอบตารางแล้ว ให้เลี้ยวหรือเคลื่อนที่ไปทางตรงข้าม'],
+    ru: ['Отменить','Повторить','На шаг назад','Скорость','Изменить команды','Показать маршрут','Исправить строку {n}','Конечная точка','Всего клеток','В этом направлении можно пройти не больше {n} кл.','Достигнута граница. Поверните или двигайтесь в обратную сторону.']
+  })) more.forEach((key,i)=>{dictionaries[tag][key]=strings[i];});
   const ops = ['forward','back','left','right'];
   const make = (tag,cls,attr) => {
     const n=document.createElement(tag); if(cls)n.className=cls;
@@ -74,6 +84,24 @@
   const copy=(n,key)=>{n.dataset.flightCopy=key;return n;};
   const action=(name,cls='')=>make('button',cls,{'type':'button','data-flight-action':name});
   const square=()=>Array.from({length:4},()=>[{op:'forward',amount:4},{op:'right',amount:90}]).flat();
+  // Only a Back/Forward visit in this document can restore the editor.
+  // Do not put the programme in the URL, browser storage or history.state.
+  const visits=new Map();
+  const glyphs={
+    undo:'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3',
+    redo:'M15 4l6 6-6 6m6-6H10a6 6 0 0 0-6 6v3',
+    previous:'M5 5v14M19 5 9 12l10 7Z',
+    step:'M19 5v14M5 5l10 7-10 7Z',
+    reset:'M4 4v6h6M4 10a8 8 0 1 1 1 7'
+  };
+  function iconButton(key) {
+    const button=action(key,'flight-lab-icon');
+    const icon=svg('svg',{viewBox:'0 0 24 24',width:22,height:22,fill:'none',stroke:'currentColor',
+      'stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});
+    icon.append(svg('path',{d:glyphs[key]}));
+    button.append(icon,copy(make('span','flight-lab-sr'),key));
+    return button;
+  }
   let count=0;
   const instances=new WeakMap();
   function mount(host) {
@@ -83,8 +111,13 @@
     const controller=new AbortController(), on=(target,event,fn)=>target.addEventListener(event,fn,{signal:controller.signal});
     const id='flight-lab-'+(++count), gridID=id+'-grid';
     const language=()=>{const tag=document.documentElement.lang;return dictionaries[tag]||dictionaries[tag.split('-')[0]]||dictionaries.en;};
-    let words=language(), commands=[{op:'forward',amount:4},{op:'right',amount:90},{op:'forward',amount:3}];
-    let plan=engine.compile(commands), state='ready', cursor=0, phase=0, raf=0, stamp=null, dead=false;
+    const route=history.state?.portfolioRoute, saved=visits.get(route);
+    const program=saved?.program||engine.createProgram([{op:'forward',amount:4},{op:'right',amount:90},{op:'forward',amount:3}]);
+    let words=language(), commands=program.commands, plan, state='ready', cursor=0, phase=0, raf=0, stamp=null;
+    let dead=false, departing=false, mounting=true, speed=saved?.speed||1;
+    const main=host.closest('main')||document.querySelector('main'), html=document.documentElement;
+    const covered=()=>document.hidden||!host.isConnected||main?.inert||html.classList.contains('portfolio-finder-open')||
+      html.classList.contains('portfolio-session-checking')||document.body.classList.contains('portfolio-viewing');
     const qt=window.matchMedia('(prefers-reduced-motion: reduce)');
     host.classList.add('flight-lab');host.setAttribute('data-flight-lab','');host.setAttribute('aria-labelledby',id+'-title');
     const head=make('header','flight-lab-head');
@@ -99,7 +132,9 @@
     const grid=svg('rect',{x:20,y:20,width:280,height:280,fill:'url(#'+gridID+')'});
     const axis=svg('path',{class:'flight-lab-axis',d:'M20 160H300M160 20V300',fill:'none'});
     const preview=svg('polyline',{class:'flight-lab-planned',fill:'none'}),trail=svg('polyline',{class:'flight-lab-trail',fill:'none'});
-    const origin=svg('circle',{class:'flight-lab-start',cx:160,cy:160,r:4});
+    const origin=svg('circle',{class:'flight-lab-start',cx:160,cy:160,r:3});
+    const destination=svg('g',{class:'flight-lab-destination','aria-hidden':'true'});
+    destination.append(svg('circle',{r:6}),svg('path',{d:'M-2.6 1.4 0 -1.9 2.6 1.4',fill:'none'}));
     const footprint=svg('g',{'aria-hidden':'true'});
     footprint.append(svg('ellipse',{class:'flight-lab-shadow',rx:10.2,ry:5.8}));
     const craft=makeFlightCraft();
@@ -107,110 +142,244 @@
     for(const [x,y,label] of [[160,14,'N'],[306,163,'X'],[20,314,'−10'],[286,314,'+10']]){
       const t=svg('text',{class:'flight-lab-side',x,y,'text-anchor':label==='N'?'middle':'start'});t.textContent=label;map.append(t);
     }
-    map.append(footprint,craft);
+    map.append(destination,footprint,craft);
     const legend=copy(make('figcaption','flight-lab-legend',{id:id+'-legend'}),'legend');
     const readout=make('dl','flight-lab-readout'), fields={};
     for(const key of ['x','y','heading','progress']){
-      const pair=make('div');fields[key]=make('dd','',{['data-flight-'+key]:''});
-      pair.append(copy(make('dt'),key),fields[key]);readout.append(pair);
+      const pair=make('div'), term=make('dt');
+      fields[key]=make('dd','',{['data-flight-'+key]:''});
+      term.append(copy(make('span'),key));
+      if(key==='x'||key==='y'){
+        const short=make('span','flight-lab-abbr',{'aria-hidden':'true'});
+        short.textContent=key.toUpperCase();
+        term.append(short);
+      }
+      pair.append(term,fields[key]);readout.append(pair);
     }
 
-    const editorTitle=copy(make('h3','',{id:id+'-editor'}),'editor'), guide=copy(make('p','flight-lab-guide',{id:id+'-guide'}),'guide');
+    const editorTitle=copy(make('h3','',{id:id+'-editor',tabindex:'-1'}),'editor');
+    const guide=copy(make('p','flight-lab-guide',{id:id+'-guide'}),'guide');
     const rows=make('ol','flight-lab-program',{'aria-labelledby':id+'-editor'});
-    const controls=make('div','flight-lab-controls'), transport=make('div','flight-lab-transport'),buttons={};
-    for(const key of ['add','example','clear','run','step','reset']){
-      buttons[key]=copy(action(key),key);
-      (['add','example','clear'].includes(key)?controls:transport).append(buttons[key]);
+    const toolbar=make('div','flight-lab-history'), countLabel=make('span','flight-lab-count');
+    const controls=make('div','flight-lab-controls'), transport=make('div','flight-lab-transport'), buttons={};
+    const tools=(group,...names)=>{
+      for(const key of names){
+        buttons[key]=glyphs[key]?iconButton(key):copy(action(key),key);
+        group.append(buttons[key]);
+      }
+    };
+    const timeline=make('div','flight-lab-timeline');
+    const progress=make('input','flight-lab-scrub',{type:'range',min:0,max:commands.length,step:1,value:0,'data-flight-timeline':''});
+    const playback=make('select','flight-lab-speed',{'data-flight-speed':''});
+    for(const multiplier of [.5,1,2]){
+      const option=make('option','',{value:multiplier});
+      option.textContent=multiplier+'×';
+      playback.append(option);
+    }
+    timeline.append(progress,playback);
+    const summary=make('div','flight-lab-summary');
+    const endpoint=make('strong','',{'data-flight-end':''}),distance=make('strong','',{'data-flight-distance':''});
+    for(const [key,n] of [['destination',endpoint],['distance',distance]]) {
+      const metric=make('span');
+      metric.append(copy(make('span'),key),n);
+      summary.append(metric);
     }
     const status=make('p','flight-lab-status',{'data-flight-status':'',role:'status','aria-live':'polite','aria-atomic':'true'});
-    // Keep flight controls with the map on small screens; a long programme
-    // always has a direct route back to the stage after its last instruction.
-    const viewLink=copy(make('a','flight-lab-view',{href:'#'+stage.id}),'map');
-    controls.append(viewLink);
-    stage.append(map,readout,transport,legend);
-    bench.append(editorTitle,guide,rows,controls,status);deck.append(stage,bench);host.replaceChildren(head,deck);
+    tools(transport,'run','previous','step','reset');
+    tools(toolbar,'undo','redo');
+    toolbar.prepend(editorTitle,countLabel);
+    tools(controls,'add','example','clear','view');
+    tools(stage,'edit');
+    buttons.view.classList.add('flight-lab-view');
+    buttons.edit.classList.add('flight-lab-view');
+    buttons.edit.setAttribute('aria-controls',editorTitle.id);
+    buttons.view.setAttribute('aria-controls',stage.id);
+    // The map, current line and controls stay together when a long programme
+    // forces the editor below the fold. Both jump buttons move focus as well.
+    stage.replaceChildren(map,readout,timeline,transport,status,buttons.edit,legend);
+    bench.append(toolbar,guide,rows,controls,summary);
+    deck.append(stage,bench);
+    host.replaceChildren(head,deck);
+
     const isTurn=op=>op==='right'||op==='left';
-    const coord=s=>[(160+s.x*14),(160-s.y*14)];
+    const coord=s=>[160+s.x*14,160-s.y*14];
     const points=states=>states.map(s=>coord(s).join(',')).join(' ');
+    const label=(key,n)=>words[key].replace('{n}',String(n));
+    const text=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
     function draw(position) {
-      const base=plan.states[cursor] || {x:0,y:0,heading:0}, pose=position||base;
-      const [x,y]=coord(pose);
+      const pose=position||plan.states[cursor], [x,y]=coord(pose);
       const location='translate('+x+' '+y+')';
       footprint.setAttribute('transform',location);
       craft.setAttribute('transform',location+' rotate('+pose.heading+')');
-      trail.setAttribute('points',points(plan.states.slice(0,cursor+1).concat([pose])));
-      for(const [key,text] of [['x',String(base.x)],['y',String(base.y)],['heading',base.heading+'°'],['progress',cursor+' / '+commands.length]]) {
-        if(fields[key].textContent!==text)fields[key].textContent=text;
+      trail.setAttribute('points',trailPrefix+' '+x+','+y);
+    }
+    function errorText(){
+      const {index,code}=plan.error;
+      if(code==='amount')return words.invalidAmount;
+      if(code==='bounds'){
+        const n=engine.availableCells(plan.states[index],commands[index].op);
+        return n?label('allowance',n):words.edge;
+      }
+      return words[code]||words.op;
+    }
+    function readoutText(){
+      const {x,y,heading}=plan.states[cursor];
+      text(fields.x,String(x));text(fields.y,String(y));
+      text(fields.heading,heading+'°');
+      text(fields.progress,cursor+' / '+commands.length);
+      progress.max=String(commands.length);
+      progress.value=String(cursor);
+      progress.setAttribute('aria-valuetext',fields.progress.textContent+' · X '+x+' · Y '+y+' · '+heading+'°');
+      playback.value=String(speed);
+      countLabel.textContent=commands.length+' / '+engine.limits.maxCommands;
+      summary.hidden=!plan.ok;
+      if(plan.ok){
+        const end=plan.states.at(-1);
+        text(endpoint,'('+end.x+', '+end.y+') · '+end.heading+'°');
+        text(distance,String(commands.reduce((sum,c)=>isTurn(c.op)?sum:sum+Number(c.amount),0)));
       }
     }
+    let trailPrefix='', rowRefs=[];
     function stateUI() {
       host.dataset.flightState=state;
-      const playing=state==='playing';
-      buttons.run.textContent=words[playing?'pause':state==='paused'?'resume':state==='complete'?'replay':'run'];
-      buttons.run.disabled=!plan.ok;buttons.step.disabled=playing||!plan.ok||state==='complete';
-      buttons.reset.disabled=state==='ready'||state==='invalid';
+      const playing=state==='playing', atOrigin=state==='ready'||state==='invalid';
+      const current=atOrigin?-1:playing||phase>0?cursor:cursor-1;
+      const bad=plan.error?.index, hasError=Boolean(rowRefs[bad]);
+      text(buttons.run,words[playing?'pause':state==='paused'?'resume':state==='complete'?'replay':'run']);
+      buttons.run.disabled=!plan.ok;
+      buttons.step.disabled=playing||!plan.ok||state==='complete';
+      buttons.previous.disabled=playing||atOrigin;
+      buttons.reset.disabled=atOrigin;
       buttons.add.disabled=playing||commands.length>=engine.limits.maxCommands;
-      buttons.clear.disabled=playing||!commands.length;buttons.example.disabled=playing;
-      Array.from(rows.children).forEach((row,i)=>{
-        const [op,value]=[row.querySelector('select'),row.querySelector('input')];
-        op.disabled=playing;value.disabled=playing;
-        const actions=row.querySelectorAll('button');
-        actions[0].disabled=playing||i===0;actions[1].disabled=playing||i===commands.length-1;actions[2].disabled=playing;
-        if(i===cursor&&(state==='playing'||state==='paused')) row.setAttribute('aria-current','step');else row.removeAttribute('aria-current');
-        const error=plan.error?.index===i&&plan.error.code==='amount';
-        if(error)value.setAttribute('aria-invalid','true');else value.removeAttribute('aria-invalid');
-      });
-      let msg=words[state];
-      if(!plan.ok){
-        const e=plan.error, err=words[e.code==='amount'?'invalidAmount':e.code]||words.op;
-        msg=(e.code==='bounds'||e.code==='amount'||e.code==='op'?words.line.replace('{n}',String(e.index+1))+': ':'')+err;
-      }else if(playing||state==='paused')msg+=' · '+words.line.replace('{n}',String(Math.min(cursor+1,commands.length)));
-      if(status.textContent!==msg)status.textContent=msg;
+      buttons.clear.disabled=playing||!commands.length;
+      buttons.example.disabled=playing;
+      buttons.undo.disabled=playing||!program.canUndo;
+      buttons.redo.disabled=playing||!program.canRedo;
+      text(buttons.edit,hasError?label('fix',bad+1):words.edit);
+      buttons.edit.dataset.fix=String(hasError);
+      progress.disabled=!plan.ok;
+      playback.disabled=!plan.ok;
+      for(const [i,row] of rowRefs.entries()){
+        row.op.disabled=playing;row.value.disabled=playing;
+        row.up.disabled=playing||i===0;
+        row.down.disabled=playing||i===commands.length-1;
+        row.remove.disabled=playing;
+        if(i===current)row.node.setAttribute('aria-current','step');
+        else row.node.removeAttribute('aria-current');
+        const invalid=bad===i;
+        const result=plan.states[i+1];
+        row.pose.hidden=!result;
+        text(row.pose,result?'('+result.x+', '+result.y+') · '+result.heading+'°':'');
+        row.error.hidden=!invalid;
+        text(row.error,invalid?errorText():'');
+        if(invalid)row.value.setAttribute('aria-invalid','true');
+        else row.value.removeAttribute('aria-invalid');
+        row.value.setAttribute('aria-describedby',invalid?row.error.id:guide.id);
+      }
+      // Keep only the inner list in sync. Never move the surrounding page
+      // away from the controls when playing in the single-column layout.
+      if(current>=0&&rows.scrollHeight>rows.clientHeight+1){
+        const row=rowRefs[current].node.getBoundingClientRect(), list=rows.getBoundingClientRect();
+        if(row.top<list.top)rows.scrollTop+=row.top-list.top;
+        else if(row.bottom>list.bottom)rows.scrollTop+=row.bottom-list.bottom;
+      }
+      let message=words[state];
+      if(!plan.ok)message=(hasError?label('line',bad+1)+' · ':'')+errorText();
+      else if(current>=0){
+        const {op,amount}=commands[current];
+        message+=' · '+label('line',current+1)+' · '+words[op]+(isTurn(op)?' '+amount+'°':' × '+amount);
+      }
+      text(status,message);
+      readoutText();
     }
     function showRows() {
       const frag=document.createDocumentFragment();
-      commands.forEach(({op,amount},i)=>{
-        const row=make('li','flight-lab-row',{'data-flight-row':i}), line=make('span','flight-lab-line',{'aria-hidden':'true'}), name=words.line.replace('{n}',String(i+1));
+      rowRefs=commands.map(({op,amount},i)=>{
+        const row=make('li','flight-lab-row',{'data-flight-row':i});
+        const line=make('span','flight-lab-line',{'aria-hidden':'true'}), name=label('line',i+1);
         line.textContent=String(i+1).padStart(2,'0');
         const sel=make('select','flight-lab-op',{'data-flight-op':'','aria-label':name+' · '+words.instruction});
-        for(const type of ops) {const opt=make('option','',{value:type});opt.textContent=words[type];sel.append(opt);}sel.value=op;
-        const turn=isTurn(op), unit=turn?'degrees':'cells';
-        const num=make('input','flight-lab-value',{type:'number',min:turn?'90':'1',max:turn?'270':'10',step:turn?'90':'1','data-flight-value':'','aria-label':name+' · '+words.amount+' ('+words[unit]+')','aria-describedby':id+'-guide'});
-        num.value=amount;
-        const suffix=copy(make('span','flight-lab-unit',{'aria-hidden':'true'}),unit);suffix.textContent=words[unit];
-        const group=make('span','flight-lab-row-tools');
-        for(const [key,label] of [['up','↑'],['down','↓'],['remove','×']]) {
-          const b=action(key);b.textContent=label;b.setAttribute('aria-label',name+' · '+words[key]);b.title=words[key];group.append(b);
+        for(const type of ops){
+          const opt=make('option','',{value:type});opt.textContent=words[type];sel.append(opt);
         }
-        row.append(line,sel,num,suffix,group);frag.append(row);
+        sel.value=op;
+        const turn=isTurn(op), unit=turn?'degrees':'cells';
+        const num=make('input','flight-lab-value',{type:'number',min:turn?'90':'1',max:turn?'270':'10',
+          step:turn?'90':'1',inputmode:'numeric','data-flight-value':'','aria-label':name+' · '+words.amount+' ('+words[unit]+')'});
+        num.value=amount;
+        const suffix=make('span','flight-lab-unit',{'aria-hidden':'true'});suffix.textContent=words[unit];
+        const group=make('span','flight-lab-row-tools');
+        const error=make('span','flight-lab-error',{id:id+'-error-'+i,hidden:''});
+        const pose=make('span','flight-lab-pose');
+        const refs={node:row,op:sel,value:num,error,pose};
+        group.append(pose);
+        for(const [key,symbol] of [['up','↑'],['down','↓'],['remove','×']]){
+          const b=action(key);b.textContent=symbol;b.setAttribute('aria-label',name+' · '+words[key]);
+          b.title=words[key];group.append(b);refs[key]=b;
+        }
+        row.append(line,sel,num,suffix,group,error);frag.append(row);
+        return refs;
       });
       rows.replaceChildren(frag);
     }
-    function cancel(){if(raf)cancelAnimationFrame(raf);raf=0;stamp=null;}
+    function cancel(){
+      if(raf)cancelAnimationFrame(raf);
+      raf=0;stamp=null;
+    }
+    function place(){
+      trailPrefix=points(plan.states.slice(0,cursor+1));
+      draw();stateUI();
+    }
     function calculate(render=true){
-      cancel();cursor=0;phase=0;plan=engine.compile(commands.map(c=>({op:c.op,amount:typeof c.amount==='number'?c.amount:Number(c.amount)})));
-      state=plan.ok?'ready':'invalid';if(render)showRows();
-      preview.setAttribute('points',points(plan.states));draw();stateUI();
+      cancel();
+      cursor=phase=0;
+      commands=program.commands;
+      plan=engine.compile(commands.map(c=>({op:c.op,amount:Number(c.amount)})));
+      state=plan.ok?'ready':'invalid';
+      if(render)showRows();
+      preview.setAttribute('points',points(plan.states));
+      destination.setAttribute('display',plan.ok?'inline':'none');
+      if(plan.ok){
+        const end=plan.states.at(-1);
+        destination.setAttribute('transform','translate('+coord(end).join(' ')+') rotate('+end.heading+')');
+      }
+      place();
     }
     function updateCopy(){
-      words=language();for(const el of host.querySelectorAll('[data-flight-copy]'))el.textContent=words[el.dataset.flightCopy];
-      mapTitle.textContent=words.map;showRows();stateUI();
+      words=language();
+      for(const el of host.querySelectorAll('[data-flight-copy]'))text(el,words[el.dataset.flightCopy]);
+      for(const name of Object.keys(glyphs))buttons[name].title=words[name];
+      progress.setAttribute('aria-label',words.progress);
+      playback.setAttribute('aria-label',words.speed);
+      playback.title=words.speed;
+      mapTitle.textContent=words.map;
+      program.finishEdit();
+      showRows();stateUI();
+    }
+    function seek(line){
+      if(!plan.ok||!Number.isInteger(line)||line<0||line>commands.length)return;
+      cancel();
+      cursor=line;phase=0;
+      state=cursor===0?'ready':cursor===commands.length?'complete':'paused';
+      place();
     }
     function pause(){
       if(state!=='playing')return;
       cancel();state='paused';stateUI();
     }
     function tick(now){
-      raf=0;if(state!=='playing'||dead)return;
-      if(document.hidden||!host.isConnected){pause();return;}
+      raf=0;
+      if(state!=='playing'||dead)return;
+      if(covered()){pause();return;}
       const cmd=commands[cursor],a=plan.states[cursor],b=plan.states[cursor+1];
       const reduced=qt.matches||document.body.classList.contains('motion-paused');
       const elapsed=stamp===null?0:Math.max(0,Math.min(now-stamp,100));
-      stamp=now;phase=Math.min(1,phase+elapsed/(reduced?650:(isTurn(cmd.op)?360+cmd.amount*2.1:350+cmd.amount*135)));
+      const duration=reduced?650:isTurn(cmd.op)?360+cmd.amount*2.1:350+cmd.amount*135;
+      stamp=now;phase=Math.min(1,phase+speed*elapsed/duration);
       if(phase>=1){
-        cursor++;phase=0;draw();
-        if(cursor===commands.length){state='complete';stamp=null;stateUI();return;}
-        stateUI();
+        cursor++;phase=0;
+        if(cursor===commands.length){state='complete';stamp=null;place();return;}
+        place();
       }else if(!reduced){
         const t=phase*phase*(3-2*phase);
         const delta=isTurn(cmd.op)?(cmd.op==='left'?-1:1)*cmd.amount:0;
@@ -220,52 +389,126 @@
     }
     function run(){
       if(state==='playing'){pause();return;}
-      if(!plan.ok||document.hidden)return;
-      if(state==='complete'){cursor=0;phase=0;draw();}
+      if(!plan.ok||covered())return;
+      if(state==='complete')seek(0);
       state='playing';stamp=null;stateUI();raf=requestAnimationFrame(tick);
     }
-    function focusAt(i,selector){
-      const row=rows.children[i];(row?.querySelector(selector)||buttons.add).focus({preventScroll:true});
+    function visit(node,block='start'){
+      node.focus({preventScroll:true});
+      node.scrollIntoView({block,behavior:'instant'});
+      const rect=node.getBoundingClientRect();
+      const head=document.querySelector('.masthead')?.getBoundingClientRect();
+      const top=(head?.width>=html.clientWidth-2?Math.max(0,head.bottom):0)+10;
+      if(block==='start'||rect.top<top)window.scrollBy({top:rect.top-top,behavior:'instant'});
+    }
+    function focusRow(i,key='op'){
+      const row=rowRefs[i], field=row?.[key];
+      const next=field&&!field.disabled?field:row?.op||buttons.add;
+      visit(next,'nearest');
+    }
+    function undoRedo(key){
+      if(buttons[key].disabled)return;
+      const row=document.activeElement.closest('[data-flight-row]');
+      program[key]();
+      calculate();
+      if(row)focusRow(Math.min(Number(row.dataset.flightRow),commands.length-1));
+      else if(buttons[key].disabled)buttons[key==='undo'?'redo':'undo'].focus({preventScroll:true});
     }
     on(host,'click',event=>{
-      const b=event.target.closest('button[data-flight-action]');if(!b||!host.contains(b)||b.disabled)return;
+      const b=event.target.closest('button[data-flight-action]');
+      if(!b||!host.contains(b)||b.disabled)return;
       const key=b.dataset.flightAction;
       if(key==='run'){run();return;}
-      if(key==='reset'){calculate(false);return;}
-      if(key==='step'){
-        if(!plan.ok||state==='playing'||cursor>=commands.length)return;
-        cursor++;phase=0;state=cursor===commands.length?'complete':'paused';draw();stateUI();return;
+      if(['reset','step','previous'].includes(key)){
+        const destination=key==='reset'?0:key==='step'?cursor+1:phase>0?cursor:cursor-1;
+        seek(destination);
+        if(b.disabled)buttons.run.focus({preventScroll:true});
+        return;
+      }
+      if(key==='view'){visit(stage);return;}
+      if(key==='edit'){
+        pause();
+        const bad=rowRefs[plan.error?.index];
+        if(bad)visit(bad.value,'center');else visit(editorTitle);
+        return;
       }
       if(state==='playing')return;
-      if(key==='add'&&commands.length<engine.limits.maxCommands){commands.push({op:'forward',amount:1});calculate();focusAt(commands.length-1,'select');return;}
-      if(key==='example'){commands=square();calculate();return;}
-      if(key==='clear'){commands=[];calculate();buttons.add.focus();return;}
+      if(key==='undo'||key==='redo'){undoRedo(key);return;}
+      if(key==='add'){
+        program.replace([...commands,{op:'forward',amount:1}]);calculate();
+        focusRow(commands.length-1);
+        return;
+      }
+      if(key==='example'){program.replace(square());calculate();visit(editorTitle);return;}
+      if(key==='clear'){program.replace([]);calculate();focusRow(0);return;}
       const target=b.closest('[data-flight-row]');if(!target)return;
       const i=Number(target.dataset.flightRow), step=key==='up'?-1:key==='down'?1:0;
-      if(key==='remove'){commands.splice(i,1);calculate();focusAt(Math.min(i,commands.length-1),'select');return;}
+      const next=[...commands];
+      if(key==='remove'){
+        next.splice(i,1);program.replace(next);calculate();focusRow(Math.min(i,commands.length-1));return;
+      }
       if(step&&commands[i+step]){
-        [commands[i],commands[i+step]]=[commands[i+step],commands[i]];calculate();
-        const selector='[data-flight-action="'+key+'"]:not(:disabled)';
-        focusAt(i+step,rows.children[i+step]?.querySelector(selector)?selector:'select');
+        [next[i],next[i+step]]=[next[i+step],next[i]];
+        program.replace(next);calculate();focusRow(i+step,key);
+      }
+    });
+    on(host,'keydown',event=>{
+      if(event.isComposing||event.altKey||!(event.metaKey||event.ctrlKey)||
+        event.target.matches('input,textarea,[contenteditable]'))return;
+      const key=event.key.toLowerCase();
+      if(key==='z'||(key==='y'&&!event.shiftKey)){
+        event.preventDefault();undoRedo(key==='y'||event.shiftKey?'redo':'undo');
       }
     });
     on(rows,'change',event=>{
-      if(!event.target.matches('select'))return;
-      const i=Number(event.target.closest('li').dataset.flightRow), action=event.target.value;
-      if(!ops.includes(action))return;
-      if(isTurn(commands[i].op)!==isTurn(action))commands[i].amount=isTurn(action)?90:1;
-      commands[i].op=action;calculate();focusAt(i,'select');
+      if(!event.target.matches('select')||state==='playing')return;
+      const i=Number(event.target.closest('li').dataset.flightRow), op=event.target.value;
+      if(!ops.includes(op)||op===commands[i].op)return;
+      const amount=isTurn(commands[i].op)===isTurn(op)?commands[i].amount:isTurn(op)?90:1;
+      const next=[...commands];next[i]={op,amount};
+      program.replace(next);calculate();focusRow(i);
     });
     on(rows,'input',event=>{
-      if(!event.target.matches('input'))return;
+      if(mounting||!event.target.matches('input')||state==='playing')return;
       const i=Number(event.target.closest('li').dataset.flightRow);
-      commands[i].amount=event.target.value;calculate(false);
+      const next=[...commands];next[i]={op:commands[i].op,amount:event.target.value};
+      program.replace(next,i);calculate(false);
+    });
+    on(rows,'focusout',()=>program.finishEdit());
+    on(progress,'input',()=>{if(!mounting)seek(progress.valueAsNumber);});
+    on(playback,'change',()=>{
+      if([.5,1,2].includes(Number(playback.value)))speed=Number(playback.value);
     });
     on(document,'visibilitychange',()=>{if(document.hidden)pause();});
     on(document,'portfolio:language',updateCopy);
+    on(document,'portfolio:navigation-start',()=>{departing=true;pause();});
+    on(document,'portfolio:navigation-error',()=>{departing=false;});
     on(window,'pagehide',pause);
-    function dispose(){if(dead)return;dead=true;cancel();controller.abort();instances.delete(host);}
-    instances.set(host,dispose);calculate();updateCopy();return dispose;
+    function dispose(){
+      if(dead)return;
+      dead=true;cancel();controller.abort();instances.delete(host);
+      if(departing&&route){
+        program.finishEdit();
+        visits.delete(route);
+        visits.set(route,{program,cursor,speed});
+        if(visits.size>6)visits.delete(visits.keys().next().value);
+      }
+    }
+    instances.set(host,dispose);
+    calculate(false);updateCopy();
+    if(saved?.cursor)seek(saved.cursor);
+    // The older page router restores raw form controls by index on the same
+    // task. Reconcile once, as rows may have been added, removed or reordered.
+    queueMicrotask(()=>{
+      mounting=false;
+      if(dead)return;
+      for(const [i,row] of rowRefs.entries()){
+        row.op.value=commands[i].op;
+        row.value.value=commands[i].amount;
+      }
+      readoutText();
+    });
+    return dispose;
   }
   window.PORTFOLIO_FLIGHT_LAB=Object.freeze({mount});
 })();

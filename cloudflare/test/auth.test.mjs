@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Miniflare, Log, LogLevel } from 'miniflare';
+import localWorker from './local-worker.cjs';
 import { build } from 'esbuild';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -22,17 +22,12 @@ const bindings = {
   ADMIN_TOKEN_SHA256: hash(adminToken),
 };
 function instance(overrides = {}, persist, outboundService) {
-  return new Miniflare({
+  return localWorker({
     name: 'lunarvow-auth-test',
-    modules: true,
     script: bundled,
-    // Pinned workerd's newest supported date; production uses 2026-11-01.
-    compatibilityDate: '2026-07-30',
     durableObjects: { IP_GUARD: { className: 'TestGuard', useSQLite: true }, PASSKEYS:{className:'TestRegistry',useSQLite:true} },
-    durableObjectsPersist: persist,
-    cf: false, outboundService,
+    persist, outboundService,
     bindings: { ...bindings, ...overrides },
-    log: new Log(LogLevel.NONE),
   });
 }
 let mf;

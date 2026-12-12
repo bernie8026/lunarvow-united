@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Miniflare, Log, LogLevel } from 'miniflare';
+import localWorker from './local-worker.cjs';
 import { build } from 'esbuild';
 import { isoCBOR } from '@simplewebauthn/server/helpers';
 
@@ -25,10 +25,10 @@ const bindings = {
   ADMIN_TOKEN_SHA256: hash(adminToken).toString('hex'),
 };
 function instance(persist, extraBindings = {}) {
-  return new Miniflare({ name: 'passkey-test', modules: true, script: bundled,
-    compatibilityDate: '2026-07-30', log: new Log(LogLevel.NONE), bindings: { ...bindings, ...extraBindings },
+  return localWorker({ name: 'passkey-test', script: bundled,
+    bindings: { ...bindings, ...extraBindings },
     durableObjects: { IP_GUARD: { className: 'TestGuard', useSQLite: true },
-      PASSKEYS: { className: 'TestRegistry', useSQLite: true } }, durableObjectsPersist: persist });
+      PASSKEYS: { className: 'TestRegistry', useSQLite: true } }, persist });
 }
 let mf, nextIp = 1;
 const freshIp = () => `198.51.100.${nextIp++}`;

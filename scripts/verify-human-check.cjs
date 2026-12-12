@@ -9,7 +9,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 const { prepareProtectedSite } = require('./prepare-protected-site.cjs');
 const { buildAccessWorker } = require('./build-access-worker.cjs');
-const { Miniflare, Log, LogLevel } = require('../cloudflare/node_modules/miniflare');
+const localWorker = require('../cloudflare/test/local-worker.cjs');
 const root = path.resolve(__dirname, '..');
 const prefix = '/lunarvow-united/';
 const api = 'https://fixture-worker.workers.dev';
@@ -18,7 +18,7 @@ const widgetUrl = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=
 const key = () => randomBytes(32).toString('base64');
 const config = { archiveId: randomUUID(), archiveKeyB64: key(), authOrigin: api };
 const sensitive = [config.archiveKeyB64, 'fixture-token-', 'Local portfolio content'];
-const pages = ['index.html', 'skills.html', 'lunarvow/index.html', 'about.html'];
+const pages = ['index.html', 'skills.html', 'lunarvow/index.html', 'about.html', 'experience.html'];
 const types = {'.html':'text/html; charset=utf-8', '.js':'text/javascript', '.json':'application/json',
   '.css':'text/css', '.mp4':'video/mp4', '.jpg':'image/jpeg'};
 const bindings = {
@@ -34,11 +34,22 @@ async function start() {
   fs.mkdirSync(priv, {recursive:true, mode:0o700});
   folder = fs.mkdtempSync(path.join(priv, 'human-check-'));
   const sourceRoot = path.join(folder,'source'), outputRoot = path.join(folder,'site');
+  fs.mkdirSync(path.join(sourceRoot, 'assets'), {recursive:true});
+  fs.writeFileSync(path.join(sourceRoot, 'assets/navigation.js'),
+    'window.fixtureTraversals = []; window.addEventListener("popstate", event => window.fixtureTraversals.push(event.isTrusted));');
   for (const name of pages) {
     const target = path.join(sourceRoot, name);
     fs.mkdirSync(path.dirname(target), {recursive:true});
-    fs.writeFileSync(target, '<!doctype html><html lang="en"><head><title>Local content</title></head><body>' +
-      '<main><h1 id="detail">Local portfolio content ' + name + '</h1></main><footer class="footer-links"></footer></body></html>');
+    const nested = name.includes('/');
+    const router = nested ? '' : '<script src="assets/navigation.js?v=fixture" defer></script>';
+    const page = nested ? '' : ' data-page="' + name.slice(0,-5) + '"';
+    const menu = '<header class="masthead"><nav class="main-nav" id="main-nav">' +
+      '<a data-internal href="skills.html?lang=en"><span class="nav-index">04</span><span data-i18n="skills">Skills</span></a>' +
+      '</nav></header>';
+    const space = '<div aria-hidden="true" style="height:1800px"></div>';
+    fs.writeFileSync(target, '<!doctype html><html lang="en"><head><title>Local content</title>' + router + '</head><body'+page+'>' +
+      menu + '<main id="main">' + (nested ? space : '') + '<h1 id="detail">Local portfolio content ' + name + '</h1>' +
+      (nested || name === 'experience.html' ? space : '') + '</main><footer class="footer-links"></footer></body></html>');
   }
   prepareProtectedSite({sourceRoot, outputRoot, accessConfig:config, basePath:prefix});
   server = http.createServer((req,res) => {
@@ -61,9 +72,9 @@ async function start() {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   origin = 'http://127.0.0.1:' + server.address().port;
   const built = await buildAccessWorker();
-  mf = new Miniflare({
-    name:'human-check', modules:true, script:fs.readFileSync(built.output,'utf8'), compatibilityDate:'2026-07-30',
-    bindings:{...bindings,DEV_ORIGIN:origin}, cf:false, log:new Log(LogLevel.NONE),
+  mf = localWorker({
+    name:'human-check', script:fs.readFileSync(built.output,'utf8'),
+    bindings:{...bindings,DEV_ORIGIN:origin},
     durableObjects:{IP_GUARD:{className:'IpAttemptGuard',useSQLite:true},PASSKEYS:{className:'PasskeyRegistry',useSQLite:true}},
     outboundService:async req => {
       assert.equal(req.url, 'https://challenges.cloudflare.com/turnstile/v0/siteverify');
@@ -78,8 +89,16 @@ async function start() {
   await mf.ready;
   browser = await chromium.launch({headless:true, ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {})});
 }
-async function runCase(width, requested, expected) {
-  const ctx = await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce',serviceWorkers:'allow'});
+async function contentReady(page) {
+  // The parser can expose an attached heading before deferred scripts run.
+  // Wait for the guarded document and the registered lock, not just the DOM.
+  await page.waitForFunction(() => document.readyState === 'complete' && window.PORTFOLIO_PROTECTED_SESSION &&
+    document.querySelector('main #detail') && document.querySelector('.site-lock') &&
+    !document.documentElement.classList.contains('portfolio-session-checking'));
+  await page.locator('main #detail').waitFor();
+}
+async function runCase(width, requested, expected, height=844) {
+  const ctx = await browser.newContext({viewport:{width,height},reducedMotion:'reduce',serviceWorkers:'allow'});
   const calls = [];
   try {
     await ctx.route('**/*',async interception => {
@@ -126,11 +145,29 @@ async function runCase(width, requested, expected) {
         await Promise.all([ready.update(), change]);
       });
     }
+    if (height < 500) {
+      await challenge.evaluate(button=>{
+        document.documentElement.style.fontSize='200%';
+        button.scrollIntoView({block:'center',behavior:'instant'});
+      });
+      assert(await page.evaluate(()=>scrollY>64),'this challenge requires scrolling');
+    }
     await challenge.click();
-    await page.locator('main #detail').waitFor();
+    await contentReady(page);
     assert.equal(page.url(),origin + prefix + expected);
     const filename = new URL(page.url()).pathname.slice(prefix.length).replace(/(^|\/)$/, '$1index.html');
     assert.equal(await page.locator('main #detail').innerText(), 'Local portfolio content ' + filename);
+    if (height < 500) {
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(await page.evaluate(()=>scrollY),0,'the entrance scroll position stays on the entrance');
+    }
+    if (filename.includes('/') && expected.includes('#detail')) {
+      await page.waitForFunction(()=>{
+        const rect=document.querySelector('#detail').getBoundingClientRect();
+        return rect.top>=-1 && rect.top<innerHeight-20;
+      });
+    }
+    assert.equal(await page.locator('.pf-trigger').count(), filename.includes('/') ? 0 : 1, 'search only mounts on portfolio documents');
     assert.equal(downloads,before+1);
     assert.equal(verifications,attempts + (width === 390 ? 2 : 1));
     const storage = await page.evaluate(async()=>({values:[...Object.values(localStorage),...Object.values(sessionStorage)],
@@ -139,11 +176,18 @@ async function runCase(width, requested, expected) {
     assert.deepEqual(storage.caches,[]); assert.deepEqual(storage.db,[]);
     const count = calls.length;
     await page.goto(origin + prefix + 'about.html?lang=en');
-    await page.locator('main #detail').waitFor();
+    await contentReady(page);
+    await page.evaluate(() => { history.pushState({}, '', '#detail'); history.back(); });
+    await page.waitForFunction(() => window.fixtureTraversals.includes(false));
+    assert.deepEqual(await page.evaluate(() => window.fixtureTraversals), [false],
+      'the router only sees one verified replay per browser traversal');
     const other = width === 1440 ? await ctx.newPage() : null;
     if (other) {
       await other.goto(origin + prefix + 'skills.html?lang=zh-HK');
-      await other.locator('main #detail').waitFor();
+      await contentReady(other);
+      await other.keyboard.press('/');
+      await other.locator('.pf-input').fill('skills');
+      assert(await other.locator('.pf-option').first().isVisible());
     }
     assert.equal(calls.length,count,'ordinary navigation requires no second challenge');
     await page.locator('.site-lock').click();
@@ -154,7 +198,7 @@ async function runCase(width, requested, expected) {
     assert.equal(calls.slice(count).filter(method => method === 'GET').length, other ? 2 : 1,
       'reverification starts one challenge per open tab');
     assert.equal(await page.locator('main #detail').count(),0);
-    if (other) assert.equal(await other.locator('main #detail').count(),0);
+    if (other) assert.equal(await other.locator('main #detail, .pf-dialog, .pf-trigger').count(),0);
     console.log('PASS ' + width + 'px ' + requested + ' → ' + expected);
   } finally { await ctx.close(); }
 }
@@ -164,6 +208,7 @@ async function runCase(width, requested, expected) {
     await runCase(1440,'','');
     await runCase(390,'skills.html?lang=zh-HK#detail','skills.html?lang=zh-HK#detail');
     await runCase(320,'lunarvow/?lang=ja#detail','lunarvow/?lang=ja#detail');
+    await runCase(360,'experience.html?lang=ru','experience.html?lang=ru',480);
     await runCase(768,'unlock.html?lang=en','index.html?lang=en');
     assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
     console.log('PASS encrypted browser and Worker integration, no production login or external requests.');

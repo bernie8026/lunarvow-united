@@ -30,7 +30,59 @@
     return { ok:true, states, error:null };
   }
 
-  const engine = Object.freeze({ limits, compile });
+  // How far can this line go before the next cell would leave the grid?
+  // A reverse move uses the opposite vector without changing the heading.
+  function availableCells({x,y,heading}, op) {
+    const [dx,dy] = vectors[heading / 90];
+    const along = (op === 'back' ? -1 : 1) * (x * dx + y * dy);
+    return Math.min(limits.maxDistance, limits.bound - along);
+  }
+
+  // Each entry is the whole short programme, including temporarily incomplete
+  // fields. Playback and language changes never enter this edit history.
+  function createProgram(initial) {
+    const snapshots = [];
+    const snapshot = rows => Object.freeze(rows.map(({op,amount}) => Object.freeze({op,amount})));
+    const equal = (a,b) => a.length === b.length && a.every(({op,amount},i) =>
+      op === b[i].op && String(amount) === String(b[i].amount));
+    let position = 0, editGroup = null;
+    snapshots.push(snapshot(initial));
+    function replace(rows, group = null) {
+      if (rows.length > limits.maxCommands || equal(snapshots[position], rows)) return;
+      snapshots.length = position + 1;
+      if (group !== null && group === editGroup) {
+        // Several keystrokes in the same field are one change. Returning to
+        // its original value leaves nothing new for Undo to restore.
+        if (equal(snapshots[position - 1], rows)) {
+          snapshots.pop();
+          position--;
+          editGroup = null;
+          return;
+        }
+        snapshots[position] = snapshot(rows);
+      } else {
+        snapshots.push(snapshot(rows));
+        if (snapshots.length > 49) snapshots.shift();
+        else position++;
+      }
+      editGroup = group;
+    }
+    function move(offset) {
+      editGroup = null;
+      if (snapshots[position + offset]) position += offset;
+    }
+    return Object.freeze({
+      get commands() { return snapshots[position]; },
+      get canUndo() { return position > 0; },
+      get canRedo() { return position < snapshots.length - 1; },
+      replace,
+      finishEdit() { editGroup = null; },
+      undo() { move(-1); },
+      redo() { move(1); }
+    });
+  }
+
+  const engine = Object.freeze({ limits, compile, availableCells, createProgram });
   if (typeof module !== 'undefined' && module.exports) module.exports = engine;
   else globalThis.PORTFOLIO_FLIGHT_ENGINE = engine;
 })();

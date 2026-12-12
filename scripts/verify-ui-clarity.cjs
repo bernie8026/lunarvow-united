@@ -62,6 +62,8 @@ async function desktopRail(page,width,height,label){
   assert.equal(await page.locator('.masthead').evaluate(n=>n.matches(':has(:focus-visible)')),false);
   // Enter real keyboard modality before moving between navigation links.
   await page.locator('.brand').focus();await page.keyboard.press('Tab');await railWidth(page,224);
+  assert.equal(await page.locator('.pf-trigger').evaluate(n=>n===document.activeElement&&n.matches(':focus-visible')),true,label+' search comes after the logo');
+  await page.keyboard.press('Tab');
   assert.equal(await first.evaluate(n=>n===document.activeElement&&n.matches(':focus-visible')),true,label+' Tab reveals the navigation');
   await page.locator('#main-nav > a').last().focus();await frames(page);
   await page.locator('.masthead').hover({position:{x:42,y:40}});await page.mouse.move(width-2,height-2);await frames(page);
@@ -75,6 +77,19 @@ async function quickRailClicks(page) {
   // A locator click waits for the target to settle. A real click on the
   // collapsed rail can land during the very first frame of the expansion.
   const initialLanguage=await page.locator('html').getAttribute('lang');
+  await collapseRail(page);
+  await page.locator('.masthead').hover({position:{x:42,y:40}});
+  const offset=await page.locator('.masthead').evaluate(header=>{
+    header.querySelector('[data-language="ja"]').scrollIntoView({behavior:'instant',block:'nearest',inline:'center'});
+    return header.scrollLeft;
+  });
+  assert.equal(offset,0,'the expanding rail must not pan under a language button as it receives focus');
+  await collapseRail(page);
+  const search=await page.locator('.pf-trigger').boundingBox();
+  await page.mouse.click(search.x+search.width/2,search.y+search.height/2);
+  await page.locator('#portfolio-finder[open] .pf-input').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#portfolio-finder').waitFor({state:'hidden'});
   for (const expected of ['light','dark']) {
     await collapseRail(page);
     const rect=await page.locator('.theme-toggle').boundingBox();
@@ -141,15 +156,26 @@ async function featureCards(page) {
 }
 (async()=>{
   await require('./verify-minimal.cjs').run();
-  const themeSheet=fs.readFileSync(path.join(root,'protection/assets/industrial.css'),'utf8');
+  const files=new Map([
+    ['/index.html',['scripts/test/fixtures/portfolio-ui.html','text/html; charset=utf-8']],
+    ['/assets/protected-ui.js',['protection/assets/protected-ui.js','text/javascript; charset=utf-8']],
+    ['/assets/chapter-tools.js',['protection/assets/chapter-tools.js','text/javascript; charset=utf-8']],
+    ['/assets/portfolio-viewer.js',['protection/assets/portfolio-viewer.js','text/javascript; charset=utf-8']],
+    ['/assets/portfolio-viewer.css',['protection/assets/portfolio-viewer.css','text/css; charset=utf-8']],
+    ['/assets/portfolio-finder.js',['protection/assets/portfolio-finder.js','text/javascript; charset=utf-8']],
+    ['/assets/industrial.css',['protection/assets/industrial.css','text/css; charset=utf-8']],
+    ['/assets/portfolio-tools.css',['protection/assets/portfolio-tools.css','text/css; charset=utf-8']],
+  ]);
+  const additions='<link rel="stylesheet" href="assets/industrial.css"><link rel="stylesheet" href="assets/portfolio-tools.css">'+
+    '<script src="assets/portfolio-finder.js" defer></script>';
   const server=http.createServer((request,response)=>{
     const name=new URL(request.url,'http://fixture.test').pathname;
     if(name==='/favicon.ico'){response.writeHead(204);response.end();return;}
-    const target=name==='/index.html'?['scripts/test/fixtures/portfolio-ui.html','text/html; charset=utf-8']:name==='/assets/protected-ui.js'?['protection/assets/protected-ui.js','text/javascript; charset=utf-8']:null;
+    const target=files.get(name);
     if(!target){response.writeHead(404);response.end('Not found');return;}
     response.writeHead(200,{'Content-Type':target[1],'Cache-Control':'no-store'});
     const source=fs.readFileSync(path.join(root,target[0]),'utf8');
-    response.end(name==='/index.html'?source.replace('</head>',()=>'<style>'+themeSheet+'</style></head>'):source);
+    response.end(name==='/index.html'?source.replace('</head>',()=>additions+'</head>'):source);
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -163,6 +189,10 @@ async function featureCards(page) {
   let cases=0;
   try{
     await require('./verify-skill-particles.cjs')(browser);
+    await require('./verify-skill-view.cjs')(browser);
+    await require('./verify-portfolio-finder.cjs')(browser,base+'/index.html');
+    await require('./verify-chapter-tools.cjs')(browser,base,locales);
+    await require('./verify-home-layout.cjs')(browser,base+'/index.html',locales);
     await page.goto(base+'/index.html',{waitUntil:'load'});
     await page.locator('[data-portfolio-identity]').waitFor();
     await quickRailClicks(page);

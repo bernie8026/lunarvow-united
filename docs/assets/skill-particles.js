@@ -4,6 +4,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   const zone = canvas.closest('.skills-console');
   const dial = zone?.querySelector('.lore-reticle');
   if (!dial || !scope.src || !scope.on || !window.DecompressionStream) return false;
+  const main = zone.closest('main');
   const { on, requestAnimationFrame, cancelAnimationFrame } = scope;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const mobile = matchMedia('(max-width: 760px)');
@@ -25,8 +26,10 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   const degree = Math.PI / 180;
   let model = 0, data, groups, frame = 0, last = 0, time = 0;
   let diameter, side, cx, cy, scale, count, flux, pixels, image, depthGrid, stride;
-  let paused = false, visible = true, stopped = false, started = false;
+  let paused = false, visible = true, stopped = false, held = false, expanded = false;
   let phase = 'waiting', progress = 0, drag, rotation = 0, wait = 0;
+  let elevation = 0, magnification = 1, warmup = 0;
+  let offsetX = 0, offsetY = 0;
   let pointer = 0, tilt = 0, light, requestId = 0;
   zone.classList.add('skills-fitted');
   canvas.style.touchAction = 'pan-y pinch-zoom';
@@ -77,12 +80,26 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     const task = (async () => {
       const response = await fetch(url, { signal: controller.signal, priority });
       if (!response.ok) throw Error('Particle model unavailable');
-      const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+      // Keep the cancellable network transfer separate from decompression.
+      // Each packed object is under 300 KiB. A quick departure can stop it
+      // before the browser allocates the larger point and component buffers.
+      const packed = await response.blob();
+      if (stopped) throw Error('Scene disposed');
+      const stream = packed.stream().pipeThrough(new DecompressionStream('gzip'));
       return decode(await new Response(stream).arrayBuffer());
     })();
     loads.set(index, task);
     task.catch(() => loads.delete(index));
     return task;
+  }
+  function warmAdjacent(index) {
+    const connection = navigator.connection;
+    // Give the current selection the bandwidth first. On a metered or
+    // constrained network, only load an object the visitor actually chose.
+    if (stopped || !visible || covered() || connection?.saveData ||
+        /^(slow-2g|2g|3g)$/.test(connection?.effectiveType) ||
+        matchMedia('(prefers-reduced-data: reduce)').matches) return;
+    for (const relative of [1,7]) loadModel((index + relative) % 8, 'low').catch(() => {});
   }
   function fallback(index) {
     const data = makeScene(index, size);
@@ -100,6 +117,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     const next = ((Math.trunc(Number(index) || 0) % 8) + 8) % 8;
     if (stopped || !Number.isFinite(next) || (!initial && next === active)) return;
     const id = ++requestId;
+    if (warmup) scope.clearTimeout(warmup);
     active = next;
     canvas.dataset.scene = String(next);
     canvas.dataset.theme = themes[next];
@@ -117,7 +135,8 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       data = cloud.xyz;
       groups = cloud.parts;
       model = next;
-      rotation = wait = 0;
+      rotation = elevation = wait = 0;
+      setZoom(1);
       canvas.dataset.model = kind;
       sync();
     }
@@ -127,9 +146,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     const timer = scope.setTimeout(recover, 2200);
     loadModel(next, 'high').then(cloud => {
       show(cloud, 'cloud');
-      if (!stopped && id === requestId && !navigator.connection?.saveData) {
-        for (const relative of [1,7]) loadModel((next + relative) % 8, 'low').catch(() => {});
-      }
+      if (!stopped && id === requestId) warmup = scope.setTimeout(() => warmAdjacent(next), 850);
     }, recover).finally(() => scope.clearTimeout(timer));
     sync();
   }
@@ -153,7 +170,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   const matrices = new Float32Array(5 * 12);
   function updateTransforms() {
     const yaw = rotation + headings[model] * degree;
-    const pitch = elevations[model] * degree + tilt * .11;
+    const pitch = (elevations[model] + elevation) * degree + tilt * .11;
     const C = Math.cos(yaw), S = Math.sin(yaw), c = Math.cos(pitch), s = Math.sin(pitch);
     const camera = [C,0,S, -s*S,c,s*C, -c*S,-s,c*C];
     function part(id, pivot, axis, angle, lift = 0, slide = 0, forward = 0) {
@@ -220,13 +237,15 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   function draw() {
     if (!image || stopped) return;
     canvas.dataset.yaw = (rotation / degree).toFixed(3);
+    if (canvas.dataset.elevation !== elevation.toFixed(2)) canvas.dataset.elevation = elevation.toFixed(2);
     updateTransforms();
     const moving = phase === 'morph' || phase === 'assemble';
     const entry = phase === 'assemble';
-    const centre = side * .5;
+    const centreX = side * (.5 + offsetX), centreY = side * (.5 + offsetY);
     const m = matrices;
     const total = count * 4;
-    const exposure = scale * scale * (size / count) * (light ? 1280 : 1150);
+    const projection = scale * magnification;
+    const exposure = projection * projection * (size / count) * (light ? 1280 : 1150);
     const gain = gains[model];
     flux.fill(0);
     depthGrid.fill(-900);
@@ -256,14 +275,15 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
         }
       }
       live[j] = x; live[j+1] = y; live[j+2] = z; live[j+3] = level;
-      const px = centre + x*scale, py = centre + y*scale;
+      const px = centreX + x*projection, py = centreY + y*projection;
+      if (px < 0 || py < 0 || px >= side || py >= side) continue;
       const key = (py >> 2)*stride + (px >> 2);
       if (z > depthGrid[key]) depthGrid[key] = z;
     }
     // A coarse near-surface pass keeps detail on the front without losing
     // translucent edges. Rasterise each point at its subpixel location.
     for (let j = 0; j < total; j += 4) {
-      const px = centre + live[j]*scale, py = centre + live[j+1]*scale;
+      const px = centreX + live[j]*projection, py = centreY + live[j+1]*projection;
       if (px < 0 || py < 0 || px >= side - 1 || py >= side - 1) continue;
       const k = (py | 0) * side + (px | 0), dx = px - (px | 0), dy = py - (py | 0);
       const z = live[j+2], gap = depthGrid[(py >> 2)*stride + (px >> 2)] - z;
@@ -279,9 +299,16 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     }
     ctx.putImageData(image, cx, cy);
   }
+  function covered() {
+    const classes = document.documentElement.classList;
+    return document.hidden || main?.inert || classes.contains('portfolio-session-checking') ||
+      classes.contains('portfolio-finder-open') || document.body.classList.contains('is-booting');
+  }
+  function still() {
+    return held || paused || reduced.matches || document.body.classList.contains('motion-paused');
+  }
   function enabled() {
-    return !!image && !stopped && !paused && visible && !document.hidden && !reduced.matches &&
-      !document.body.classList.contains('motion-paused') && !document.body.classList.contains('is-booting');
+    return !!image && !stopped && (expanded || visible) && !still() && !covered();
   }
   function tick(now) {
     frame = 0;
@@ -301,9 +328,8 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       finish(true);
       if (frame) cancelAnimationFrame(frame);
       frame = last = 0;
-      if (data && (started || reduced.matches || document.body.classList.contains('motion-paused'))) label('orbit');
+      if (data && still() && !document.body.classList.contains('is-booting') && phase !== 'orbit') label('orbit');
     } else {
-      started = true;
       if (!frame) frame = requestAnimationFrame(tick);
     }
     canvas.style.cursor = interactive() ? drag?.held ? 'grabbing' : 'grab' : 'default';
@@ -313,13 +339,19 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   function resize() {
     if (stopped) return;
     const rect = canvas.getBoundingClientRect(), ring = dial.getBoundingClientRect();
-    if (!rect.width || !ring.width) return;
+    // When a chapter returns in WebKit the canvas can briefly report its
+    // intrinsic size while the SVG is already as wide as the viewport. Let
+    // the observer deliver the fitted boxes before allocating the raster.
+    if (!rect.width || !ring.width || ring.width > rect.width + 1 || ring.height > rect.height + 1) return;
     diameter = ring.width;
     // Limit the backing store on high-DPI and ultra-wide displays. Only the
     // dial's square region is rasterised or transferred on each frame.
     const ratio = Math.min(devicePixelRatio || 1, 2, 900 / ring.width);
-    canvas.width = Math.round(rect.width * ratio);
-    canvas.height = Math.round(rect.height * ratio);
+    const width = Math.round(rect.width * ratio), height = Math.round(rect.height * ratio);
+    if (width !== canvas.width || height !== canvas.height) {
+      canvas.width = width;
+      canvas.height = height;
+    } else if (image) ctx.clearRect(cx, cy, side, side);
     side = Math.ceil(ring.width * ratio * 1.04);
     cx = Math.round((ring.left + ring.width * .5 - rect.left) * ratio - side / 2);
     cy = Math.round((ring.top + ring.height * .5 - rect.top) * ratio - side / 2);
@@ -336,14 +368,41 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     sync();
   }
   function interactive() {
-    return !stopped && visible && !!diameter && !document.hidden && !document.body.classList.contains('is-booting');
+    return !stopped && (expanded || visible) && !!diameter && !covered();
+  }
+  function anchor(x, y) {
+    const box = dial.getBoundingClientRect();
+    return {x:(x - box.left - box.width / 2) / (diameter * 1.04),
+      y:(y - box.top - box.height / 2) / (diameter * 1.04)};
+  }
+  function position(x, y) {
+    const edge = (magnification - 1) / 2;
+    offsetX = Math.min(edge, Math.max(-edge, x));
+    offsetY = Math.min(edge, Math.max(-edge, y));
+  }
+  function setZoom(value, point = {x:0,y:0}, start = {point, offsetX, offsetY, zoom:magnification}) {
+    magnification = expanded ? Math.min(2, Math.max(1, value)) : 1;
+    const ratio = magnification / start.zoom;
+    // Project around the point between the fingers, in dial coordinates.
+    position(point.x - (start.point.x - start.offsetX) * ratio, point.y - (start.point.y - start.offsetY) * ratio);
+    canvas.dataset.zoom = String(Math.round(magnification * 100));
+  }
+  function turn(yaw, pitch) {
+    rotation += yaw * degree;
+    // Keep the camera clear of the poles. The model's initial angle differs
+    // for each object and the horizon can turn through any number of laps.
+    const start = elevations[model];
+    elevation = Math.min(82 - start, Math.max(-82 - start, elevation + pitch));
+    wait = 1.5;
+    if (!enabled()) draw();
   }
   function finish(cancel) {
     if (!drag) return;
-    const id = drag.id;
+    const ids = [drag.id];
+    if (drag.second) ids.push(drag.second.id);
     drag = null;
     wait = cancel ? 0 : .85;
-    if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+    for (const id of ids) if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
     canvas.dataset.dragging = 'false';
     canvas.style.cursor = interactive() ? 'grab' : 'default';
   }
@@ -354,10 +413,24 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     drag.held = true;
   }
   on(canvas, 'pointerdown', e => {
-    if (!interactive() || drag || !e.isPrimary || e.button !== 0) return;
+    if (!interactive() || e.button !== 0) return;
+    if (expanded && drag && !drag.second && e.pointerType === 'touch' && e.pointerId !== drag.id) {
+      canvas.setPointerCapture?.(e.pointerId);
+      drag.second = {id:e.pointerId, x:e.clientX, y:e.clientY};
+      drag.distance = Math.max(1, Math.hypot(drag.x - e.clientX, drag.y - e.clientY));
+      drag.zoom = magnification;
+      drag.point = anchor((drag.x + e.clientX) / 2, (drag.y + e.clientY) / 2);
+      drag.offsetX = offsetX;
+      drag.offsetY = offsetY;
+      return;
+    }
+    if (drag || !e.isPrimary) return;
     drag = { id:e.pointerId, x:e.clientX, y:e.clientY, held:false };
-    if (e.pointerType !== 'touch') { grab(); e.preventDefault(); }
+    if (expanded || e.pointerType !== 'touch') { grab(); e.preventDefault(); }
   });
+  on(canvas, 'touchmove', e => {
+    if (e.cancelable && drag?.held && (expanded || e.touches.length === 1)) e.preventDefault();
+  }, { passive:false });
   on(canvas, 'pointermove', e => {
     if (!interactive()) return;
     if (!drag) {
@@ -365,6 +438,16 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
         const bounds = canvas.getBoundingClientRect();
         pointer = Math.min(1, Math.max(-1, (e.clientY - bounds.top) * 2 / bounds.height - 1));
       }
+      return;
+    }
+    if (drag.second) {
+      const finger = [drag, drag.second].find(point => point.id === e.pointerId);
+      if (!finger) return;
+      finger.x = e.clientX;
+      finger.y = e.clientY;
+      const distance = Math.hypot(drag.x - drag.second.x, drag.y - drag.second.y);
+      setZoom(drag.zoom * distance / drag.distance, anchor((drag.x + drag.second.x) / 2, (drag.y + drag.second.y) / 2), drag);
+      if (!enabled()) draw();
       return;
     }
     if (drag.id !== e.pointerId) return;
@@ -375,14 +458,29 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       grab();
     }
     // Three quarters of the visible dial is one complete revolution.
-    rotation += dx * tau / (.75 * diameter);
     drag.x = e.clientX;
-    if (!enabled()) draw();
+    drag.y = e.clientY;
+    if (e.shiftKey && expanded && magnification > 1) {
+      position(offsetX + dx / (diameter * 1.04), offsetY + dy / (diameter * 1.04));
+      if (!enabled()) draw();
+      return;
+    }
+    turn(dx * 360 / (.75 * diameter), expanded || e.pointerType !== 'touch' ? dy * 160 / diameter : 0);
   }, { passive:true });
   on(canvas, 'pointerleave', () => { pointer = 0; });
   for (const type of ['pointerup','pointercancel','lostpointercapture']) {
-    on(canvas, type, e => { if (e.pointerId === drag?.id) finish(type !== 'pointerup'); });
+    on(canvas, type, e => {
+      if (e.pointerId === drag?.id || e.pointerId === drag?.second?.id) finish(type !== 'pointerup');
+    });
   }
+  on(canvas, 'wheel', e => {
+    if (!interactive() || !expanded || e.ctrlKey || e.metaKey || !e.deltaY) return;
+    e.preventDefault();
+    const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? diameter : 1);
+    setZoom(magnification * Math.exp(-Math.max(-150, Math.min(150, delta)) / 400), anchor(e.clientX, e.clientY));
+    if (!enabled()) draw();
+  }, { passive:false });
+  on(window, 'blur', () => finish(true));
   on(document, 'portfolio:theme', () => { setPalette(); sync(); });
   on(document, 'portfolio:motion', sync);
   on(document, 'visibilitychange', sync);
@@ -393,18 +491,53 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   ro?.observe(canvas);
   ro?.observe(dial);
   const io = scope.IntersectionObserver && new scope.IntersectionObserver(entries => {
-    visible = entries[0].isIntersecting;
+    // Moving the canvas between its inline slot and the dialog can queue a
+    // departure and arrival before one delivery of the observer.
+    visible = entries[entries.length - 1].isIntersecting;
     sync();
   });
   io?.observe(canvas);
   const mo = new scope.MutationObserver(sync);
   mo.observe(document.body, { attributes:true, attributeFilter:['class'] });
+  mo.observe(document.documentElement, { attributes:true, attributeFilter:['class'] });
+  if (main) mo.observe(main, { attributes:true, attributeFilter:['inert'] });
   const scene = window.SkillLoreScene = {
     select(index) { select(index); },
     pause(value = true) { if (paused !== !!value) { paused = !!value; sync(); } },
+    hold(value) { if (held !== !!value) { held = !!value; sync(); } },
+    turn(yaw, pitch = 0) {
+      if (!stopped && !covered() && Number.isFinite(yaw) && Number.isFinite(pitch)) turn(yaw, pitch);
+    },
+    zoom(step) {
+      if (!expanded || stopped || covered() || !Number.isFinite(step)) return;
+      setZoom(magnification + step);
+      if (!enabled()) draw();
+    },
+    pan(x, y) {
+      if (!expanded || stopped || covered() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      position(offsetX + x, offsetY + y);
+      if (!enabled()) draw();
+    },
+    reset() {
+      if (stopped || covered()) return;
+      finish(true);
+      rotation = elevation = pointer = tilt = 0;
+      wait = 2;
+      setZoom(1);
+      draw();
+    },
+    expand(value) {
+      if (stopped) return;
+      finish(true);
+      expanded = !!value;
+      setZoom(1);
+      canvas.style.touchAction = expanded ? 'none' : 'pan-y pinch-zoom';
+      resize();
+    },
     destroy() {
       if (stopped) return;
       stopped = true;
+      if (warmup) scope.clearTimeout(warmup);
       controller.abort();
       loads.clear();
       finish(true);

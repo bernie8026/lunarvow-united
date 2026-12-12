@@ -7,6 +7,8 @@
   const panel = document.getElementById("verification-panel");
   const challenge = document.getElementById("gate-challenge");
   const retry = document.getElementById("verification-retry");
+  const languageGroup = document.getElementById('gate-languages');
+  const languageButtons = Array.from(document.querySelectorAll('[data-gate-language]'));
   const status = document.getElementById("gate-status");
   const loading = document.getElementById("gate-loading");
   const loadingStatus = document.getElementById("gate-loading-status");
@@ -24,6 +26,7 @@
 
   const dictionary = {
     'zh-HK': {
+      languages: '語言', skip: '跳到人機驗證',
       locale: 'zh-tw', title: '個人作品集', intro: '攝影、網頁設計與 STEM 創作', heading: '人機驗證',
       footer: '由 Cloudflare Turnstile 提供驗證', retry: '重新驗證', preparing: '正在準備驗證…',
       ready: '驗證成功後，頁面會自動開啟。', ended: '上次驗證已失效，請重新驗證。', expired: '驗證已過期，請再試一次。',
@@ -34,6 +37,7 @@
       unpacking: '正在準備內容…', opening: '正在開啟頁面…', steps: ['載入作品集','驗證','下載','解密','解壓','開啟'],
     },
     en: {
+      languages: 'Language', skip: 'Skip to verification',
       locale: 'en', title: 'Portfolio', intro: 'Photography, web design and STEM projects', heading: 'Verify you’re human',
       footer: 'Verification by Cloudflare Turnstile', retry: 'Try again', preparing: 'Preparing verification…',
       ready: 'Your page will open automatically after verification.', ended: 'Please verify again to return to this page.', expired: 'Verification expired. Please try again.',
@@ -44,6 +48,7 @@
       unpacking: 'Preparing the content…', opening: 'Opening the page…', steps: ['Loading portfolio','Verify','Download','Decrypt','Unpack','Open'],
     },
     'zh-CN': {
+      languages: '语言', skip: '跳至人机验证',
       locale: 'zh-cn', title: '个人作品集', intro: '摄影、网页设计与 STEM 创作', heading: '人机验证',
       footer: '由 Cloudflare Turnstile 提供验证', retry: '重新验证', preparing: '正在准备验证…',
       ready: '验证成功后，页面会自动打开。', ended: '上次验证已失效，请重新验证。', expired: '验证已过期，请重试。',
@@ -54,6 +59,7 @@
       unpacking: '正在准备内容…', opening: '正在打开页面…', steps: ['加载作品集','验证','下载','解密','解压','打开'],
     },
     ja: {
+      languages: '言語', skip: '認証に移動',
       locale: 'ja', title: 'ポートフォリオ', intro: '写真・ウェブデザイン・STEM 作品', heading: '人間であることを確認',
       footer: 'Cloudflare Turnstile による検証', retry: 'もう一度試す', preparing: '確認を準備しています…',
       ready: '確認が完了するとページが自動で開きます。', ended: 'ページに戻るには、もう一度確認してください。', expired: '確認の有効期限が切れました。もう一度お試しください。',
@@ -64,6 +70,7 @@
       unpacking: 'コンテンツを準備しています…', opening: 'ページを開いています…', steps: ['読み込み中','確認','受信','復号','展開','表示'],
     },
     ko: {
+      languages: '언어', skip: '인증으로 건너뛰기',
       locale: 'ko', title: '포트폴리오', intro: '사진, 웹 디자인 및 STEM 프로젝트', heading: '사람인지 확인합니다',
       footer: 'Cloudflare Turnstile 제공', retry: '다시 시도', preparing: '인증 준비 중…',
       ready: '인증이 완료되면 페이지가 자동으로 열립니다.', ended: '이 페이지로 돌아가려면 다시 인증해 주세요.', expired: '인증이 만료되었습니다. 다시 시도해 주세요.',
@@ -74,6 +81,7 @@
       unpacking: '콘텐츠 준비 중…', opening: '페이지 여는 중…', steps: ['포트폴리오 불러오는 중','인증','다운로드','복호화','압축 풀기','열기'],
     },
     th: {
+      languages: 'ภาษา', skip: 'ข้ามไปยังการยืนยัน',
       locale: 'th', title: 'แฟ้มผลงาน', intro: 'ภาพถ่าย การออกแบบเว็บ และโครงการ STEM', heading: 'ยืนยันว่าคุณเป็นมนุษย์',
       footer: 'ตรวจสอบโดย Cloudflare Turnstile', retry: 'ลองอีกครั้ง', preparing: 'กำลังเตรียมการยืนยัน…',
       ready: 'หน้าเว็บจะเปิดโดยอัตโนมัติเมื่อยืนยันสำเร็จ', ended: 'โปรดยืนยันอีกครั้งเพื่อกลับไปยังหน้านี้', expired: 'การยืนยันหมดอายุ โปรดลองอีกครั้ง',
@@ -84,6 +92,7 @@
       unpacking: 'กำลังเตรียมเนื้อหา…', opening: 'กำลังเปิดหน้าเว็บ…', steps: ['กำลังโหลดแฟ้มผลงาน','ยืนยัน','ดาวน์โหลด','ถอดรหัส','แตกไฟล์','เปิด'],
     },
     ru: {
+      languages: 'Язык', skip: 'К проверке',
       locale: 'ru', title: 'Портфолио', intro: 'Фотография, веб-дизайн и проекты STEM', heading: 'Проверка',
       footer: 'Проверка от Cloudflare Turnstile', retry: 'Повторить', preparing: 'Подготовка проверки…',
       ready: 'Подтвердите, что вы человек. Страница откроется автоматически.', ended: 'Чтобы вернуться на страницу, пройдите проверку ещё раз.', expired: 'Время проверки истекло. Попробуйте ещё раз.',
@@ -149,11 +158,17 @@
     const text = dictionary[language];
     document.documentElement.lang = language;
     document.title = text.heading + " · Bernie Leung";
-    document.querySelectorAll("[data-gate-copy]").forEach(node => {node.textContent = text[node.dataset.gateCopy] || "";});
-    status.textContent = text[state];
+    document.getElementById('gate-startup')?.remove();
+    panel.dataset.state = state;
+    languageGroup?.setAttribute('aria-label', text.languages);
+    document.querySelectorAll("[data-gate-copy]").forEach(node => {
+      const copy = text[node.dataset.gateCopy] || "";
+      if (node.textContent !== copy) node.textContent = copy;
+    });
+    if (status.textContent !== text[state]) status.textContent = text[state];
     status.dataset.kind = kind;
     renderLoading();
-    document.querySelectorAll("[data-gate-language]").forEach(button => button.setAttribute("aria-pressed",String(button.dataset.gateLanguage === language)));
+    languageButtons.forEach(button => button.setAttribute("aria-pressed",String(button.dataset.gateLanguage === language)));
   }
   function setStatus(value, error=false) {state=value;kind=error?"error":"";render();}
   function setBusy(value) {
@@ -166,7 +181,26 @@
       else if(previousFocus){previousFocus.focus({preventScroll:true});previousFocus=null;}
     }
   }
-  document.querySelectorAll("[data-gate-language]").forEach(button => button.addEventListener("click", () => {
+  document.getElementById('gate-skip')?.addEventListener('click', () => {
+    // Keep the requested URL (including a deep link's fragment) untouched.
+    const next = retry.hidden ? challenge.querySelector('iframe, button') : retry;
+    (next || panel).focus();
+    panel.scrollIntoView({ block: 'nearest' });
+  });
+  languageGroup?.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const index = languageButtons.indexOf(event.target);
+    if (index < 0) return;
+    const last = languageButtons.length - 1;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? last :
+      event.key === 'ArrowRight' ? (index === last ? 0 : index + 1) :
+      event.key === 'ArrowLeft' ? (index === 0 ? last : index - 1) : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    // Moving focus alone must never discard a challenge already in progress.
+    languageButtons[next].focus();
+  });
+  languageButtons.forEach(button => button.addEventListener("click", () => {
     if (busy || language === button.dataset.gateLanguage) return;
     language = button.dataset.gateLanguage;
     try { localStorage.setItem('bernie-portfolio-language', language); } catch {}
@@ -188,26 +222,36 @@
       const worker = activeWorker();
       if (!worker) return reject(new Error('Unexpected worker'));
       const channel=new MessageChannel();
-      const timeout=setTimeout(() => {channel.port1.close();reject(new Error("Worker unavailable"));},15000);
-      channel.port1.onmessage = event => {
+      const timeout = setTimeout(() => finish(new Error('Worker unavailable')), 15000);
+      function finish(error, result) {
         clearTimeout(timeout);
+        navigator.serviceWorker.removeEventListener('controllerchange', changed);
+        channel.port1.onmessage = null;
         channel.port1.close();
-        if (worker !== activeWorker()) return reject(new Error('Controller changed'));
-        if (event.data?.ok) resolve(event.data);
-        else reject(new Error('Worker rejected archive'));
+        if (error) reject(error);
+        else resolve(result);
+      }
+      function changed() {
+        if (worker !== activeWorker()) finish(new Error('Controller changed'));
+      }
+      navigator.serviceWorker.addEventListener('controllerchange', changed);
+      channel.port1.onmessage = event => {
+        if (worker !== activeWorker()) return changed();
+        if (event.data?.ok) finish(null, event.data);
+        else finish(new Error('Worker rejected request'));
       };
       try {
         worker.postMessage(message, [channel.port2, ...transfer]);
       } catch (error) {
-        clearTimeout(timeout);
-        channel.port1.close();
         channel.port2.close();
-        reject(error);
+        finish(error);
       }
     });
   }
   function bytes(value) {
     if(typeof value!=="string"||value.length>40000000||! /^[A-Za-z0-9+/]*={0,2}$/.test(value)) throw new Error("Invalid encrypted data");
+    // Direct decoding avoids an intermediate binary string for large files.
+    if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(value);
     const decoded=atob(value),result=new Uint8Array(decoded.length);
     for(let i=0;i<decoded.length;i++)result[i]=decoded.charCodeAt(i);
     return result;
@@ -222,8 +266,13 @@
   function navigate(target) {
     // Replacing a URL containing the same fragment can be a same-document
     // navigation. Reload so the worker actually serves the decrypted HTML.
-    if (target === location.href) location.reload();
-    else location.replace(target);
+    if (target === location.href) {
+      // On short screens the challenge may be several screens down. Keep
+      // that offset out of the destination's history without changing how
+      // the browser restores later visits, or losing a requested fragment.
+      window.scrollTo?.({left:0, top:0, behavior:"instant"});
+      location.reload();
+    } else location.replace(target);
   }
 
   // Fetch only after a successful exchange. Never persist a token or key.
@@ -357,7 +406,10 @@
     clearWidget();
     retry.hidden = message === 'unsupported';
     setStatus(message, true);
-    if (!retry.hidden) retry.focus({ preventScroll: true });
+    if (!retry.hidden) {
+      retry.focus({ preventScroll: true });
+      panel.scrollIntoView?.({ block: 'nearest' });
+    }
   }
 
   function loadTurnstile() {
@@ -384,7 +436,8 @@
     return apiPromise;
   }
 
-  const sizeForWidth = () => challenge.clientWidth < 300 ? 'compact' : 'flexible';
+  const sizeForWidth = () => (challenge.getBoundingClientRect?.().width ?? challenge.clientWidth) < 300
+    ? 'compact' : 'flexible';
 
   function showChallenge() {
     clearWidget();
@@ -400,7 +453,7 @@
     try {
       const id = window.turnstile.render(challenge, {
         sitekey: config.sitekey, action: config.action, cData: config.archiveId,
-        size: widgetSize, theme: 'light', language: dictionary[language].locale,
+        size: widgetSize, theme: 'auto', language: dictionary[language].locale,
         'response-field': false, retry: 'never', 'refresh-expired': 'manual', 'refresh-timeout': 'manual',
         callback(token) {
           if (!current()) return;
@@ -443,21 +496,100 @@
         }),
       ]);
     } finally { clearTimeout(timeout); }
+    await waitForControl();
+  }
+
+  async function waitForControl() {
     if (!activeWorker()) await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        navigator.serviceWorker.removeEventListener("controllerchange", check);
-        reject(new Error("Control unavailable"));
-      }, 10000);
-      function check() {
-        if (!activeWorker()) return;
+      // Firefox may report controllerchange while that controller is still
+      // installing. A state transition can make it active with no second
+      // controllerchange. Recheck the same identity/scope on either event.
+      const workers = navigator.serviceWorker;
+      const installing = new Set();
+      const timer = setTimeout(() => finish(new Error("Control unavailable")), 10000);
+      function finish(error) {
         clearTimeout(timer);
-        navigator.serviceWorker.removeEventListener("controllerchange", check);
-        resolve();
+        workers.removeEventListener("controllerchange", check);
+        registration.removeEventListener("updatefound", check);
+        for (const worker of installing) worker.removeEventListener("statechange", check);
+        if (error) reject(error);
+        else resolve();
       }
-      navigator.serviceWorker.addEventListener("controllerchange", check);
+      function check() {
+        if (activeWorker()) return finish();
+        for (const worker of [workers.controller, registration.installing, registration.waiting]) {
+          if (!worker || installing.has(worker)) continue;
+          installing.add(worker);
+          worker.addEventListener("statechange", check);
+        }
+      }
+      workers.addEventListener("controllerchange", check);
+      registration.addEventListener("updatefound", check);
       check();
     });
   }
+
+  async function initialState() {
+    await activateWorker();
+    const first = activeWorker();
+    try {
+      return await request({ type: 'STATE' });
+    } catch (error) {
+      // An update can retire the old controller before it answers. Repeat
+      // only this read, once, after checking the replacement's identity.
+      // Never repeat a challenge response or transfer archive files twice.
+      if (first && first === activeWorker()) throw error;
+      await waitForControl();
+      return request({ type: 'STATE' });
+    }
+  }
+
+  // A fresh page may fetch public artwork immediately. On a returning
+  // visit, ask the existing worker first. Older versions only pass the JPEG
+  // through and would reject the new paths until the next navigation.
+  const poster = document.getElementById('gate-poster');
+  const preferredPoster = new URL('assets/anfield-anthem.webp', base).href;
+  function displayArtwork(current) {
+    if (!poster) return;
+    const fallback = new URL('assets/anfield-anthem.jpg', base).href;
+    if (!poster.hasAttribute('src')) {
+      poster.addEventListener('error', () => {
+        if (poster.src !== fallback) poster.src = fallback;
+      }, { once: true });
+      poster.src = current ? preferredPoster : fallback;
+    }
+    if (!current) return;
+    const mark = new URL('assets/liverpool-liver-bird-red.svg', base).href;
+    for (const image of document.querySelectorAll('[data-gate-mark]')) {
+      if (!image.hasAttribute('src')) image.src = mark;
+    }
+    const icon = document.getElementById('gate-icon');
+    if (icon && icon.href !== mark) icon.href = mark;
+  }
+
+  function usePublicArtwork(session) {
+    if (!poster) return;
+    if (session.gateArtwork) return displayArtwork(true);
+    displayArtwork(false);
+    // A locked legacy worker might delay its scheduled update beyond the
+    // current page. Never replace an unlocked session or reload the visitor.
+    const previous = activeWorker();
+    if (!previous || !registration.update || session.unlocked) return;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      const replacement = navigator.serviceWorker.controller;
+      if (!replacement || replacement === previous || replacement.scriptURL !== workerUrl.href) return;
+      // The retiring worker can drop its JPEG request. Use the smaller
+      // poster once on failure, never interrupt a pending or successful load.
+      if (!poster.naturalWidth) {
+        const recover = () => { poster.src = preferredPoster; };
+        if (poster.complete) recover();
+        else poster.addEventListener('error', recover, { once:true });
+      }
+      displayArtwork(true);
+    }, { once: true });
+    registration.update().catch(() => {});
+  }
+  if (!navigator.serviceWorker?.controller) displayArtwork(true);
 
   async function initialise() {
     const generation = ++attempt;
@@ -465,11 +597,11 @@
     retry.hidden = true;
     setStatus('preparing');
     if (!isSecureContext || !crypto.subtle || !navigator.serviceWorker || !window.DecompressionStream) {
+      displayArtwork(!navigator.serviceWorker?.controller);
       return fail('unsupported');
     }
     try {
-      await activateWorker();
-      const session = await request({ type: "STATE" });
+      const session = await initialState();
       if (generation !== attempt) return;
       if (session.unlocked) {
         setStatus("opening");
@@ -477,6 +609,7 @@
           ? new URL('index.html' + location.search + location.hash, base).href : location.href);
         return;
       }
+      usePublicArtwork(session);
       const settings = await accessRequest();
       if (settings.action !== 'portfolio_open' || !/^[A-Za-z0-9_-]{16,128}$/.test(settings.archiveId || '') ||
           !/^[A-Za-z0-9_-]{16,128}$/.test(settings.sitekey || '')) throw new Error('Bad verification settings');
@@ -485,11 +618,32 @@
       config = settings;
       showChallenge();
     } catch {
-      if (generation === attempt) fail('unavailable');
+      if (generation === attempt) {
+        displayArtwork(!navigator.serviceWorker?.controller);
+        fail('unavailable');
+      }
     }
   }
-  retry.addEventListener('click', () => { if (!busy && !retry.hidden) initialise(); });
+  retry.addEventListener('click', () => {
+    if (busy || retry.hidden) return;
+    // Retain the visitor's place when the retry button is removed. Tab then
+    // reaches the fresh challenge, including if the iframe appears later.
+    panel.focus({ preventScroll: true });
+    initialise();
+  });
   initialise();
+})();
+
+// Keep connection hints local. They affect only automatic background playback.
+(() => {
+  const stage = document.getElementById('gate-video-stage');
+  if (!stage) return;
+  const connection = navigator.connection;
+  if (connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType) ||
+      window.matchMedia?.('(prefers-reduced-data: reduce)').matches ||
+      window.matchMedia?.('(forced-colors: active)').matches) {
+    stage.setAttribute('data-manual-playback', '');
+  }
 })();
 
 // Public gate media bootstrap: isolated from the authentication closure.
@@ -498,7 +652,7 @@
   const scriptUrl = document.currentScript?.src;
   if (!stage || !scriptUrl || stage.hasAttribute("data-video-bootstrap")) return;
   stage.setAttribute("data-video-bootstrap", "");
-  const url = new URL("assets/gate-background.js?v=anfield-mp4-1", scriptUrl);
+  const url = new URL("assets/gate-background.js?v=cinema-2", scriptUrl);
   const serviceWorker = navigator.serviceWorker;
   const attempted = new Set();
   let pending = false, loaded = false;

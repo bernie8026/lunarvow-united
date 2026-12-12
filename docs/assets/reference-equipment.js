@@ -28,7 +28,7 @@
   api.register("equipment", ctx => {
     const root = document.createElement("section");
     root.className = "ref-equipment";
-    root.innerHTML = `<div class="ref-section"><p class="ref-eyebrow">LIGHT STUDIO / ON SET</p><h2 data-ref-copy="title"></h2><p class="ref-lead" data-ref-copy="intro"></p><div class="ref-grid"><figure class="ref-figure"><img class="ref-studio-photo" src="${ctx.asset("studio-lighting.webp")}" width="800" height="1200" loading="lazy" decoding="async" data-ref-alt="photo"><figcaption class="ref-caption" data-ref-copy="reference"></figcaption></figure><figure class="ref-figure"><video data-ref-video data-ref-autoplay controls muted playsinline loop preload="metadata" src="${ctx.asset("studio-lighting-demo.mp4")}" poster="${ctx.asset("studio-lighting-demo-poster.jpg")}" data-ref-label="film"></video><figcaption class="ref-caption" data-ref-copy="caption"></figcaption><p class="ref-caption" data-ref-copy="note"></p></figure></div>
+    root.innerHTML = `<div class="ref-section"><p class="ref-eyebrow">LIGHT STUDIO / ON SET</p><h2 data-ref-copy="title"></h2><p class="ref-lead" data-ref-copy="intro"></p><div class="ref-grid"><figure class="ref-figure"><img class="ref-studio-photo" src="${ctx.asset("studio-lighting.webp")}" width="800" height="1200" loading="lazy" decoding="async" data-ref-alt="photo"><figcaption class="ref-caption" data-ref-copy="reference"></figcaption></figure><figure class="ref-figure"><video data-ref-video data-ref-frames="204" data-ref-autoplay controls muted playsinline loop preload="none" width="960" height="540" src="${ctx.asset("studio-lighting-demo.mp4")}" data-ref-poster="${ctx.asset("studio-lighting-demo-poster.jpg")}" data-ref-label="film"></video><figcaption class="ref-caption" data-ref-copy="caption"></figcaption><p class="ref-caption" data-ref-copy="note"></p></figure></div>
       <section class="ref-light-guide" id="lighting-notes" aria-labelledby="lighting-notes-title">
         <h3 id="lighting-notes-title" data-ref-copy="notes"></h3>
         <ol class="ref-light-notes" role="list">${[["01","softbox"],["02","reflector"],["03","camera"]].map(([n,key]) =>
@@ -37,12 +37,6 @@
       </section></div>`;
     root.append(ctx.credits(["studio-photo","studio-video"]));
     ctx.bindCopy(root, copy);
-    // The protected page can finish navigating before these notes are mounted.
-    if (location.hash === "#lighting-notes") requestAnimationFrame(() => {
-      if (root.isConnected && location.hash === "#lighting-notes") {
-        root.querySelector("#lighting-notes").scrollIntoView({block:"start",behavior:"instant"});
-      }
-    });
     return root;
   });
 })();

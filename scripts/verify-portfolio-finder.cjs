@@ -1,0 +1,253 @@
+'use strict';
+// Runs against the same small, synthetic local page as verify-ui-clarity.cjs.
+const assert = require('node:assert/strict');
+const languages = ['zh-HK', 'en', 'zh-CN', 'ja', 'ko', 'th', 'ru'];
+const words = ['無人機', 'drone flight', '模拟', 'ドローン', '드론', 'โดรน', 'дрон'];
+const focus = (page, selector) => page.locator(selector).evaluate(node => node === document.activeElement);
+const state = page => page.evaluate(() => [JSON.stringify(localStorage), JSON.stringify(sessionStorage)]);
+
+async function olderDirectory(page) {
+  await page.addStyleTag({content:`
+    .footer { display:grid; grid-template-columns: 1fr auto 35px; gap:24px; }
+    .footer-brand { white-space:nowrap; }
+    .footer-links { display:flex; gap:16px; }
+    .footer-note { grid-column:1/3; grid-row:2; }
+  `});
+  await page.locator('footer').evaluate(footer => {
+    document.documentElement.style.fontSize='200%';
+    const groups = Array.from({length:5}, (_, i) =>
+      '<section class="footer-directory-group"><h2>Section ' + i + '</h2>' +
+      '<ul><li><a href="#main">Photography</a></li></ul></section>');
+    footer.innerHTML='<nav class="footer-directory">' + groups.join('') + '</nav>' +
+      '<div class="footer-brand">ALEX EXAMPLE<small>DESIGN AND PHOTOGRAPHY</small></div>' +
+      '<div class="footer-links"><button class="site-lock">Повторить проверку</button></div>' +
+      '<div class="footer-note">Portfolio</div><a class="back-top" href="#main">↑</a>';
+  });
+  for (const [width, expected] of [[320,2],[768,3],[1024,5]]) {
+    await page.setViewportSize({width,height:844});
+    const geometry = await page.locator('footer').evaluate(footer => {
+      const grid = footer.querySelector('.footer-directory');
+      const lock = footer.querySelector('.site-lock');
+      const top = footer.querySelector('.back-top');
+      return [getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+        footer.scrollWidth <= footer.clientWidth + 1,
+        lock.scrollWidth <= lock.clientWidth + 1 && lock.offsetHeight >= 44,
+        top.offsetWidth >= 44 && top.offsetHeight >= 44];
+    });
+    assert.deepEqual(geometry,[expected,true,true,true],'directory fits at 200% on ' + width);
+  }
+  await page.setViewportSize({width:320,height:568});
+  await page.evaluate(() => {
+    document.body.dataset.page='sitemap';
+    document.querySelector('main').innerHTML='<div class="sitemap-grid">' +
+      '<a class="sitemap-entry" href="#main" style="display:grid;grid-template-columns:24px 1fr 16px">' +
+      '<span class="row-number">01</span><div><h3>Chapter</h3><p>Summary</p></div>' +
+      '<span aria-hidden="true">→</span></a></div>';
+  });
+  assert(await page.locator('.sitemap-entry').evaluate(row => {
+    const [number, text, arrow] = [...row.children].map(n => n.getBoundingClientRect());
+    return number.height < 55 && number.right < arrow.left && text.top >= number.bottom - 1 &&
+      text.left <= number.left + 1 && text.right >= arrow.right - 1;
+  }), 'the map number stays on one line above the enlarged title');
+}
+
+async function verifyFinder(browser, url) {
+  const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, reducedMotion:'reduce'});
+  const errors = [], network = [], titles = new Set();
+  page.on('pageerror', error => errors.push(error.message));
+  const input = page.locator('.pf-input'), dialog = page.locator('.pf-dialog'), trigger = page.locator('.pf-trigger');
+  const result = page.locator('.pf-option'), chosen = page.locator('.pf-option[aria-selected=true]');
+  const tapSearch = async () => {
+    await trigger.tap();
+    assert(await focus(page, '.pf-input'));
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await result.count(), 16, 'ten pages, five visible headings and one directory shortcut');
+  };
+  page.setDefaultTimeout(7000);
+  try {
+    await page.goto(url);
+    await trigger.waitFor();
+    await page.evaluate(() => {
+      document.querySelector('main').insertAdjacentHTML('beforeend',
+        '<textarea id="writing"></textarea><div id="rich" contenteditable></div>' +
+        '<section hidden id="ignore"><h2>Hidden</h2></section><section id="disabled" inert><h2>Inactive</h2></section>');
+      document.querySelector('footer').insertAdjacentHTML('beforeend',
+        '<div class="footer-directory"><a data-internal href="equipment.html#flash">Studio flash</a>' +
+        '<a data-internal href="equipment.html#flash">Duplicate page fragment</a></div>' +
+        '<a data-internal href="https://example.org/sitemap.html">Foreign</a>' +
+        '<a data-internal href="sitemap.html" download>Download</a>' +
+        '<a data-internal href="sitemap.html" aria-disabled="true">Disabled</a>');
+      window.visits = [];
+      document.addEventListener('click', event => {
+        const link = event.target.closest('a');
+        if (!link) return;
+        event.preventDefault();
+        window.visits.push(link.getAttribute('href'));
+      });
+    });
+    page.on('request', request => {
+      if (!request.url().endsWith('/favicon.ico')) network.push(request.resourceType());
+    });
+    const before = await state(page);
+    const languageButtons = page.locator('.languages button[data-language]');
+    assert.equal(await page.locator('#main-nav').getAttribute('tabindex'),'-1',
+      'the menu links are the tab stops inside a scrollable menu');
+    assert(await languageButtons.evaluateAll(buttons => buttons.length === 7 && buttons.every(button =>
+      button.lang === button.dataset.language && button.getAttribute('aria-label') && button.title)));
+    await languageButtons.first().focus();
+    await page.keyboard.press('ArrowLeft');
+    assert(await focus(page, '[data-language="ru"]'));
+    await page.keyboard.press('ArrowRight');
+    assert(await focus(page, '[data-language="zh-HK"]'));
+    await page.keyboard.press('End');
+    assert(await focus(page, '[data-language="ru"]'));
+    await page.keyboard.press('Home');
+    assert(await focus(page, '[data-language="zh-HK"]'));
+    assert.equal(await page.locator('html').getAttribute('lang'),'zh-HK','moving focus does not change language');
+    const layouts = [[390,844], [667,375], [320,568], [740,360], [741,360], [624,360], [360,780]];
+    for (const [index, language] of languages.entries()) {
+      const [width,height] = layouts[index];
+      await page.setViewportSize({width,height});
+      await page.locator('[data-language="'+language+'"]').tap();
+      const geometry = await page.locator('.masthead').evaluate(header => {
+        const buttons = [...header.querySelectorAll('button')].map(button => button.getBoundingClientRect());
+        const languages = [...header.querySelectorAll('.languages button')];
+        return buttons.every(r => r.width >= 43.9 && r.height >= 43.9 && r.left >= -1 && r.right <= innerWidth + 1) &&
+          new Set(languages.map(n => n.getBoundingClientRect().y)).size === 1 && document.documentElement.scrollWidth <= innerWidth + 1;
+      });
+      assert(geometry, 'touch controls fit on '+width+'px');
+      await page.locator('.menu-toggle').tap();
+      assert.equal(await page.locator('.menu-toggle').getAttribute('aria-expanded'),'true');
+      assert(await page.locator('.nav-index').evaluateAll(numbers => numbers.every(number => {
+        const text = document.createRange();
+        text.selectNodeContents(number);
+        return text.getClientRects().length === 1;
+      })), 'chapter numbers fit on one line');
+      await tapSearch();
+      assert.equal(await page.locator('.menu-toggle').getAttribute('aria-expanded'),'false');
+      titles.add(await dialog.getAttribute('aria-label'));
+      const expected = await page.locator('#main-nav a').last().getAttribute('href');
+      await input.fill(words[index]);
+      assert.equal(await result.count(), 1, language+' matches a chapter in its own language');
+      assert.equal(await chosen.locator('.pf-symbol').textContent(), '08');
+      assert.equal(await chosen.getAttribute('id'), await input.getAttribute('aria-activedescendant'));
+      await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(() => window.visits.pop()), expected, 'dispatches through the real translated link');
+      assert.equal(await dialog.isVisible(), false);
+      assert.equal(await input.inputValue(), '');
+      assert.equal(await result.count(), 0);
+    }
+    assert.equal(titles.size, 7);
+    // A short landscape screen at 200% text used to leave a 32px scroll
+    // port for links taller than 90px. Exercise both ends of the menu.
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    for (const [width, height] of [[320,568], [480,320], [568,320], [624,320], [741,390]]) {
+      await page.setViewportSize({width,height});
+      const toggle = page.locator('.menu-toggle');
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+      const links = page.locator('#main-nav a');
+      for (let i = 0; i < await links.count(); i++) {
+        await page.keyboard.press('Tab');
+        assert(await links.nth(i).evaluate(link => {
+          const item = link.getBoundingClientRect(), box = link.closest('nav').getBoundingClientRect();
+          const toolbar = document.querySelector('.menu-toggle').getBoundingClientRect();
+          const hit = document.elementFromPoint(item.x+item.width/2, item.y+item.height/2);
+          return document.activeElement === link && link.contains(hit) && toolbar.top >= 0 &&
+            item.top >= box.top-1 && item.bottom <= Math.min(innerHeight, box.bottom)+1 &&
+            item.height >= 44 && document.documentElement.scrollWidth <= innerWidth+1;
+        }), 'entire active link '+(i+1)+' visible at '+width+'px with large text');
+      }
+      await toggle.tap();
+    }
+    await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
+    await page.setViewportSize({width:360,height:780});
+    await tapSearch();
+    await input.fill('studio flash');
+    assert.equal(await result.count(), 1);
+    await result.first().tap();
+    assert.match(await page.evaluate(() => window.visits.pop()), /equipment\.html\?lang=ru#flash$/);
+    await tapSearch();
+    await page.keyboard.press('Shift+Tab');
+    assert(await focus(page, '.pf-filter:last-child'));
+    await page.keyboard.press('Tab');
+    assert(await focus(page, '.pf-input'));
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await chosen.getAttribute('id'), await result.last().getAttribute('id'));
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await chosen.getAttribute('id'), await result.first().getAttribute('id'));
+    await input.fill('<img src="example.invalid">');
+    assert.equal(await result.count(), 0);
+    assert.equal(await dialog.locator('img').count(), 0);
+    assert.equal(await input.getAttribute('aria-activedescendant'), null);
+    assert(await page.locator('.pf-empty').isVisible());
+    await page.locator('.pf-clear').tap();
+    await input.fill('STEM');
+    assert.equal(await chosen.locator('mark').count(), 1);
+    await page.locator('.pf-close').tap();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+
+    for (const shortcut of ['/', 'Control+k', 'Meta+k']) {
+      await trigger.focus();
+      await page.keyboard.press(shortcut);
+      assert(await focus(page, '.pf-input'));
+      await page.keyboard.press('Escape');
+      assert(await focus(page, '.pf-trigger'));
+    }
+    for (const selector of ['#writing', '#rich']) {
+      await page.locator(selector).focus();
+      await page.keyboard.press('/');
+      assert.equal(await dialog.isVisible(), false);
+    }
+    await trigger.focus();
+    await trigger.dispatchEvent('keydown',{key:'/', isComposing:true});
+    assert.equal(await dialog.isVisible(), false);
+    await tapSearch();
+    await input.dispatchEvent('keydown',{key:'Enter', isComposing:true});
+    assert(await dialog.isVisible());
+    await page.locator('.pf-filter').nth(1).click();
+    assert.equal(await result.count(),11);
+    await page.locator('.pf-filter').nth(2).click();
+    assert.equal(await result.count(),5);
+    await page.setViewportSize({width:667,height:206});
+    await page.waitForFunction(() => document.querySelector('.pf-dialog').hasAttribute('data-compact'));
+    assert(await result.first().evaluate(node => {
+      const r = node.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight;
+    }));
+    await page.setViewportSize({width:390,height:844});
+    await result.first().tap();
+    assert.equal(new URL(page.url()).hash, '#selected-work');
+    assert(await focus(page, '#home-lunar-title'));
+    assert(await page.evaluate(() => document.querySelector('#home-lunar-title').getBoundingClientRect().top >=
+      document.querySelector('.masthead').getBoundingClientRect().bottom - 1), 'a sticky header does not cover the heading');
+
+    await tapSearch();
+    await input.fill('08');
+    await page.evaluate(() => document.querySelector('#main-nav a:last-child').setAttribute('href','https://example.org/stem.html'));
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await page.evaluate(() => window.visits), [], 'changed target must not be visited');
+    await page.evaluate(() => {
+      document.querySelector('#main-nav a:last-child').setAttribute('href','stem.html');
+      for (let i = 0; i < 8; i++) document.dispatchEvent(new Event('portfolio:navigated'));
+    });
+    assert.equal(await trigger.count(), 1);
+    assert.equal(await dialog.count(), 1);
+    await tapSearch();
+    await input.fill('work');
+    await page.evaluate(() => document.documentElement.classList.add('portfolio-session-checking'));
+    assert.equal(await dialog.isVisible(), false);
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await result.count(), 0);
+    assert.deepEqual(await state(page), before, 'the finder never stores the search or results');
+    assert.deepEqual(network, [], 'no network access while typing or browsing');
+    await olderDirectory(page);
+    assert.deepEqual(errors, []);
+    console.log('PASS local portfolio search in seven languages, touch, keyboard, session cleanup and private navigation');
+  } finally {
+    await page.close();
+  }
+}
+module.exports = verifyFinder;

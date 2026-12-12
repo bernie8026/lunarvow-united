@@ -18,7 +18,7 @@ const {chromium}=require('playwright');
 const {prepareProtectedSite}=require('./prepare-protected-site.cjs');
 const root=path.resolve(__dirname,'..');
 const {build}=require(path.join(root,'cloudflare/node_modules/esbuild'));
-const {Miniflare,Log,LogLevel}=require(path.join(root,'cloudflare/node_modules/miniflare'));
+const localWorker=require('../cloudflare/test/local-worker.cjs');
 const access={archiveId:'passkey-browser-fixture-v2',archiveKeyB64:randomBytes(32).toString('base64'),authOrigin:'https://united-passkey-fixture.workers.dev'};
 const productionSite='https://bernie8026.github.io';
 const apiHost=new URL(access.authOrigin).hostname;
@@ -135,9 +135,9 @@ async function start(){
  let worker=built.outputFiles[0].text;
  assert(worker.includes(productionSite),'compiled Worker has the exact expected-origin guard');
  worker=worker.split(productionSite).join(siteOrigin);
- mf=new Miniflare({name:'lunarvow-passkey-browser',modules:true,script:worker,compatibilityDate:'2026-07-30',
+ mf=localWorker({name:'lunarvow-passkey-browser',script:worker,
   durableObjects:{IP_GUARD:{className:'IpAttemptGuard',useSQLite:true},PASSKEYS:{className:'PasskeyRegistry',useSQLite:true}},
-  bindings:{SITE_ORIGIN:siteOrigin,ARCHIVE_ID:access.archiveId,ARCHIVE_KEY_B64:access.archiveKeyB64,IP_HMAC_KEY_B64:ipKey,ADMIN_TOKEN_SHA256:sha(adminToken),AUTH_PASSWORD_SHA256:sha(retiredPassword)},log:new Log(LogLevel.NONE)});
+  bindings:{SITE_ORIGIN:siteOrigin,ARCHIVE_ID:access.archiveId,ARCHIVE_KEY_B64:access.archiveKeyB64,IP_HMAC_KEY_B64:ipKey,ADMIN_TOKEN_SHA256:sha(adminToken),AUTH_PASSWORD_SHA256:sha(retiredPassword)}});
  await mf.ready;
  browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||'chrome',headless:true,args:[
   '--no-proxy-server','--ignore-certificate-errors',
