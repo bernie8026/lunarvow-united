@@ -1046,6 +1046,9 @@ html body[data-page] #main .ref-credits summary {
     --ref-bg:var(--ap-bg); --ref-card:var(--ap-surface); --ref-line:var(--ap-line);
     --ref-ink:var(--ap-ink); --ref-muted:var(--ap-muted); --ref-accent:var(--ap-blue);
     & :is(.ref-hero,.ref-section,.flight-lab,.ref-credits) {max-width:86rem;margin-inline:auto}
+    @media (min-width:1001px) {
+      & :is(.ref-photo-gallery, .ref-section[id], h2[id], h3[id], #flight-lab) {scroll-margin-block-start:1rem}
+    }
     & :is(.ref-hero,.ref-section,.flight-lab) {padding-block:var(--ap-space);border:0}
     & .ref-eyebrow {text-transform:none}
     & :is(.ref-hero h1,[data-ref-copy="title"]) {

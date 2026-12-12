@@ -37,12 +37,6 @@
       </section></div>`;
     root.append(ctx.credits(["studio-photo","studio-video"]));
     ctx.bindCopy(root, copy);
-    // The protected page can finish navigating before these notes are mounted.
-    if (location.hash === "#lighting-notes") requestAnimationFrame(() => {
-      if (root.isConnected && location.hash === "#lighting-notes") {
-        root.querySelector("#lighting-notes").scrollIntoView({block:"start",behavior:"instant"});
-      }
-    });
     return root;
   });
 })();

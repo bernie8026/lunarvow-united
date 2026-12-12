@@ -19,7 +19,7 @@ function oldMain(name, svgRoots = false) {
   if (name === 'stem') {
     const assembly = `<svg ${svgRoots ? 'data-stem-assembly' : ''} viewBox="0 0 800 450"><g data-stem-layer transform="translate(400 140)"><rect width="100" height="30"/></g><g data-stem-layer transform="translate(400 230)"><rect width="80" height="30"/></g></svg>`;
     const map = `<svg ${svgRoots ? 'data-flight-map' : ''} viewBox="0 0 800 450"><g data-flight-drone transform="translate(100 100)"><circle r="20"/></g><g data-flight-waypoint tabindex="0" transform="translate(100 100)"><circle r="14"/></g></svg>`;
-    return `<section data-fixture-old="assembly"><h1>Original synthetic STEM chapter</h1>${svgRoots ? assembly : `<div data-stem-assembly>${assembly}</div>`}</section><section data-fixture-old="flight">${svgRoots ? map : `<div data-flight-map>${map}</div>`}<button data-flight-add>Add</button><button data-flight-play>Play</button><button data-flight-reset>Reset</button><input data-flight-scrub type="range" min="0" max="100" value="0"></section>`;
+    return `<section data-fixture-old="assembly" id="drone-reference"><h1>Original synthetic STEM chapter</h1>${svgRoots ? assembly : `<div data-stem-assembly>${assembly}</div>`}</section><section data-fixture-old="flight">${svgRoots ? map : `<div data-flight-map>${map}</div>`}<button data-flight-add>Add</button><button data-flight-play>Play</button><button data-flight-reset>Reset</button><input data-flight-scrub type="range" min="0" max="100" value="0"></section>`;
   }
   return '<section data-fixture-old="unrelated"><h1>Untouched synthetic page</h1><p>Unrelated chapter.</p></section>';
 }
@@ -275,6 +275,50 @@ async function screenshot(page, name, mobile) {
   }
 }
 
+async function sectionsAfterLoad(page, base) {
+  await page.setViewportSize({width:390, height:844});
+  for (const [name, id] of [['photography','ref-photo-compare-title'], ['equipment','lighting-notes'], ['stem','drone-reference']]) {
+    await page.goto(base + name + '.html#' + id);
+    await mount(page, name);
+    const target = page.locator('#' + id);
+    assert.equal(await target.count(), 1);
+    assert(await target.isVisible(), id + ' is a visible destination');
+    // A reload can restore the entrance's offset after chapter setup.
+    await page.evaluate(() => scrollTo({top:0, behavior:'instant'}));
+    await page.reload({waitUntil:'load'});
+    await mount(page, name);
+    await page.waitForFunction(id => {
+      const bounds = document.getElementById(id)?.getBoundingClientRect();
+      return bounds?.height && bounds.y >= -1 && bounds.y < innerHeight - 40;
+    }, id);
+    assert.equal(new URL(page.url()).hash, '#' + id);
+    if (name === 'stem') {
+      await restoreOriginals(page);
+      assert.equal(await page.locator('[data-fixture-old="assembly"]#drone-reference').count(), 1);
+    }
+  }
+  // A visitor scrolling before the images arrive takes precedence.
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  const pattern = '**/reference-photography.js*';
+  const pause = async route => { await hold; await route.fallback(); };
+  await page.route(pattern, pause);
+  try {
+    const url = base + 'photography.html#ref-photo-details-title';
+    const requested = page.waitForRequest(pattern);
+    await page.goto(url, {waitUntil:'domcontentloaded'});
+    await requested;
+    await page.evaluate(() => window.dispatchEvent(new WheelEvent('wheel', {deltaY:3})));
+    release();
+    await mount(page, 'photography'); await page.waitForLoadState('load'); await frame(page);
+    assert(await page.evaluate(() => scrollY < 2), 'delayed media respects the new scroll position');
+  } finally {
+    release();
+    await page.unroute(pattern, pause);
+  }
+  await page.setViewportSize({width:1440, height:1000});
+}
+
 async function run() {
   let browser, server; const errors = [], blocked = [], missing = []; let cases = 0;
   server = http.createServer((request, response) => {
@@ -302,6 +346,7 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });
     await context.route('**/*', route => { const url = new URL(route.request().url()); if (url.origin === origin) return route.continue(); blocked.push(route.request().method() + ' ' + url.href); return route.abort('blockedbyclient'); });
     const page = await context.newPage(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
+    await sectionsAfterLoad(page, origin + prefix);
     for (const name of pages) {
       await page.goto(origin + prefix + name + '.html', { waitUntil: 'load' });
       await mount(page, name); await decoded(page); await retained(page, name);
@@ -343,7 +388,12 @@ async function run() {
       await restoreOriginals(page);
       await cleanupAndNavigate(page, 'about');
       await cleanupAndNavigate(page, name); await retained(page, name);
-      await cleanupAndNavigate(page, name); await retained(page, name);
+      const prepared = await page.evaluate(name => {
+        window.__fixtureNavigate(name);
+        return document.querySelector('[data-reference-media]')?.dataset.referenceMedia;
+      }, name);
+      assert.equal(prepared, name, 'revisiting a chapter restores its height before the router scrolls');
+      await retained(page, name);
     }
     // SVG-root and container-root fixtures both exercise complete replacement,
     // without relying on unknown encrypted wrapper class names.

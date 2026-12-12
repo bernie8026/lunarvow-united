@@ -27,7 +27,7 @@
     node.href = href; node.target = "_blank"; node.rel = "noopener noreferrer";
     return node;
   }
-  let cssPromise;
+  let cssPromise, chapterStyle;
   function stylesheet() {
     if (cssPromise) return cssPromise;
     cssPromise = new Promise((resolve, reject) => {
@@ -35,7 +35,7 @@
       node.rel = "stylesheet";
       node.href = new URL("assets/reference-media.css?v=references-1", base).href;
       node.setAttribute("data-reference-styles", "");
-      node.onload = () => resolve(node);
+      node.onload = () => { chapterStyle = node; resolve(node); };
       node.onerror = () => { node.remove(); cssPromise = null; reject(new Error("Reference styles unavailable")); };
       document.head.append(node);
     });
@@ -74,13 +74,88 @@
     }
     return null;
   }
+
+  // Reloading after the check can restore the entrance's scroll offset *after*
+  // the chapter has mounted. Wait for both layout and load. Never snap back to
+  // a link after the visitor starts reading, or on a history restoration.
+  function followSection(main, page, savedY) {
+    const hash = location.hash, soft = document.body.dataset.navigation === "soft";
+    const returning = soft && Number.isFinite(savedY);
+    const topLevel = location.pathname === new URL(page + ".html", base).pathname ||
+      (page === "index" && location.pathname === base.pathname);
+    if ((!hash && !returning) || !topLevel || !/^(?:index|about|experience|education|skills|projects|photography|equipment|stem|contact|sitemap)$/.test(page) ||
+        (!soft && performance.getEntriesByType?.("navigation")[0]?.type === "back_forward") ||
+        (soft && !returning && history.state?.scroll?.[1] > 0)) return null;
+    let id;
+    try { id = decodeURIComponent(hash.slice(1)); } catch { return null; }
+    const controller = new AbortController(), signal = controller.signal;
+    let frame = 0;
+    const cancel = () => { controller.abort(); cancelAnimationFrame(frame); };
+    for (const event of ["pointerdown", "keydown", "wheel", "touchstart", "pagehide", "hashchange"]) {
+      window.addEventListener(event, cancel, {signal, capture:true, passive:true});
+    }
+    function headerHeight() {
+      const header = document.querySelector(".masthead")?.getBoundingClientRect();
+      return header?.width >= document.documentElement.clientWidth - 2 ? header.bottom : 0;
+    }
+    function reveal() {
+      if (signal.aborted || !main.isConnected || location.hash !== hash) return cancel();
+      if (returning) {
+        if (Math.abs(scrollY - savedY) > 2) window.scrollTo({top:savedY, behavior:"instant"});
+        return cancel();
+      }
+      const node = document.getElementById(id);
+      if (node && main.contains(node) && node.getClientRects().length) {
+        const target = node.matches(".sr-only") ? node.parentElement : node;
+        const bounds = target.getBoundingClientRect();
+        if (bounds.top < headerHeight() - 1 || bounds.top >= window.innerHeight - 48 || scrollY < 1) {
+          target.scrollIntoView({block:target.matches("input, button") ? "center" : "start", behavior:"instant"});
+        }
+        // WebKit can miss the sticky header's scroll padding on a route swap.
+        // Check the painted position, after any text above it has reflowed.
+        frame = requestAnimationFrame(() => {
+          if (target.isConnected && location.hash === hash) {
+            const offset = target.getBoundingClientRect().top - headerHeight();
+            if (offset < -1) window.scrollBy({top:offset - 12, behavior:"instant"});
+          }
+          cancel();
+        });
+        return;
+      }
+      cancel();
+    }
+    function schedule() {
+      if (!signal.aborted) frame = requestAnimationFrame(() => { frame = requestAnimationFrame(reveal); });
+    }
+    function ready() {
+      if (document.readyState === "complete") schedule();
+      else window.addEventListener("load", schedule, {once:true, signal});
+    }
+    return {ready, cancel};
+  }
+
   function mount(scope) {
     const body = document.body, main = document.querySelector("main#main");
     const page = body?.getAttribute("data-page");
-    if (!main || body.hasAttribute("data-protected-gate") || !["photography", "equipment", "stem"].includes(page)) return () => {};
-    if (location.origin !== base.origin || location.pathname !== new URL(page + ".html", base).pathname) return () => {};
+    if (!main || body.hasAttribute("data-protected-gate") || location.origin !== base.origin) return () => {};
+    // An already prepared chapter mounts synchronously below. The site's
+    // router can then position it itself, including a saved reading position.
+    const prepared = chapterStyle?.isConnected && factories.has(page);
+    const entry = history.state?.portfolioRoute;
+    // Rebuilt media can change the scroll anchor after the router restores it.
+    // Keep only recent vertical offsets in the existing in-memory page scope.
+    const positions = typeof entry === "string" && entry && scope?.memory ? (scope.memory.positions ??= new Map()) : null;
+    const fragment = followSection(main, page, positions?.get(entry));
+    const plain = () => {
+      fragment?.ready();
+      const dispose = () => fragment?.cancel();
+      scope?.cleanup(dispose);
+      return dispose;
+    };
+    if (!["photography", "equipment", "stem"].includes(page) ||
+        location.pathname !== new URL(page + ".html", base).pathname) return plain();
     const region = page === "equipment" ? lightingArea(main) : main;
-    if (!region) return () => {};
+    if (!region) return plain();
     let alive = true, installed = false, stylesReady = false, root = null;
     const cleanups = [], localizers = [], originals = [];
     function cleanup(fn) { cleanups.push(fn); }
@@ -135,8 +210,8 @@
     function install() {
       if (!alive || installed || !stylesReady || !factories.has(page) || document.body !== body || !main.isConnected) return;
       let candidate;
-      try { candidate = factories.get(page)(context); } catch { return; }
-      if (!(candidate instanceof HTMLElement)) return;
+      try { candidate = factories.get(page)(context); } catch { fragment?.ready(); return; }
+      if (!(candidate instanceof HTMLElement)) { fragment?.ready(); return; }
       root = candidate;
       root.classList.add("ref-chapter");
       root.setAttribute("data-reference-media", page);
@@ -145,11 +220,26 @@
       if (page === "equipment") { hide(region); region.before(root); }
       else {
         for (const node of Array.from(main.children)) hide(node);
+        // Keep the original footer destination available on the visible
+        // hardware section without leaving duplicate IDs in the document.
+        if (page === "stem") {
+          const old = document.getElementById("drone-reference");
+          const hardware = root.querySelector("#ref-stem-hardware-title")?.closest("section");
+          if (hardware && (!old || (main.contains(old) && old.closest("[data-reference-original]")))) {
+            old?.removeAttribute("id");
+            hardware.id = "drone-reference";
+            cleanup(() => {
+              hardware.removeAttribute("id");
+              if (old && !old.id) old.id = "drone-reference";
+            });
+          }
+        }
         main.append(root); main.setAttribute("data-reference-active", page);
       }
       body.setAttribute("data-portfolio-media", page);
       installed = true;
       manageVideos(root);
+      fragment?.ready();
     }
     function manageVideos(target) {
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -205,7 +295,7 @@
     localeObserver.observe(document.documentElement, {attributes:true, attributeFilter:["lang"]});
     cleanup(() => localeObserver.disconnect());
     waiting.add(install);
-    Promise.all([stylesheet(), load(page)]).then(([style]) => {
+    function show(style) {
       if (!alive || !main.isConnected) return;
       // A soft route swap disables stylesheets absent from the next HTML head.
       // This shared sheet is loaded on demand, so restore it for each chapter.
@@ -213,10 +303,17 @@
       document.head.append(style);
       stylesReady = true;
       install();
-    }).catch(() => {});
+    }
+    if (prepared) show(chapterStyle);
+    else Promise.all([stylesheet(), load(page)]).then(([style]) => show(style)).catch(() => fragment?.ready());
     const dispose = () => {
       if (!alive) return;
+      if (positions && main.isConnected) {
+        positions.set(entry, scrollY);
+        if (positions.size > 12) positions.delete(positions.keys().next().value);
+      }
       alive = false; waiting.delete(install);
+      fragment?.cancel();
       for (const fn of cleanups.reverse()) { try { fn(); } catch {} }
       root?.remove();
       for (const {node, hidden, value} of originals) {

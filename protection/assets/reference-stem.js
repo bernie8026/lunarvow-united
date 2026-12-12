@@ -172,10 +172,6 @@
         const labels = {"zh-HK":"編程試飛","zh-CN":"编程试飞",en:"Program a flight",ja:"飛行をプログラム",ko:"비행 프로그래밍",th:"เขียนโปรแกรมการบิน",ru:"Запрограммировать полёт"};
         for (const locale of Object.keys(labels)) dictionaries[locale].openWorkshop = labels[locale];
         chapter.querySelector(".ref-stem-tags").after(jump);
-        // A direct link can reach this page before the reference module mounts.
-        if (location.hash === jump.hash) requestAnimationFrame(() => {
-          if (section.isConnected && location.hash === jump.hash) section.scrollIntoView({block:"start",behavior:"instant"});
-        });
       } catch {
         section.remove(); // Existing photographs and chapter controls still work.
       }
