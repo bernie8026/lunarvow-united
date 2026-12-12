@@ -50,11 +50,21 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/portfolio-ui-deps" --ignore-scripts --no-package-lock --no-audit --no-fund --save-exact playwright@1.62.1
       - name: Install Chromium and browser dependencies
         run: node "$RUNNER_TEMP/portfolio-ui-deps/node_modules/playwright/cli.js" install chromium --with-deps
+      - uses: pnpm/action-setup@v6
+        with:
+          version: '11.25.0'
+          run_install: false
+      - name: Exercise verification and encrypted navigation with both workers
+        # Synthetic encrypted pages and isolated Turnstile responses only.
+        run: |
+          pnpm --dir cloudflare install --frozen-lockfile
+          node scripts/sync-verification-gate.cjs --check
+          NODE_PATH="$RUNNER_TEMP/portfolio-ui-deps/node_modules" node scripts/verify-human-check.cjs
       - name: Check UI clarity across layouts and languages
         # Generic local fixtures only; no credentials or live website access.
         run: NODE_PATH="$RUNNER_TEMP/portfolio-ui-deps/node_modules" node scripts/verify-ui-clarity.cjs
       - name: Check cinematic gate layouts and isolated video controls
-        # Real public gate; synthetic status/player replies and no sign-in.
+        # Public gate, isolated verification widget and local media.
         run: NODE_PATH="$RUNNER_TEMP/portfolio-ui-deps/node_modules" node scripts/verify-gate-cinematic.cjs
       - name: Check real reference media and chapter controls
         # Public reference assets and synthetic unlocked markup; no sign-in.

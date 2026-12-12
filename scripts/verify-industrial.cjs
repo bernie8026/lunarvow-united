@@ -1,6 +1,6 @@
 'use strict';
 // Visual cascade and layout using the public chapter helpers and a locked shell.
-// All requests are fulfilled locally; the login script is deliberately inert.
+// All requests are fulfilled locally. The verification script is deliberately inert.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -25,7 +25,7 @@ const fits = async (locator, label) => {
 };
 
 async function run() {
-  const browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROMIUM_CHANNEL } : {}) });
+  const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {}), ...(process.env.PLAYWRIGHT_CHROMIUM_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROMIUM_CHANNEL } : {}) });
   try {
     const page = await browser.newPage({ viewport: { width: 1366, height: 900 }, reducedMotion: 'reduce' });
     const errors = [];
@@ -94,10 +94,11 @@ async function run() {
     await checkWidth(page, 'mobile translated navigation');
     await page.goto(site + 'unlock.html');
     const gate = page.locator('body[data-protected-gate]');
-    await fits(gate.locator('.gate-form'), 'password form');
+    await fits(gate.locator('.gate-form'), 'verification panel');
     await fits(gate.locator('.gate-intro h1'), 'gate title');
-    assert.equal(await gate.locator('#site-password').getAttribute('type'), 'password');
-    assert.equal(await gate.locator('.gate-intro-rule').evaluate(n => getComputedStyle(n).animationName), 'none', 'reduced motion disables gate calibration');
+    assert.equal(await gate.locator('#site-password,#passkey-button').count(), 0);
+    assert.equal(await gate.locator('#gate-challenge').count(), 1);
+    assert.equal(await gate.locator('.gate-intro').evaluate(n => getComputedStyle(n).animationName), 'none', 'reduced motion disables gate calibration');
     const key = gate.locator('[data-gate-language="en"]');
     await page.keyboard.press('Tab');
     await key.focus();

@@ -32,14 +32,17 @@ function pathFor(url) {
   return validPath(path) ? path : null;
 }
 
-async function trustedSource(event) {
-  if (!event.source?.id || (event.origin && event.origin !== base.origin)) return false;
-  const client = await self.clients.get(event.source.id);
+function inScope(client) {
   if (!client) return false;
   try {
     const url = new URL(client.url);
     return url.origin === base.origin && url.pathname.startsWith(base.pathname);
   } catch { return false; }
+}
+
+async function trustedSource(event) {
+  if (!event.source?.id || (event.origin && event.origin !== base.origin)) return false;
+  return inScope(await self.clients.get(event.source.id));
 }
 
 function receiveFiles(entries) {
@@ -54,17 +57,22 @@ function receiveFiles(entries) {
   return next;
 }
 
-async function closeClients() {
-  // Let the requesting page receive its acknowledgement before navigation can
-  // destroy its MessagePort. Other tabs clear their old DOM on this broadcast.
-  await new Promise(resolve => setTimeout(resolve, 75));
-  const clients = await self.clients.matchAll({type:"window", includeUncontrolled:true});
-  await Promise.all(clients.map(async client => {
-    let url;
-    try { url = new URL(client.url); } catch { return; }
-    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
-    client.postMessage({type:"LOCKED"});
-    try { await client.navigate(client.url); } catch {}
+async function closeClients(port, requester) {
+  // Capture the old documents before acknowledging the lock. A replacement
+  // page may already be displaying a new challenge by the time we check back.
+  const clients = (await self.clients.matchAll({type:"window", includeUncontrolled:true})).filter(inScope);
+  port.postMessage({ok:true});
+  for (const client of clients) {
+    if (client.id !== requester) client.postMessage({type:"LOCKED"});
+  }
+  // A suspended tab may not react to the broadcast. Navigate only a document
+  // from that snapshot that is still present and in the portfolio's scope.
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await Promise.all(clients.map(async previous => {
+    try {
+      const client = await self.clients.get(previous.id);
+      if (inScope(client)) await client.navigate(client.url);
+    } catch {}
   }));
 }
 
@@ -84,8 +92,7 @@ self.addEventListener("message", event => {
         port.postMessage({ok:true});
       } else if (message?.type === "LOCK") {
         files = null;
-        port.postMessage({ok:true});
-        await closeClients();
+        await closeClients(port, event.source.id);
       } else port.postMessage({ok:false, error:"Unknown message"});
     } catch {
       port.postMessage({ok:false, error:"The site archive could not be loaded"});
@@ -135,7 +142,7 @@ async function gate(request, head) {
     const body = head ? null : await source.arrayBuffer();
     return response(body, 200, "text/html; charset=utf-8", head, {"X-Portfolio-Locked":"1"});
   } catch {
-    return response("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Portfolio locked</title><body style='background:#070d18;color:#d9f5ff;font:16px/1.6 system-ui;padding:8vw'><h1>網站已鎖定 / Portfolio locked</h1><p>請連線後重新整理。Reconnect and reload to unlock.</p>", 503, "text/html; charset=utf-8", head, {"X-Portfolio-Locked":"1"});
+    return response("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Verification required</title><body style='background:#070d18;color:#d9f5ff;font:16px/1.6 system-ui;padding:8vw'><h1>需要人機驗證 / Verification required</h1><p>請連線後重新整理。Reconnect and reload to verify.</p>", 503, "text/html; charset=utf-8", head, {"X-Portfolio-Locked":"1"});
   }
 }
 
@@ -188,7 +195,7 @@ async function handle(request, path) {
   const head = request.method === "HEAD";
   // Public bootstrap code and ciphertext can never be shadowed by archive data.
   if (bootstrap.has(path)) return fetch(request, {cache:"no-store"});
-  // Owner invitation ceremonies always need the gate, including an already unlocked browser.
+  // Legacy entry links still resolve through the gate, even in an active session.
   if (path === "unlock.html") return gate(request, head);
   if (files !== null) {
     if (/^assets\/skills-0[1-8]\.bin$/.test(path)) return fetch(request);
@@ -206,7 +213,7 @@ async function handle(request, path) {
       const workshop = path === "stem.html";
       const additions = style("industrial.css") + style("transition-loading.css") +
         (workshop ? style("flight-lab.css") : "") +
-        `<script src="${new URL("protected-session.js", base).pathname}?v=foreground-1" defer></script>` +
+        `<script src="${new URL("protected-session.js", base).pathname}?v=human-1" defer></script>` +
         `<script src="${new URL("assets/protected-ui.js", base).pathname}?v=clarity-1" defer></script>` +
         (workshop ? script("assets/flight-engine.js") + script("assets/flight-lab.js") : "") +
         `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>`;

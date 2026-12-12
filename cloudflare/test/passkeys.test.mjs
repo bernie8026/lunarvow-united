@@ -300,3 +300,34 @@ test('credentials and pending authentication challenges persist through a worker
     unlocked(await verify(device, flow, {}, target));
   } finally { await target.dispose(); await rm(directory, { recursive: true, force: true }); }
 });
+
+test('switching to Turnstile closes outstanding portfolio logins and preserves Lunar Vow passkeys', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'lunarvow-switch-'));
+  const archiveId = '2853cd3d-e7f1-45f9-b952-e8d28174bb2b';
+  const key = randomBytes(32).toString('base64');
+  const lunar = { LUNAR_VAULT_ARCHIVE_ID: archiveId, LUNAR_VAULT_KEY_B64: key };
+  let target = instance(directory, lunar);
+  try {
+    await target.ready;
+    const device = await enroll(authenticator(), { target });
+    const oldLogin = await authStart(freshIp(), target);
+    await target.dispose();
+    target = instance(directory, {
+      ...lunar,
+      PORTFOLIO_TURNSTILE_SITEKEY: randomBytes(18).toString('base64url'),
+      PORTFOLIO_TURNSTILE_SECRET: randomBytes(24).toString('base64url'),
+    });
+    await target.ready;
+    noKey(await verify(device, oldLogin, {}, target), 410, 'human_verification_required');
+    noKey(await request('auth/options', {}, freshIp(), target), 410, 'human_verification_required');
+    const secondDevice = await enroll(authenticator(), { target, archiveId });
+    for (const credential of [device, secondDevice]) {
+      const ip = freshIp();
+      const flow = await request('auth/options', { archiveId }, ip, target);
+      assert.equal(flow.response.status, 200);
+      const result = await request('auth/verify', { archiveId, flowId: flow.value.flowId,
+        response: assertion(credential, flow.value.options) }, ip, target);
+      assert.deepEqual(result.value, { ok: true, archiveId, key, failures: 0 });
+    }
+  } finally { await target.dispose(); await rm(directory, { recursive: true, force: true }); }
+});

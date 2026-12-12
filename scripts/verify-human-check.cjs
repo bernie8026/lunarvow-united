@@ -1,0 +1,176 @@
+// Chromium + the real encrypted archive format + both workers. All data is
+// freshly generated. Only the Turnstile widget and its network API are stubs.
+'use strict';
+const assert = require('node:assert/strict');
+const { randomBytes, randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const { prepareProtectedSite } = require('./prepare-protected-site.cjs');
+const { buildAccessWorker } = require('./build-access-worker.cjs');
+const { Miniflare, Log, LogLevel } = require('../cloudflare/node_modules/miniflare');
+const root = path.resolve(__dirname, '..');
+const prefix = '/lunarvow-united/';
+const api = 'https://fixture-worker.workers.dev';
+const route = api + '/v1/portfolio/verification';
+const widgetUrl = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+const key = () => randomBytes(32).toString('base64');
+const config = { archiveId: randomUUID(), archiveKeyB64: key(), authOrigin: api };
+const sensitive = [config.archiveKeyB64, 'fixture-token-', 'Local portfolio content'];
+const pages = ['index.html', 'skills.html', 'lunarvow/index.html', 'about.html'];
+const types = {'.html':'text/html; charset=utf-8', '.js':'text/javascript', '.json':'application/json',
+  '.css':'text/css', '.mp4':'video/mp4', '.jpg':'image/jpeg'};
+const bindings = {
+  SITE_ORIGIN: 'https://bernie8026.github.io', ARCHIVE_ID: config.archiveId, ARCHIVE_KEY_B64: config.archiveKeyB64,
+  IP_HMAC_KEY_B64: key(), ADMIN_TOKEN_SHA256: randomBytes(32).toString('hex'),
+  PORTFOLIO_TURNSTILE_SITEKEY: randomBytes(18).toString('base64url'),
+  PORTFOLIO_TURNSTILE_SECRET: randomBytes(24).toString('base64url'),
+};
+let folder, server, browser, mf, origin, downloads = 0, verifications = 0, revision = 1;
+const unexpected = [], errors = [];
+async function start() {
+  const priv = path.join(root, '.private');
+  fs.mkdirSync(priv, {recursive:true, mode:0o700});
+  folder = fs.mkdtempSync(path.join(priv, 'human-check-'));
+  const sourceRoot = path.join(folder,'source'), outputRoot = path.join(folder,'site');
+  for (const name of pages) {
+    const target = path.join(sourceRoot, name);
+    fs.mkdirSync(path.dirname(target), {recursive:true});
+    fs.writeFileSync(target, '<!doctype html><html lang="en"><head><title>Local content</title></head><body>' +
+      '<main><h1 id="detail">Local portfolio content ' + name + '</h1></main><footer class="footer-links"></footer></body></html>');
+  }
+  prepareProtectedSite({sourceRoot, outputRoot, accessConfig:config, basePath:prefix});
+  server = http.createServer((req,res) => {
+    const pathname = new URL(req.url,'http://localhost').pathname;
+    if (!pathname.startsWith(prefix)) return res.writeHead(404).end();
+    let relative = pathname.slice(prefix.length);
+    if (!relative || relative.endsWith('/')) relative += 'index.html';
+    const file = path.resolve(outputRoot,relative);
+    if (!file.startsWith(outputRoot + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      return res.writeHead(404).end();
+    }
+    if (relative === 'protected-site.json') downloads++;
+    const bytes = relative === 'protected-worker.js'
+      ? Buffer.from(fs.readFileSync(file, 'utf8') + '\n// Fixture release ' + revision + '\n')
+      : fs.readFileSync(file);
+    res.writeHead(200, {'Cache-Control':'no-store', 'Content-Length':bytes.length,
+      'Content-Type':types[path.extname(relative)] || 'application/octet-stream'});
+    res.end(req.method === 'HEAD' ? undefined : bytes);
+  });
+  await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
+  origin = 'http://127.0.0.1:' + server.address().port;
+  const built = await buildAccessWorker();
+  mf = new Miniflare({
+    name:'human-check', modules:true, script:fs.readFileSync(built.output,'utf8'), compatibilityDate:'2026-07-30',
+    bindings:{...bindings,DEV_ORIGIN:origin}, cf:false, log:new Log(LogLevel.NONE),
+    durableObjects:{IP_GUARD:{className:'IpAttemptGuard',useSQLite:true},PASSKEYS:{className:'PasskeyRegistry',useSQLite:true}},
+    outboundService:async req => {
+      assert.equal(req.url, 'https://challenges.cloudflare.com/turnstile/v0/siteverify');
+      const payload = new URLSearchParams(await req.text());
+      assert.equal(payload.get('secret'),bindings.PORTFOLIO_TURNSTILE_SECRET);
+      assert.equal(payload.get('remoteip'),'192.0.2.23');
+      verifications++;
+      return Response.json({success:/^fixture-token-\d+$/.test(payload.get('response')),
+        action:'portfolio_open',cdata:config.archiveId,hostname:'127.0.0.1'});
+    },
+  });
+  await mf.ready;
+  browser = await chromium.launch({headless:true, ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {})});
+}
+async function runCase(width, requested, expected) {
+  const ctx = await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce',serviceWorkers:'allow'});
+  const calls = [];
+  try {
+    await ctx.route('**/*',async interception => {
+      const req = interception.request(), url = new URL(req.url());
+      if (url.origin === origin) return interception.continue();
+      if (url.href === widgetUrl) return interception.fulfill({contentType:'application/javascript',
+        path:path.join(__dirname,'test/fixtures/turnstile.js')});
+      if (url.href !== route) {unexpected.push(url.origin + url.pathname);return interception.abort();}
+      calls.push(req.method());
+      const result = await mf.dispatchFetch(url.href, {method:req.method(),
+        headers:{'CF-Connecting-IP':'192.0.2.23',Origin:req.headers().origin,'Content-Type':'application/json'},
+        ...(req.postData() ? {body:req.postData()} : {})});
+      return interception.fulfill({status:result.status, headers:Object.fromEntries(result.headers),body:await result.text()});
+    });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(8000);
+    page.on('pageerror',e => errors.push(e.message));
+    const before = downloads, attempts = verifications;
+    await page.goto(origin + prefix + requested);
+    const challenge = page.locator('#gate-challenge button');
+    await challenge.waitFor();
+    assert.equal(await page.locator('input[type=password],#passkey-button,body[data-page]').count(),0);
+    assert.equal(downloads,before);
+    assert.equal(await page.evaluate(() => window.fixtureChallenges[0].cData),config.archiveId);
+    if (width === 390) {
+      await page.evaluate(() => window.fixtureChallenges[0].callback('invalid'));
+      await page.locator('#gate-status[data-kind=error]').waitFor();
+      assert.equal(downloads,before);
+      assert.equal(await page.locator('main #detail').count(),0);
+      await page.locator('#verification-retry').click();
+      await challenge.waitFor();
+    }
+    if (width === 768) {
+      // A returning visitor may still be controlled by the previous release
+      // while the challenge is visible. Simulate a real same-scope update.
+      revision++;
+      await page.evaluate(async () => {
+        const sw = navigator.serviceWorker;
+        const ready = await sw.ready;
+        const change = new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('No worker change')), 10000);
+          sw.addEventListener('controllerchange', () => { clearTimeout(timer); resolve(); }, {once:true});
+        });
+        await Promise.all([ready.update(), change]);
+      });
+    }
+    await challenge.click();
+    await page.locator('main #detail').waitFor();
+    assert.equal(page.url(),origin + prefix + expected);
+    const filename = new URL(page.url()).pathname.slice(prefix.length).replace(/(^|\/)$/, '$1index.html');
+    assert.equal(await page.locator('main #detail').innerText(), 'Local portfolio content ' + filename);
+    assert.equal(downloads,before+1);
+    assert.equal(verifications,attempts + (width === 390 ? 2 : 1));
+    const storage = await page.evaluate(async()=>({values:[...Object.values(localStorage),...Object.values(sessionStorage)],
+      db:await indexedDB.databases(),caches:await caches.keys()}));
+    assert(!sensitive.some(value => storage.values.some(data => data.includes(value))));
+    assert.deepEqual(storage.caches,[]); assert.deepEqual(storage.db,[]);
+    const count = calls.length;
+    await page.goto(origin + prefix + 'about.html?lang=en');
+    await page.locator('main #detail').waitFor();
+    const other = width === 1440 ? await ctx.newPage() : null;
+    if (other) {
+      await other.goto(origin + prefix + 'skills.html?lang=zh-HK');
+      await other.locator('main #detail').waitFor();
+    }
+    assert.equal(calls.length,count,'ordinary navigation requires no second challenge');
+    await page.locator('.site-lock').click();
+    await challenge.waitFor();
+    if (other) await other.locator('#gate-challenge button').waitFor();
+    // Include the worker's delayed navigation fallback for unresponsive tabs.
+    await page.waitForTimeout(250);
+    assert.equal(calls.slice(count).filter(method => method === 'GET').length, other ? 2 : 1,
+      'reverification starts one challenge per open tab');
+    assert.equal(await page.locator('main #detail').count(),0);
+    if (other) assert.equal(await other.locator('main #detail').count(),0);
+    console.log('PASS ' + width + 'px ' + requested + ' → ' + expected);
+  } finally { await ctx.close(); }
+}
+(async()=>{
+  try {
+    await start();
+    await runCase(1440,'','');
+    await runCase(390,'skills.html?lang=zh-HK#detail','skills.html?lang=zh-HK#detail');
+    await runCase(320,'lunarvow/?lang=ja#detail','lunarvow/?lang=ja#detail');
+    await runCase(768,'unlock.html?lang=en','index.html?lang=en');
+    assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+    console.log('PASS encrypted browser and Worker integration, no production login or external requests.');
+  } finally {
+    await browser?.close();
+    await mf?.dispose();
+    if (server) {server.closeAllConnections(); await new Promise(resolve=>server.close(resolve));}
+    if (folder) fs.rmSync(folder,{recursive:true,force:true});
+  }
+})().catch(error=>{ console.error(error.stack);process.exitCode=1; });
