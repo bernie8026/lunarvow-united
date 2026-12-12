@@ -75,6 +75,53 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.equal(await (await worker.handle(request, scene)).text(), revised);
   });
 
+  test(`${relative}: Skills models stay separate from private scripts and fail gracefully`, async () => {
+    const worker = loadWorker(relative);
+    const scene = 'assets/skills-lore-scene.js';
+    const get = {method:'GET'};
+    let loads = 0;
+    worker.AbortSignal = AbortSignal;
+    worker.fetch = async url => {
+      loads++;
+      if (url instanceof URL && url.pathname.endsWith('/skill-particles.js')) {
+        return new Response(fs.readFileSync(path.join(root,'protection/assets/skill-particles.js')));
+      }
+      return new Response('model');
+    };
+    assert.equal((await worker.handle(get, scene)).status, 401);
+    assert.equal((await worker.handle(get,'assets/skills-01.bin')).status, 401);
+    assert.equal(loads, 0);
+    const source = `window.PORTFOLIO_PAGES.register("skills-lore-scene", document.currentScript.src, scope => {
+      const themes = [], canvas = {}, ctx = {};
+      canvas.style.touchAction = 'pan-y';
+      function makeScene(index, total) {}
+      function size(mobile, height, ringSize) {
+        const rect = canvas.getBoundingClientRect();
+        const desired = mobile.matches ? 6500 : 18000;
+        const scale = ringSize * .29;
+        return Math.min(220, height * .512);
+      }
+    });`;
+    worker.fixtureFiles = ['index.html',scene].map(path => ({
+      path, type:path===scene?'text/javascript':'text/html', data:new TextEncoder().encode(source).buffer,
+    }));
+    vm.runInContext('files = receiveFiles(fixtureFiles)',worker);
+    const merged = await (await worker.handle(get,scene)).text();
+    assert.match(merged,/if \(installSkillParticles\(/);
+    new vm.Script(merged);
+    assert.equal(loads,1);
+    for (const path of ['assets/skills-01.bin','assets/skills-08.bin']) {
+      assert.equal(await (await worker.handle(get,path)).text(),'model');
+    }
+    for (const path of ['assets/skills-00.bin','assets/skills-09.bin','assets/skills-01.bin.map']) {
+      assert.equal((await worker.handle(get,path)).status,404);
+    }
+    worker.fetch = async () => { throw Error('Offline'); };
+    const backup = await (await worker.handle(get,scene)).text();
+    assert.doesNotMatch(backup,/installSkillParticles/);
+    assert.match(backup,/9750 : 27000/);
+  });
+
   test(`${relative}: UI enhancements are injected only into decrypted HTML after the session guard`, async () => {
     const worker = loadWorker(relative);
     const uiScript = `<script src="${basePath}assets/protected-ui.js?v=clarity-1" defer></script>`;
@@ -342,4 +389,17 @@ test('legacy v1 CLI recovery still requires and accepts the correct password fil
   assert.equal(restored.status, 0, restored.stderr);
   assert.equal(JSON.parse(restored.stdout).restored_files, 2);
   assert.equal(fs.readFileSync(path.join(output, 'index.html'), 'utf8'), '<h1>Synthetic private fixture</h1>');
+});
+
+test('Skills runtime mirrors and eight packed 3D models are complete', () => {
+  for (const name of ['skill-particles.js', ...Array.from({length:8}, (_,i) => 'skills-0' + (i+1) + '.bin')]) {
+    const data = fs.readFileSync(path.join(root,'protection/assets',name));
+    assert.deepEqual(fs.readFileSync(path.join(root,'docs/assets',name)),data);
+    if (name.endsWith('.bin')) {
+      const raw = zlib.gunzipSync(data);
+      assert.equal(raw.toString('ascii',0,4),'LVP1');
+      assert.equal(raw.readUInt32LE(4),102400);
+      assert.equal(raw.length,8+7*102400);
+    }
+  }
 });

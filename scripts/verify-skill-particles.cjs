@@ -1,0 +1,76 @@
+'use strict';
+// Isolated renderer checks. The fixture has only a canvas, a dial and the
+// public model assets. It never requests a portfolio page or starts a session.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const assets = path.resolve(__dirname, '../protection/assets');
+
+module.exports = async function checkSkillParticles(browser) {
+  const page = await browser.newPage({viewport:{width:1366,height:900}});
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+  try {
+    await page.route('**/*', route => {
+      const name = new URL(route.request().url()).pathname;
+      if (name === '/fixture') return route.fulfill({ contentType:'text/html', body:`
+        <!doctype html><style>
+          .skills-console{position:relative;width:min(90vw,660px);aspect-ratio:1}
+          canvas,.lore-reticle{position:absolute;inset:0;width:100%;height:100%}
+        </style><body class="is-booting" data-theme="dark">
+        <section class="skills-console"><div class="lore-reticle"></div><canvas></canvas></section>
+      ` });
+      if (/^\/assets\/skills-0[1-8]\.bin$/.test(name)) {
+        return route.fulfill({path:path.join(assets, path.basename(name)), contentType:'application/octet-stream'});
+      }
+      return route.fulfill({status:404,body:''});
+    });
+    await page.goto('http://127.0.0.1/fixture');
+    await page.addScriptTag({path:path.join(assets, 'skill-particles.js')});
+    await page.evaluate(() => {
+      const cv = document.querySelector('canvas');
+      window.phases = new Set();
+      new MutationObserver(() => phases.add(cv.dataset.phase)).observe(cv, {attributes:true,attributeFilter:['data-phase']});
+      const scope = {
+        src: location.origin + '/assets/skills-lore-scene.js',
+        on:(target,type,cb,options)=>target.addEventListener(type,cb,options),
+        cleanup:fn=>{window.unmount=fn;},
+        setTimeout, clearTimeout, requestAnimationFrame, cancelAnimationFrame,
+        ResizeObserver, IntersectionObserver, MutationObserver
+      };
+      installSkillParticles(scope, cv, cv.getContext('2d'), Array(8).fill('fixture'),
+        () => { throw Error('Unexpected procedural fallback'); });
+    });
+    const canvas = page.locator('canvas');
+    const settled = i => page.waitForFunction(i => {
+      const d = document.querySelector('canvas').dataset;
+      return d.model === 'cloud' && d.phase === 'orbit' && d.scene === String(i);
+    }, i, {timeout:10000});
+    const visible = () => canvas.evaluate(cv => {
+      const data = cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;
+      let pixels = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 32) pixels++;
+      return pixels;
+    });
+    await page.waitForFunction(() => document.querySelector('canvas').dataset.model === 'cloud');
+    await page.evaluate(() => document.body.classList.remove('is-booting'));
+    await settled(0);
+    assert(await visible() > 1500);
+    await page.evaluate(() => { for (const i of [1,4,7,5,0,6]) SkillLoreScene.select(i); });
+    await settled(6);
+    assert(await page.evaluate(() => ['assemble','scatter','orbit'].every(name => phases.has(name))));
+    assert(await visible() > 1500);
+    await page.setViewportSize({width:390,height:844});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(() => document.querySelector('canvas').dataset.running === 'false');
+    for (let i = 0; i < 8; i++) {
+      await page.evaluate(i => SkillLoreScene.select(i), i);
+      await settled(i);
+      assert(await visible() > 1000, 'visible mobile model ' + i);
+    }
+    assert(Number(await canvas.getAttribute('data-active-points')) <= 51200);
+    await page.evaluate(() => unmount());
+    assert.equal(await page.evaluate(() => typeof window.SkillLoreScene), 'undefined');
+    assert.deepEqual(errors, []);
+    console.log('Skills: entrance, dispersion, rapid reselection, 8 models, reduced motion and cleanup passed.');
+  } finally { await page.close(); }
+};

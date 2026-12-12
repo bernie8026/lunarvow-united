@@ -288,6 +288,7 @@ async function featureCards(page) {
     }
     await page.setViewportSize({width:390,height:844});
     await featureCards(page);
+    await require('./verify-skill-particles.cjs')(browser);
     assert.deepEqual(errors,[]);
     const result={cases,touchCases,largeDesktop:'3840x2160',reducedMotion:true,themes:['dark','light'],locales,viewports:[1366,1024,1001,390,360],syntheticFixture:true,privateData:false,productionLogin:false};
     console.log(JSON.stringify(result));

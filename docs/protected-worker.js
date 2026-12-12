@@ -162,6 +162,28 @@ function fitSkillScene(bytes) {
     .replace(phoneCentre, "height * .5");
 }
 
+// Only extend the known, decrypted Skills renderer. Keep its original route,
+// registration and geometry as the network-independent fallback.
+async function skillsRenderer(bytes) {
+  const fitted = fitSkillScene(bytes);
+  const hook = "canvas.style.touchAction = 'pan-y';";
+  if (typeof fitted !== "string" || !fitted.includes(hook) ||
+      !fitted.includes("function makeScene(index, total)") ||
+      !fitted.includes('register("skills-lore-scene"') || !fitted.includes("const themes =")) return fitted;
+  try {
+    const response = await fetch(new URL("assets/skill-particles.js?v=1", base), {
+      cache:"no-cache", signal:AbortSignal.timeout(2500)
+    });
+    if (!response.ok) return fitted;
+    const code = await response.text();
+    if (!code.startsWith("// LVP1 ") || !code.includes("function installSkillParticles(")) return fitted;
+    return fitted.replace(hook, () => code +
+      "\n  if (installSkillParticles(scope, canvas, ctx, themes, makeScene)) return;\n  " + hook);
+  } catch {
+    return fitted;
+  }
+}
+
 async function handle(request, path) {
   const head = request.method === "HEAD";
   // Public bootstrap code and ciphertext can never be shadowed by archive data.
@@ -169,11 +191,12 @@ async function handle(request, path) {
   // Owner invitation ceremonies always need the gate, including an already unlocked browser.
   if (path === "unlock.html") return gate(request, head);
   if (files !== null) {
+    if (/^assets\/skills-0[1-8]\.bin$/.test(path)) return fetch(request);
     const file = files.get(path);
     if (!file) return response("Not found", 404, "text/plain; charset=utf-8", head);
     if (/^(?:audio|video)\//i.test(file.type)) return mediaResponse(request, file, head);
     let body = file.data;
-    if (!head && path === "assets/skills-lore-scene.js") body = fitSkillScene(body);
+    if (!head && path === "assets/skills-lore-scene.js") body = await skillsRenderer(body);
     if (/\.html$/i.test(path) || /^text\/html(?:;|$)/i.test(file.type)) {
       const source = new TextDecoder("utf-8", {fatal:true}).decode(body);
       const style = name => `<link rel="stylesheet" href="${new URL("assets/" + name, base).pathname}">`;
