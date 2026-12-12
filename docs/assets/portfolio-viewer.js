@@ -41,6 +41,10 @@
     const page = body?.dataset.page;
     const groups = {
       index:["#selected-work .home-browser img"],
+      experience:[".work-record .work-browser img"],
+      education:[".edu-campus-photo > img, .edu-campus-photo > .edu-campus-window > img"],
+      projects:[".project-entry .project-image > img, .project-entry .gear-flash-image > img, " +
+        ".project-entry .gear-flash-image > .flash-picture > img"],
       photography:[".ref-photo-slide > img", ".ref-photo-observations .ref-card > img"],
       equipment:[".ref-studio-photo"],
       stem:["img[data-stem-image]"],
@@ -53,11 +57,13 @@
     const blocked = () => main.inert || !main.isConnected || document.hidden ||
       document.documentElement.classList.contains("portfolio-session-checking");
     const items = [];
+    const references = ["photography","equipment","stem"].includes(page);
+    const editorial = !references && page !== "index";
     let active = null;
     const previewSize = typeof ResizeObserver === "function" ? new ResizeObserver(positionPreviews) : null;
     function positionPreviews() {
       for (const {host, image, button} of items) {
-        if (host.classList.contains("home-browser")) {
+        if (host.matches(".home-browser, .work-browser")) {
           // The browser bar and caption can both wrap in translation.
           button.style.top = Math.round(image.offsetTop + 10) + "px";
         }
@@ -67,6 +73,16 @@
       const {image, host} = item;
       const figure = image.closest("figure, article, .home-browser") || host;
       const caption = figure.querySelector("figcaption, .home-caption");
+      if (editorial) {
+        const article = image.closest(".project-entry, .edu-campus, .work-record");
+        const title = text(image.closest(".gear-flash")?.querySelector("h3")) ||
+          text(article?.querySelector("h2")) || image.alt || words()[0];
+        // A caption may also hold the live flash demo button.
+        const note = caption && [...caption.childNodes]
+          .filter(node => !node.matches?.('button,[aria-hidden="true"],[hidden]'))
+          .map(text).filter(Boolean).join(" ") || image.alt;
+        return {title, note:note === title ? "" : note};
+      }
       const section = figure.closest("section, header");
       const title = text(figure.querySelector("h3, figcaption strong")) ||
         text(section?.querySelector("h1, h2")) || image.alt || words()[0];
@@ -84,7 +100,7 @@
     }
     function attach() {
       if (items.length || controller.signal.aborted) return;
-      const area = page === "index" ? main : main.querySelector('[data-reference-media="' + page + '"]');
+      const area = references ? main.querySelector('[data-reference-media="' + page + '"]') : main;
       if (!area) return;
       ready.disconnect();
       for (const selector of groups[page]) {
@@ -94,6 +110,9 @@
           const host = image.parentElement;
           if (!host || image.closest('a, button, picture, [role="button"], [data-eq-stage], [data-reference-original]') ||
               image.hasAttribute("tabindex") || image.onclick || host.hasAttribute("data-pv-frame")) continue;
+          if (editorial && (!imageURL(image) || image.closest(
+            '[aria-hidden="true"],[role="link"],[role="tab"],[data-dialog],dialog,[data-carousel],[usemap]'
+          ) || host.onclick)) continue;
           const button = document.createElement("button");
           button.type = "button";
           button.className = "pv-launch";
@@ -106,7 +125,7 @@
           const item = {image, host, button, batch, slide};
           batch.push(item);
           items.push(item);
-          if (host.classList.contains("home-browser")) {
+          if (host.matches(".home-browser, .work-browser")) {
             previewSize?.observe(host);
             previewSize?.observe(image);
             listen(image, "load", positionPreviews);
@@ -153,7 +172,12 @@
       if (blocked() || active || document.querySelector("dialog[open]")) return;
       const modals = document.querySelectorAll('[aria-modal="true"]:not([hidden],[aria-hidden="true"])');
       if ([...modals].some(n => n.getClientRects().length && getComputedStyle(n).visibility !== "hidden")) return;
-      const batch = origin.batch;
+      // A project search can hide entire articles after the viewer mounts.
+      // Respect the current filter without excluding the carousel's other slides.
+      const batch = editorial ? origin.batch.filter(({image}) =>
+        !image.closest('[hidden],[inert],[aria-hidden="true"]') && image.getClientRects().length &&
+        getComputedStyle(image).visibility === "visible") : origin.batch;
+      if (!batch.includes(origin)) return;
       let index = batch.indexOf(origin), scale = 1, x = 0, y = 0, gesture = null, closed = false;
       const dialog = document.createElement("dialog");
       dialog.className = "pv-viewer";
@@ -394,7 +418,7 @@
     }
 
     const ready = new MutationObserver(attach);
-    if (page !== "index") ready.observe(body, {attributes:true, attributeFilter:["data-portfolio-media"]});
+    if (references) ready.observe(body, {attributes:true, attributeFilter:["data-portfolio-media"]});
     const state = new MutationObserver(records => {
       if (blocked()) active?.dismiss(false);
       if (records.some(record => record.attributeName === "lang")) queueMicrotask(relabel);

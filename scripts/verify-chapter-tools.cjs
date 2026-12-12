@@ -8,12 +8,14 @@ function documentFor(page, content) {
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <link rel="stylesheet" href="assets/industrial.css">
     <link rel="stylesheet" href="assets/portfolio-tools.css">
+    <link rel="stylesheet" href="assets/portfolio-viewer.css">
     <style>*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui}
     main{padding:18px}textarea,input{display:block;width:100%}button{min-height:44px}
     main dialog{width:88%;max-height:80dvh}.masthead{position:sticky;top:0;z-index:50}
     .main-nav[data-open=false]{display:none}</style>
     <script src="assets/portfolio-finder.js" defer></script>
-    <script src="assets/chapter-tools.js" defer></script></head>
+    <script src="assets/chapter-tools.js" defer></script>
+    <script src="assets/portfolio-viewer.js" defer></script></head>
     <body data-page="${page}" data-theme="light"><header class="masthead">
     <a class="brand" href="index.html" data-internal>Example</a>
     <button class="menu-toggle" aria-expanded="false">Menu</button>
@@ -49,7 +51,12 @@ const contact = `<section class="contact-panel">
     });
   </script>`;
 
-const education = `<section id="courses"><h2>Courses</h2><div class="edu-course-ledger">
+const photo = `<img width="184" height="104" alt="Studio"
+  src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='368' height='208'%3E%3C/svg%3E">`;
+const education = `<section class="edu-campus"><h2>Campus</h2>
+  <figure class="edu-campus-photo"><div class="edu-campus-window">${photo}</div>
+    <figcaption>Entrance</figcaption></figure></section>
+  <section id="courses"><h2>Courses</h2><div class="edu-course-ledger">
   <details open><summary>Composition</summary><p>First lesson</p></details>
   <details><summary><span>02</span><span>Prototyping</span></summary><p>Second lesson</p></details>
   <details><summary>Studio lighting</summary><p>Third lesson</p></details>
@@ -59,7 +66,13 @@ const projects = `<section data-filter-zone="projects">
   <input type="search" data-search aria-label="Search">
   <button type="button" data-filter="all" aria-pressed="true">All</button>
   <button type="button" data-filter="one">One</button>
-  <p data-result role="status"></p><div data-filter-item>First</div><div data-filter-item>Second</div>
+  <p data-result role="status"></p>
+  <article class="project-entry" data-filter-item><h2>First</h2>
+    <figure class="project-image">${photo}</figure>
+    <a href="#original"><figure class="project-image">${photo}</figure></a></article>
+  <article class="project-entry" data-filter-item><h2>Second</h2>
+    <figure class="gear-flash-image"><span class="flash-picture" style="display:block">${photo}</span>
+      <figcaption>Night<button>Preview effect</button></figcaption></figure></article>
   <div data-empty hidden><button data-reset>Reset</button></div>
   </section><dialog aria-label="Details"><div class="dialog-top"><span>Notes</span>
     <button class="dialog-close" data-close>×</button></div><p style="height:1900px">Long sample</p></dialog>
@@ -129,6 +142,12 @@ module.exports = async function verifyChapters(browser, base, locales) {
     assert.equal(await page.evaluate(()=>window.exportsMade),1);
     assert(!await page.locator('.chapter-draft-note').isVisible());
     await load('education',education);
+    const preview = page.locator('.pv-launch'), viewer = page.locator('dialog.pv-viewer[open]');
+    await preview.tap();
+    assert.equal(await viewer.locator('#pv-heading').innerText(),'Campus');
+    assert.equal(await viewer.locator('.pv-caption').innerText(),'Entrance');
+    await page.keyboard.press('Escape');
+    assert(await preview.evaluate(button=>button===document.activeElement));
     const toggle=page.locator('.chapter-courses'),open=page.locator('details[open]');
     await localized('.chapter-courses');
     await toggle.click();
@@ -144,7 +163,19 @@ module.exports = async function verifyChapters(browser, base, locales) {
     await load('projects',projects);
     const clear=page.locator('.chapter-results button'),search=page.locator('[data-search]');
     assert(!await clear.isVisible());
+    assert.equal(await preview.count(),2);
+    assert.equal(await page.locator('a .pv-launch').count(),0,'leave linked images alone');
+    await preview.first().tap();
+    assert.equal(await viewer.locator('.pv-count').innerText(),'1 / 2');
+    await viewer.locator('[data-pv=next]').tap();
+    assert.equal(await viewer.locator('#pv-heading').innerText(),'Second');
+    assert.equal(await viewer.locator('.pv-caption').innerText(),'Night','omit flash controls');
+    await viewer.locator('[data-pv=close]').tap();
     await page.locator('[data-filter=one]').tap();
+    await preview.first().tap();
+    assert.equal(await viewer.locator('.pv-count').textContent(),'1 / 1');
+    assert(!await viewer.locator('.pv-browse').isVisible(),'hidden projects are excluded');
+    await page.keyboard.press('Escape');
     await localized('.chapter-results button');
     await clear.tap();
     assert.equal(await page.locator('[data-result]').innerText(),'2');

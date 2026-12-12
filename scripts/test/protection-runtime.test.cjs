@@ -377,7 +377,7 @@ async function navigate(animate, url) {
       entry('about.html', 'text/html', '<!doctype html><html><head><meta charset="utf-8"><script defer src="./assets/navigation.js?v=4"></script></head><body><main>About</main></body></html>'),
       entry('projects.html', 'text/html', '<!doctype html><html><head><script src="assets/navigation.js.map" defer></script></head><body><main>Projects</main></body></html>'),
       entry('skills.html', 'text/html', '<!doctype html><html><head><script src="assets/skills-console.js" defer></script></head><body><main>Skills</main></body></html>'),
-      ...['photography','equipment','stem','education','contact'].map(name => entry(name+'.html','text/html','<html><head></head></html>')),
+      ...['photography','equipment','stem','education','contact','experience'].map(name => entry(name+'.html','text/html','<html><head></head></html>')),
       entry('lunarvow/index.html', 'text/html', '<!doctype html><head></head><main>Synthetic nested page</main>'),
       entry('assets/example.css', 'text/css', '.synthetic-example{color:blue}'),
     ];
@@ -410,6 +410,11 @@ async function navigate(animate, url) {
     for (const chapter of ['education','projects','contact']) {
       const page=await (await worker.handle({method:'GET'},chapter+'.html')).text();
       assert.equal(page.split('assets/chapter-tools.js').length,2);
+    }
+    for (const chapter of ['education','projects','experience','contact']) {
+      const page=await (await worker.handle({method:'GET'},chapter+'.html')).text();
+      assert.equal(page.includes('assets/portfolio-viewer.js'),chapter !== 'contact');
+      assert.equal(page.includes('assets/portfolio-viewer.css'),chapter !== 'contact');
     }
     assert(!about.includes('reference-film.'), 'unrelated chapters do not load the film controls');
     for (const chapter of ['photography','equipment','stem']) {

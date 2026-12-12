@@ -160,6 +160,8 @@ async function featureCards(page) {
     ['/index.html',['scripts/test/fixtures/portfolio-ui.html','text/html; charset=utf-8']],
     ['/assets/protected-ui.js',['protection/assets/protected-ui.js','text/javascript; charset=utf-8']],
     ['/assets/chapter-tools.js',['protection/assets/chapter-tools.js','text/javascript; charset=utf-8']],
+    ['/assets/portfolio-viewer.js',['protection/assets/portfolio-viewer.js','text/javascript; charset=utf-8']],
+    ['/assets/portfolio-viewer.css',['protection/assets/portfolio-viewer.css','text/css; charset=utf-8']],
     ['/assets/portfolio-finder.js',['protection/assets/portfolio-finder.js','text/javascript; charset=utf-8']],
     ['/assets/industrial.css',['protection/assets/industrial.css','text/css; charset=utf-8']],
     ['/assets/portfolio-tools.css',['protection/assets/portfolio-tools.css','text/css; charset=utf-8']],
