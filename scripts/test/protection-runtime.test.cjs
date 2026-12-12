@@ -407,7 +407,7 @@ async function navigate(animate, url) {
     assert(!about.includes('portfolio-viewer.'), 'unrelated chapters do not fetch the image viewer');
     assert(!about.includes('skill-view.'), 'model controls load only for Skills');
     assert(!about.includes('chapter-tools.'), 'page-specific tools are not global');
-    for (const chapter of ['education','projects','contact']) {
+    for (const chapter of ['experience','education','projects','contact']) {
       const page=await (await worker.handle({method:'GET'},chapter+'.html')).text();
       assert.equal(page.split('assets/chapter-tools.js').length,2);
     }

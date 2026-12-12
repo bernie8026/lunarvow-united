@@ -352,7 +352,7 @@ async function handle(request, path) {
       const workshop = path === "stem.html";
       const skills = path === "skills.html";
       const portfolio = shells.has(path) && path !== "404.html" && path !== "unlock.html";
-      const chapters = ["education.html","projects.html","contact.html"].includes(path);
+      const chapters = ["experience.html","education.html","projects.html","contact.html"].includes(path);
       const film = ["photography.html","equipment.html","stem.html"].includes(path);
       const pictures = film || ["index.html","experience.html","education.html","projects.html"].includes(path);
       const session = `<script src="${sessionAsset.pathname + sessionAsset.search}" defer></script>`;

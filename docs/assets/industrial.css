@@ -936,6 +936,22 @@ html body[data-page] #main .ref-credits summary {
     & .work-hero h1 {color:white;font-size:var(--ap-heading);font-weight:650;line-height:1.12}
     & .work-hero :is(.work-kicker,.work-hero-meta,.work-hero-copy>p,.work-frequency) {font-family:var(--ap-font);color:#e3e3e8;letter-spacing:0}
     & .work-hero .work-hero-links a {color:#fff;font-size:1rem;border-bottom:1px solid #fff7}
+    & .work-hero-links:has(> .chapter-motion:not([hidden])) {
+      display:flex;align-items:center;gap:10px clamp(12px,2vw,24px);flex-wrap:wrap;
+      & a {display:inline-flex;align-items:center;min-height:44px;max-width:100%;overflow-wrap:anywhere}
+    }
+    & button.chapter-motion {
+      display:grid;place-items:center;flex:none;width:44px;height:44px;box-sizing:border-box;
+      padding:0;border:1px solid #fff7;border-radius:50%;background:#101114bd;color:white;cursor:pointer;
+      &::before {content:"";box-sizing:border-box;width:12px;height:15px;border-inline:4px solid currentColor}
+      &:hover {background:#222327}
+      &:focus-visible {outline:3px solid white;outline-offset:3px}
+      &[hidden] {display:none}
+      &[data-paused="true"]::before {
+        width:0;height:0;margin-inline-start:3px;border:8px solid transparent;border-inline-start:13px solid currentColor;
+        border-inline-end:0;
+      }
+    }
     & .work-record {color:var(--ap-ink);padding-block:var(--ap-space);border:0}
     & .work-record :is(.work-record-meta,.work-kicker,.work-personal-note,.work-location) {font-family:var(--ap-font);letter-spacing:0;color:var(--ap-muted)}
     & .work-record h2 {font-size:var(--ap-subhead);line-height:1.14;color:var(--ap-ink)}

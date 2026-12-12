@@ -168,7 +168,79 @@
     return refresh;
   }
 
-  const enhance = {contact:draft, education, projects};
+  // The work scene already handles scrolling, system preferences and the
+  // footer motion toggle. Only own pauses caused by our foreground overlays.
+  function experience({main, on, cleanup}) {
+    const hero = main.matches('.experience-neon-page') && main.querySelector('.work-hero');
+    const video = hero && hero.querySelector('.work-art video.work-film');
+    if (!video || video.controls || !video.loop || !(video.muted || video.defaultMuted)) return;
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const body = document.body;
+    const root = document.documentElement;
+    const links = hero.querySelector('.work-hero-links');
+    const actions = {
+      'zh-HK':['暫停網站動畫','繼續播放網站動畫'],
+      'zh-CN':['暂停网站动画','继续播放网站动画'],
+      en:['Pause site animations','Resume site animations'],
+      ja:['サイトのアニメーションを一時停止','サイトのアニメーションを再開'],
+      ko:['사이트 애니메이션 일시 정지','사이트 애니메이션 다시 재생'],
+      th:['หยุดภาพเคลื่อนไหวบนเว็บไซต์ชั่วคราว','เล่นภาพเคลื่อนไหวบนเว็บไซต์ต่อ'],
+      ru:['Приостановить анимацию на сайте','Возобновить анимацию на сайте']
+    };
+    const original = () => body.querySelector('.footer-links button.ambient-toggle');
+    let resume = false, shortcut;
+    function refresh() {
+      if (!main.isConnected) return;
+      const paused = body.classList.contains('motion-paused');
+      const toggle = original();
+      if (!shortcut && links && toggle && !hero.querySelector('button, .work-film-toggle') &&
+          !links.matches('a, [role="button"]')) {
+        shortcut = document.createElement('button');
+        shortcut.type = 'button';
+        shortcut.className = 'chapter-motion';
+        on(shortcut,'click',() => original()?.click());
+        links.append(shortcut);
+      }
+      if (shortcut) {
+        shortcut.hidden = !toggle || toggle.disabled || reduced.matches;
+        shortcut.dataset.paused = String(paused);
+        shortcut.title = (actions[root.lang] || actions.en)[paused ? 1 : 0];
+        shortcut.setAttribute('aria-label',shortcut.title);
+      }
+      if (paused || reduced.matches || !video.muted || video.controls || video.error) {
+        resume = false;
+        return;
+      }
+      if (main.inert || document.hidden || root.matches('.portfolio-finder-open,.portfolio-session-checking') ||
+          body.classList.contains('portfolio-viewing')) {
+        if (!video.paused && !video.ended) {
+          resume = true;
+          video.pause();
+        }
+      } else if (resume) {
+        resume = false;
+        const bounds = video.getBoundingClientRect();
+        if (video.paused && bounds.width && bounds.height && bounds.top < innerHeight && bounds.bottom > 0) {
+          video.play()?.catch(() => {});
+        }
+      }
+    }
+    const state = new MutationObserver(refresh);
+    state.observe(body,{attributes:true,attributeFilter:['class']});
+    state.observe(root,{attributes:true,attributeFilter:['class','lang']});
+    state.observe(main,{attributes:true,attributeFilter:['inert']});
+    on(document,'visibilitychange',refresh);
+    on(document,'portfolio:motion',refresh);
+    on(video,'play',refresh);
+    on(reduced,'change',refresh);
+    cleanup(() => {
+      state.disconnect();
+      shortcut?.remove();
+    });
+    return refresh;
+  }
+
+  const enhance = {contact:draft, education, projects, experience};
   function mount(scope) {
     const main = document.querySelector('main#main');
     const page = document.body.dataset.page;

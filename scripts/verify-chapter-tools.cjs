@@ -23,7 +23,7 @@ function documentFor(page, content) {
     <span class="nav-index">03</span><span data-i18n="title">Study</span></a></nav>
     <div class="header-tools"><div class="languages"><button data-language="en">EN</button></div>
     <button class="theme-toggle">Theme</button></div></header>
-    <main id="main" tabindex="-1">${content}</main></body></html>`;
+    <main id="main" tabindex="-1" class="${page==='experience'?'experience-neon-page':''}">${content}</main></body></html>`;
 }
 
 const contact = `<section class="contact-panel">
@@ -61,6 +61,25 @@ const education = `<section class="edu-campus"><h2>Campus</h2>
   <details><summary><span>02</span><span>Prototyping</span></summary><p>Second lesson</p></details>
   <details><summary>Studio lighting</summary><p>Third lesson</p></details>
   </div></section>`;
+
+// Model the existing motion switch without loading or decoding a private film.
+const experience = `<section class="work-hero">
+  <div class="work-art"><video width="160" height="90" muted loop playsinline class="work-film"></video></div>
+  <nav class="work-hero-links"><a href="#examples">Examples</a></nav></section>
+  <article id="examples" class="work-record"><h2>Practice</h2><div class="work-browser">
+    <div class="work-browser-bar">A long title that can wrap onto another line</div>${photo}</div></article>
+  <footer class="footer-links"><button class="ambient-toggle">Motion</button></footer>
+  <script>
+    const film=document.querySelector('.work-film');
+    let paused=false;
+    Object.defineProperty(film,'paused',{get:()=>paused});
+    film.pause=()=>{paused=true};
+    film.play=async()=>{paused=false;film.dispatchEvent(new Event('play'))};
+    document.querySelector('.ambient-toggle').onclick=()=>{
+      if(document.body.classList.toggle('motion-paused'))film.pause();else film.play();
+      document.dispatchEvent(new Event('portfolio:motion'));
+    };
+  </script>`;
 
 const projects = `<section data-filter-zone="projects">
   <input type="search" data-search aria-label="Search">
@@ -197,6 +216,31 @@ module.exports = async function verifyChapters(browser, base, locales) {
     }),'close target stays visible at the end of long notes');
     await page.locator('[data-close]').tap();
     assert.equal(await page.locator('dialog[open]').count(),0);
+    await page.setViewportSize({width:390,height:844});
+    await load('experience',experience);
+    const motion=page.locator('.chapter-motion'), film=page.locator('.work-film');
+    assert(!await motion.isVisible(),'respect the system motion preference');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await motion.waitFor();
+    const paused=()=>film.evaluate(video=>video.paused);
+    const original=await motion.getAttribute('aria-label');
+    assert.equal(await motion.count(),1);
+    await page.keyboard.press('Control+k');
+    await page.locator('.pf-input').waitFor();
+    assert(await paused(),'pause only the covered background scene');
+    await page.keyboard.press('Escape');
+    assert(!await paused(),'resume a previously playing scene');
+    await motion.tap();
+    assert(await paused());
+    assert.notEqual(await motion.getAttribute('aria-label'),original);
+    await page.keyboard.press('Control+k');
+    await page.keyboard.press('Escape');
+    assert(await paused(),'respect the existing global pause');
+    await page.locator('.ambient-toggle').evaluate(n=>n.click());
+    assert.equal(await motion.getAttribute('aria-label'),original);
+    assert(!await paused());
+    assert(await preview.evaluate(button=>button.getBoundingClientRect().top >
+      button.parentNode.querySelector('img').getBoundingClientRect().top),'preview avoids wrapped browser bar');
     assert.deepEqual(failures,[]);
   } finally { await page.close(); }
 };
