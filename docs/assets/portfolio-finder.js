@@ -228,6 +228,9 @@
       target.setAttribute(attr, value);
       labels.push([target, attr, value]);
     }
+    // Firefox can insert an extra stop on the scroll container before the
+    // first link. The links already expose every item to keyboard users.
+    if (fits && nav.querySelector("a[href]")) defaultAttribute(nav, "tabindex", "-1");
     const languages = header.querySelector(".languages");
     for (const button of languages?.querySelectorAll("button[data-language]") || []) {
       const code = button.dataset.language;
@@ -453,6 +456,29 @@
       event.preventDefault();
       open();
     }
+    // Native Tab scrolling may show only the first line of a message field
+    // or leave the video behind a sticky header. Adjust only the gap that
+    // remains after focus settles. Pointer, modal and reader scrolls stay put.
+    function keepFocusVisible(event) {
+      if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.isComposing || event.defaultPrevented) return;
+      requestAnimationFrame(() => {
+        const field = document.activeElement, viewport = window.visualViewport;
+        if (disposed || event.defaultPrevented || document.hidden || main.inert || !field ||
+            !(main.contains(field) || field.closest("footer.footer")) ||
+            !field.matches("textarea, input, select, video[controls], button, summary, a[href], [role=tabpanel], .ref-photo-gallery") ||
+            field.closest("dialog, [aria-modal=true], [inert]") || (viewport && viewport.scale !== 1)) return;
+        const rect = field.getBoundingClientRect(), bar = header.getBoundingClientRect();
+        const top = Math.max(viewport?.offsetTop || 0, bar.width >= document.documentElement.clientWidth - 2 ? bar.bottom : 0) + 8;
+        const bottom = (viewport ? viewport.offsetTop + viewport.height : innerHeight) - 8;
+        if (bottom <= top || !rect.height) return;
+        // A tall group starts at its heading. Native playback controls live
+        // at the opposite edge, including on short landscape screens.
+        const tall = rect.height > bottom - top;
+        const gap = tall && !field.matches("video[controls]") ? rect.top - top :
+          rect.bottom > bottom || tall ? rect.bottom - bottom : Math.min(0, rect.top - top);
+        if (Math.abs(gap) > 1) window.scrollBy({top:gap, behavior:"instant"});
+      });
+    }
     function dialogKeys(event) {
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") { event.preventDefault(); dismiss(); return; }
@@ -506,6 +532,7 @@
       if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dismiss();
     });
     on(window, "keydown", shortcut);
+    on(window, "keydown", keepFocusVisible);
     on(window, "resize", scheduleFit);
     on(window.visualViewport, "resize", scheduleFit);
     on(window.visualViewport, "scroll", scheduleFit);

@@ -6,6 +6,51 @@ const words = ['無人機', 'drone flight', '模拟', 'ドローン', '드론', 
 const focus = (page, selector) => page.locator(selector).evaluate(node => node === document.activeElement);
 const state = page => page.evaluate(() => [JSON.stringify(localStorage), JSON.stringify(sessionStorage)]);
 
+async function olderDirectory(page) {
+  await page.addStyleTag({content:`
+    .footer { display:grid; grid-template-columns: 1fr auto 35px; gap:24px; }
+    .footer-brand { white-space:nowrap; }
+    .footer-links { display:flex; gap:16px; }
+    .footer-note { grid-column:1/3; grid-row:2; }
+  `});
+  await page.locator('footer').evaluate(footer => {
+    document.documentElement.style.fontSize='200%';
+    const groups = Array.from({length:5}, (_, i) =>
+      '<section class="footer-directory-group"><h2>Section ' + i + '</h2>' +
+      '<ul><li><a href="#main">Photography</a></li></ul></section>');
+    footer.innerHTML='<nav class="footer-directory">' + groups.join('') + '</nav>' +
+      '<div class="footer-brand">ALEX EXAMPLE<small>DESIGN AND PHOTOGRAPHY</small></div>' +
+      '<div class="footer-links"><button class="site-lock">Повторить проверку</button></div>' +
+      '<div class="footer-note">Portfolio</div><a class="back-top" href="#main">↑</a>';
+  });
+  for (const [width, expected] of [[320,2],[768,3],[1024,5]]) {
+    await page.setViewportSize({width,height:844});
+    const geometry = await page.locator('footer').evaluate(footer => {
+      const grid = footer.querySelector('.footer-directory');
+      const lock = footer.querySelector('.site-lock');
+      const top = footer.querySelector('.back-top');
+      return [getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+        footer.scrollWidth <= footer.clientWidth + 1,
+        lock.scrollWidth <= lock.clientWidth + 1 && lock.offsetHeight >= 44,
+        top.offsetWidth >= 44 && top.offsetHeight >= 44];
+    });
+    assert.deepEqual(geometry,[expected,true,true,true],'directory fits at 200% on ' + width);
+  }
+  await page.setViewportSize({width:320,height:568});
+  await page.evaluate(() => {
+    document.body.dataset.page='sitemap';
+    document.querySelector('main').innerHTML='<div class="sitemap-grid">' +
+      '<a class="sitemap-entry" href="#main" style="display:grid;grid-template-columns:24px 1fr 16px">' +
+      '<span class="row-number">01</span><div><h3>Chapter</h3><p>Summary</p></div>' +
+      '<span aria-hidden="true">→</span></a></div>';
+  });
+  assert(await page.locator('.sitemap-entry').evaluate(row => {
+    const [number, text, arrow] = [...row.children].map(n => n.getBoundingClientRect());
+    return number.height < 55 && number.right < arrow.left && text.top >= number.bottom - 1 &&
+      text.left <= number.left + 1 && text.right >= arrow.right - 1;
+  }), 'the map number stays on one line above the enlarged title');
+}
+
 async function verifyFinder(browser, url) {
   const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, reducedMotion:'reduce'});
   const errors = [], network = [], titles = new Set();
@@ -46,6 +91,8 @@ async function verifyFinder(browser, url) {
     });
     const before = await state(page);
     const languageButtons = page.locator('.languages button[data-language]');
+    assert.equal(await page.locator('#main-nav').getAttribute('tabindex'),'-1',
+      'the menu links are the tab stops inside a scrollable menu');
     assert(await languageButtons.evaluateAll(buttons => buttons.length === 7 && buttons.every(button =>
       button.lang === button.dataset.language && button.getAttribute('aria-label') && button.title)));
     await languageButtons.first().focus();
@@ -196,6 +243,7 @@ async function verifyFinder(browser, url) {
     assert.equal(await result.count(), 0);
     assert.deepEqual(await state(page), before, 'the finder never stores the search or results');
     assert.deepEqual(network, [], 'no network access while typing or browsing');
+    await olderDirectory(page);
     assert.deepEqual(errors, []);
     console.log('PASS local portfolio search in seven languages, touch, keyboard, session cleanup and private navigation');
   } finally {

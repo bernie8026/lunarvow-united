@@ -148,6 +148,45 @@ async function retained(page, name) {
   } else assert(result.old.every(node => node.hidden && node.marked && !node.visible), name + ' old chapter is hidden without deletion');
 }
 
+async function enlargedControls(page, name) {
+  // Match the site-wide form rule still used by some chapter templates.
+  const legacy = await page.addStyleTag({content:'select { width: 100% }'});
+  const lang = await page.evaluate(() => document.documentElement.lang);
+  await page.evaluate(() => window.__fixtureLanguage('ru'));
+  for (const [width, zoom] of [[320, 200], [390, 100], [568, 200]]) {
+    await page.setViewportSize({width, height: 810});
+    await page.evaluate(value => { document.documentElement.style.fontSize = value + '%'; }, zoom);
+    await frame(page);
+    const label = name + '/' + width + '/' + zoom + '%';
+    const controls = page.locator('.ref-film-tools :is(button, select), .ref-photo-controls .ref-button,' +
+      '.flight-workshop-jump, .ref-stem-part-heading, .ref-stem-lab-figure');
+    const clipped = await controls.evaluateAll(nodes => nodes.flatMap(node => {
+      const r = node.getBoundingClientRect();
+      if (!r.width) return [];
+      if (r.left < -1 || r.right > document.documentElement.clientWidth + 1 ||
+          node.scrollWidth > node.clientWidth + 2 ||
+          (node.hasAttribute('data-ref-photo-direction') && r.height > 88)) {
+        return [node.className || node.dataset.film];
+      }
+      return [];
+    }));
+    assert.deepEqual(clipped, [], label + ' keeps controls and images within the page');
+    if (name === 'photography') {
+      for (const direction of ['previous','next']) {
+        const copy = page.locator('.ref-photo-controls [data-ref-copy="' + direction + '"]');
+        const text = (await copy.textContent()).trim();
+        assert(text && await page.locator('.ref-photo-controls').getByRole('button', {name:text, exact:true}).count() === 1,
+          label + ' retains accessible ' + direction + ' control');
+      }
+    }
+  }
+  await legacy.evaluate(style => style.remove());
+  await page.evaluate(lang => {
+    document.documentElement.style.removeProperty('font-size');
+    window.__fixtureLanguage(lang);
+  }, lang);
+}
+
 async function photoHeading(page, lang, width) {
   const expected = lang === 'zh-HK' ? ['由眼神，', '到角色嘅故事。'] : ['从眼神，', '到角色的故事。'];
   const label = 'photography/' + lang + '/' + width;
@@ -502,6 +541,7 @@ async function run() {
       }
       assert.equal(languageContent.size, 7, name + ' has seven distinct translated versions');
       assert.equal(frameLabels.size, 7, name + ' translates the frame controls');
+      await enlargedControls(page, name);
       await page.setViewportSize({ width: 1440, height: 1000 });
       if (name === 'equipment') await equipmentReadingSpace(page);
       if (name === 'photography') await photoInteractions(page);

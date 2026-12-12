@@ -362,9 +362,43 @@ html body[data-page][data-theme="light"] .masthead[data-portfolio-find="full"] .
   }
 }
 
-/* Keep the site directory and manual lock usable beyond the last chapter.
-   The site's existing grid and link destinations stay intact. */
+/* Keep the site directory and manual lock usable beyond the last chapter. */
 @media screen {
+  /* Older templates give the final item a 35px column. When the directory
+     precedes the brand, reserve a row so the lock doesn't land in that slot. */
+  html body[data-page] .footer:has(> .footer-directory + .footer-brand) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr) auto;
+    gap: clamp(18px, 3vw, 36px);
+    & > .footer-directory {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      align-items: start;
+      min-width: 0;
+      gap: 1.5rem clamp(16px, 3vw, 36px);
+    }
+    & .footer-directory-group h2 {
+      margin: 0 0 .5rem;
+      font-size: 1rem;
+      line-height: 1.35;
+    }
+    & .footer-directory-group ul { list-style: none; margin: 0; padding: 0; }
+    & > .footer-note { grid-column: 1 / 3; grid-row: auto; }
+    & > .footer-links { align-items: center; grid-row: auto; }
+    & > .back-top { grid-column: 3; grid-row: 2; }
+    @media (max-width: 900px) {
+      & > .footer-directory { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 760px) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      & > .footer-links { grid-column: 1 / -1; }
+      & > .back-top { grid-column: 2; }
+    }
+    @media (max-width: 600px) {
+      & > .footer-directory { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  }
   html body[data-page] .footer .footer-directory-group a {
     display: inline-flex;
     align-items: center;
@@ -382,11 +416,18 @@ html body[data-page][data-theme="light"] .masthead[data-portfolio-find="full"] .
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  html body[data-page] .footer .footer-links .site-lock {
+  /* Older chapter styles force the name onto one line, including at 200%. */
+  html body[data-page] .footer .footer-brand {
+    max-width: 100%;
+    white-space: normal;
+    text-wrap: balance;
+  }
+  html body[data-page] .footer .footer-links :is(.site-lock, button.motion-replay, button.ambient-toggle) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-height: 44px;
+    min-width: min(100%, 8em);
     max-width: 100%;
     padding: .55rem 1rem;
     border: 1px solid var(--ap-line, currentColor);
@@ -398,6 +439,20 @@ html body[data-page][data-theme="light"] .masthead[data-portfolio-find="full"] .
     overflow-wrap: anywhere;
     white-space: normal;
     cursor: pointer;
+  }
+  html body[data-page] .footer .back-top {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    justify-self: end;
+  }
+  html body[data-page] .footer .footer-note,
+  html body[data-page] .footer .footer-brand small {
+    font-size: .75rem;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
   }
   html body[data-page] .footer :is(a, button):focus-visible {
     outline: 2px solid var(--ap-blue, currentColor);

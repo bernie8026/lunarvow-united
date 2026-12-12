@@ -140,6 +140,27 @@ module.exports = async function verifyChapters(browser, base, locales) {
     await load('contact',contact);
     const message=page.locator('textarea'), submit=page.locator('[data-form-ready]');
     const result=page.locator('#message-result');
+    // Leave only the first line of the message field in the viewport.
+    await message.evaluate(node=>{
+      const preceding=document.createElement('input');
+      node.before(preceding);
+      node.style.cssText='height:180px;margin:0 0 100vh';
+      preceding.style.marginTop='100vh';
+      preceding.focus({preventScroll:true});
+      scrollBy({top:node.getBoundingClientRect().top-innerHeight+68,behavior:'instant'});
+    });
+    assert(await message.evaluate(node=>node.getBoundingClientRect().bottom>innerHeight));
+    await page.keyboard.press('Tab');
+    await page.waitForFunction(()=>{
+      const field=document.querySelector('textarea'), box=field.getBoundingClientRect();
+      return field===document.activeElement && box.bottom<=innerHeight &&
+        box.top>=document.querySelector('.masthead').getBoundingClientRect().bottom;
+    });
+    await message.evaluate(node=>{
+      node.previousElementSibling.remove();
+      node.removeAttribute('style');
+      scrollTo({top:0,behavior:'instant'});
+    });
     await message.fill('First draft');
     assert.equal(await page.locator('.chapter-message-count').innerText(),'11 / 2000');
     await submit.tap();
@@ -220,6 +241,11 @@ module.exports = async function verifyChapters(browser, base, locales) {
     await load('experience',experience);
     const motion=page.locator('.chapter-motion'), film=page.locator('.work-film');
     assert(!await motion.isVisible(),'respect the system motion preference');
+    assert.equal(await film.getAttribute('tabindex'),'-1','skip the silent backdrop behind the heading');
+    await film.evaluate(video=>{video.controls=true});
+    await page.waitForSelector('video[controls]:not([tabindex])',{state:'attached'});
+    await film.evaluate(video=>{video.tabIndex=0;video.controls=false});
+    assert.equal(await film.getAttribute('tabindex'),'0','preserve author-defined keyboard access');
     await page.emulateMedia({reducedMotion:'no-preference'});
     await motion.waitFor();
     const paused=()=>film.evaluate(video=>video.paused);

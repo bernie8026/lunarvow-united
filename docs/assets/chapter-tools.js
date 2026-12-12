@@ -188,9 +188,20 @@
       ru:['Приостановить анимацию на сайте','Возобновить анимацию на сайте']
     };
     const original = () => body.querySelector('.footer-links button.ambient-toggle');
-    let resume = false, shortcut;
+    let resume = false, shortcut, skipScene = false;
+    // Firefox can tab into the silent backdrop behind the title. Leave
+    // author-defined keyboard targets and native film controls alone.
+    function restoreSceneFocus() {
+      if (skipScene && video.getAttribute('tabindex') === '-1') video.removeAttribute('tabindex');
+      skipScene = false;
+    }
     function refresh() {
       if (!main.isConnected) return;
+      if (video.controls) restoreSceneFocus();
+      else if (!video.matches('[tabindex], [role], [onclick]')) {
+        video.tabIndex = -1;
+        skipScene = true;
+      }
       const paused = body.classList.contains('motion-paused');
       const toggle = original();
       if (!shortcut && links && toggle && !hero.querySelector('button, .work-film-toggle') &&
@@ -229,12 +240,14 @@
     state.observe(body,{attributes:true,attributeFilter:['class']});
     state.observe(root,{attributes:true,attributeFilter:['class','lang']});
     state.observe(main,{attributes:true,attributeFilter:['inert']});
+    state.observe(video,{attributes:true,attributeFilter:['controls']});
     on(document,'visibilitychange',refresh);
     on(document,'portfolio:motion',refresh);
     on(video,'play',refresh);
     on(reduced,'change',refresh);
     cleanup(() => {
       state.disconnect();
+      restoreSceneFocus();
       shortcut?.remove();
     });
     return refresh;

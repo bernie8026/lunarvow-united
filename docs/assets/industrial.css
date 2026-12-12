@@ -1114,6 +1114,20 @@ html body[data-page] #main .ref-credits summary {
       & h3 {font:570 1.25rem/1.4 var(--ap-font);opacity:1!important}
       & p {font-size:.9375rem;color:var(--ap-muted)}
       & .portfolio-arrow {color:var(--ap-blue)}
+      &:has(> .row-number + div + [aria-hidden="true"]:last-child) {
+        container:map-row / inline-size;row-gap:.35rem;
+      }
+      @container map-row (max-width:28rem) {
+        & > div {grid-template-columns:minmax(0,1fr);min-width:0;gap:.35rem;overflow-wrap:anywhere}
+        & code {grid-column:1;text-align:start}
+      }
+      /* Give enlarged titles the full row instead of splitting the two
+         digits down the side of a narrow text column. */
+      @container map-row (max-width:15.5rem) {
+        & > .row-number {grid-column:1/3;grid-row:1;justify-self:start}
+        & > [aria-hidden="true"]:last-child {grid-column:3;grid-row:1;justify-self:end}
+        & > div {grid-column:1/-1;grid-row:2}
+      }
     }
   }
   /* Media chapters load their own styles after navigation. Keep their local
@@ -1161,7 +1175,7 @@ html body[data-page] #main .ref-credits summary {
       & p {font-size:.95rem;line-height:1.55}
     }
     & .ref-photo-position {color:var(--ap-muted);font:550 .875rem/1.4 var(--ap-font);font-variant-numeric:tabular-nums}
-    & .ref-photo-controls {gap:.5rem}
+    & .ref-photo-controls {container:photo-nav / inline-size;gap:.5rem}
     & .ref-photo-controls .ref-button {
       min-width:0;overflow-wrap:anywhere;padding-inline:clamp(.6rem,2vw,1.25rem);
       color:var(--ap-blue);background:var(--ap-surface);border:0;
@@ -1228,8 +1242,16 @@ html body[data-page] #main .ref-credits summary {
     @media (max-width:540px) {
       & .ref-photo-controls .ref-button {gap:.25rem;font-size:.875rem}
     }
-    @media (max-width:380px) {
-      & .ref-photo-controls:lang(ru) [aria-hidden="true"] {display:none}
+    /* The column can also narrow beside the story on a large display.
+       Keep the spoken direction when only the arrow and count will fit. */
+    @container photo-nav (max-width:21rem) {
+      & .ref-photo-controls .ref-button {
+        position:relative;flex:0 0 48px;width:48px;height:48px;padding:0;
+      }
+      & .ref-photo-controls [aria-hidden="true"] {font:500 24px/1 var(--ap-font)}
+      & .ref-photo-controls [data-ref-copy] {
+        position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%);
+      }
     }
   }
 
@@ -1265,8 +1287,11 @@ html body[data-page] #main .ref-credits summary {
     & .ref-stem-hero-grid>div:first-child::after {content:none}
     & .ref-stem-hero-grid>div:first-child {display:block}
     & .ref-stem-hero-title:lang(zh) {word-break:keep-all}
+    & .ref-stem :is(.ref-stem-lab-grid,.ref-stem-hardware-grid,.ref-stem-section-head)>* {
+      min-width:0;overflow-wrap:anywhere;
+    }
     & .flight-workshop-jump {
-      margin-top:1.25rem;
+      margin-top:1.25rem;overflow-wrap:anywhere;white-space:normal;
       color:white;background:var(--ap-action);border:0;
       &:hover {background:#06c}
     }
@@ -1281,8 +1306,11 @@ html body[data-page] #main .ref-credits summary {
       &[data-active="true"] {background:var(--ap-action);color:#fff;border-color:#fff;box-shadow:0 0 0 4px #ffffff70}
     }
     & .ref-stem-parts {border:0;gap:.4rem}
+    @media(min-width:541px) and (max-width:900px) {
+      & .ref-stem-parts {grid-template-columns:repeat(auto-fit,minmax(min(100%,max(40%,14rem)),1fr))}
+    }
     & .ref-stem-part {
-      border:0;border-radius:18px;
+      min-width:0;overflow-wrap:anywhere;border:0;border-radius:18px;
       &:is(:hover,[aria-pressed="true"]) {background:var(--ap-surface)}
       &[aria-pressed="true"] .ref-stem-part-number {color:white;background:var(--ap-action)}
     }
