@@ -96,17 +96,6 @@
   function link(title, href) {
     const node = el("a", "", title);
     node.href = href; node.target = "_blank"; node.rel = "noopener noreferrer";
-    const ns = "http://www.w3.org/2000/svg";
-    const arrow = document.createElementNS(ns, "svg");
-    arrow.setAttribute("viewBox", "0 0 16 16");
-    arrow.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", "M3 13 13 3M4 3h9v9");
-    path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "1.5");
-    path.setAttribute("fill", "none");
-    arrow.append(path);
-    node.append(arrow);
     return node;
   }
   let cssPromise, chapterStyle;

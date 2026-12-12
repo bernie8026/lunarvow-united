@@ -1186,7 +1186,13 @@ html body[data-page] #main .ref-credits summary {
       & a {
         display:inline-flex;align-items:center;gap:.4rem;min-height:44px;width:fit-content;
         max-width:100%;overflow-wrap:anywhere;line-height:1.45;text-decoration:underline;text-underline-offset:.22em;
-        & svg {width:1em;height:1em;flex:none;color:inherit}
+        /* A decorative external-link arrow should never turn into a colour
+           emoji, change the credited title or add a graphic to the gallery. */
+        &::after {
+          content:"";width:1em;height:1em;flex:none;background:currentColor;
+          clip-path:polygon(21% 14%,86% 14%,86% 79%,76% 79%,76% 31%,20% 87%,13% 80%,69% 24%,21% 24%);
+          @media (forced-colors:active) {background:LinkText;forced-color-adjust:none}
+        }
         &:focus-visible {outline:2px solid var(--ap-blue);outline-offset:2px;border-radius:4px}
       }
       & li > a {font:560 1rem/1.45 var(--ap-font)}
