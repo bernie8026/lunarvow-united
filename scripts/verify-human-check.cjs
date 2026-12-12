@@ -9,7 +9,7 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 const { prepareProtectedSite } = require('./prepare-protected-site.cjs');
 const { buildAccessWorker } = require('./build-access-worker.cjs');
-const { Miniflare, Log, LogLevel } = require('../cloudflare/node_modules/miniflare');
+const localWorker = require('../cloudflare/test/local-worker.cjs');
 const root = path.resolve(__dirname, '..');
 const prefix = '/lunarvow-united/';
 const api = 'https://fixture-worker.workers.dev';
@@ -70,9 +70,9 @@ async function start() {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   origin = 'http://127.0.0.1:' + server.address().port;
   const built = await buildAccessWorker();
-  mf = new Miniflare({
-    name:'human-check', modules:true, script:fs.readFileSync(built.output,'utf8'), compatibilityDate:'2026-07-30',
-    bindings:{...bindings,DEV_ORIGIN:origin}, cf:false, log:new Log(LogLevel.NONE),
+  mf = localWorker({
+    name:'human-check', script:fs.readFileSync(built.output,'utf8'),
+    bindings:{...bindings,DEV_ORIGIN:origin},
     durableObjects:{IP_GUARD:{className:'IpAttemptGuard',useSQLite:true},PASSKEYS:{className:'PasskeyRegistry',useSQLite:true}},
     outboundService:async req => {
       assert.equal(req.url, 'https://challenges.cloudflare.com/turnstile/v0/siteverify');
