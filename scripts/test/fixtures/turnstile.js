@@ -13,7 +13,9 @@
       control.dataset.widget = id;
       control.textContent = 'Test verification';
       const compact = options.size === 'compact';
-      control.style.cssText = 'display:block; margin:0 auto; border:1px solid #999; border-radius:4px; background:#fff;' +
+      const dark = options.theme === 'dark' || (options.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+      control.style.cssText = 'display:block; margin:0 auto; border:1px solid #999; border-radius:4px;' +
+        (dark ? 'background:#262626;color:#fff;' : 'background:#fff;color:#191919;') +
         (compact ? 'width:150px;height:140px;' : 'width:100%;min-width:300px;height:65px;');
       control.addEventListener('click', () => options.callback('fixture-token-' + id));
       host.append(control);

@@ -43,11 +43,12 @@ account, registered device or passkey. The Worker must verify a fresh token
 before returning the key for this portfolio. The original Lunar Vow site keeps
 its independent password, passkeys, archive and IP policy.
 
-To update only the verification UI while preserving the encrypted publication,
-edit `protection/` and run `node scripts/sync-verification-gate.cjs`. This refreshes
-the existing HTML routes and three runtimes without the private key or source.
-Use `--check` to check for stale files. Deploy the [Worker](cloudflare/README.md)
-before publishing the new entry points.
+To edit the public interface while preserving the encrypted publication,
+edit `protection/` and run `node scripts/sync-verification-gate.cjs`. This updates
+the HTML routes, service worker, session guard and the explicitly listed browser
+scripts and styles without the private key or source. Use `--check` to detect stale
+copies. Mirror any new binary assets separately. The [verification service](cloudflare/README.md)
+is deployed independently. A UI release uses the existing service.
 
 The homepage is authored in `public/index.html` and `public/assets/home*`.
 The personal profile is in `public/about.html` and `public/assets/about-apple*`;
@@ -222,17 +223,20 @@ in the STEM document, including when the router opens it from another page.
 ## Verification background video
 
 The verification gate uses the supplied anthem MP4 as a full-screen, looping H.264/AAC
-background, with a poster and a dark overlay to keep the form readable. The
-compressed public clip and poster live in `protection/assets/anfield-anthem.*`
-and are mirrored in `docs/assets/`; these gate assets are available before verification.
+background, with a poster and a dark overlay to keep the verification panel readable.
+The clip and posters live in `protection/assets/anfield-anthem.*` and are mirrored
+in `docs/assets/`. The gate uses a 910 × 512 WebP rendition of the original
+JPEG and falls back to the JPEG if necessary. The header, loading screen and tab
+share one public SVG. On a returning visit the gate checks which artwork the current
+service worker supports before requesting new paths.
 The original upload is not included. `gate-background.js` owns only the public
 media controls and has no access to credentials, keys or browser storage.
 
 Playback starts muted when the browser permits it. Sound requires pressing the
 sound button. Pause, leaving the tab or page, reduced-motion changes and the verification
 loading overlay pause the clip and mute it. Returning never restores sound
-automatically. Reduced motion starts with the poster and loads video only after
-an explicit play or sound action. Failed playback keeps the form available and
+automatically. Reduced motion, data saving, forced colours and connections reported
+as 3G or slower wait for an explicit play or sound action. Failed playback keeps verification available and
 offers a retry and an independent YouTube link. The seven language choices
 update both media buttons and playback status.
 
@@ -242,6 +246,13 @@ routes. Its existing bounded retry loads the script after the new worker claims
 the page. The worker passes through only the exact public media filenames,
 including normal browser byte-range requests, without opening neighbouring
 private assets. Rebuilds require all background assets before replacing output.
+
+The first keyboard stop skips to verification. Arrow keys, Home and End move
+focus among the language choices. Enter or Space selects a language. Both the
+compact and flexible widgets have reserved space while they load. The panel and
+progress display follow the device's colour scheme. If the locked worker cannot
+reach the entry page, the seven-language offline view offers a reload that keeps
+the requested page and fragment. It never caches a decrypted page.
 
 ## Browser behaviour and limits
 

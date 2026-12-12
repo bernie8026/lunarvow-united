@@ -8,7 +8,7 @@ const forbidden = name => { throw new Error('Background controller crossed its b
 
 // Playback promises and events remain separate, matching native media. No login
 // fields, credentials, storage or network APIs are available in this model.
-function gate({ language = 'en', reduced = false, hidden = false, missing = [], throws = false } = {}) {
+function gate({ language = 'en', reduced = false, manual = false, hidden = false, missing = [], throws = false } = {}) {
   function element() {
     const attributes = new Map(), listeners = new Map(); let text = '';
     return { attributes, listeners, textWrites: 0,
@@ -22,6 +22,7 @@ function gate({ language = 'en', reduced = false, hidden = false, missing = [], 
   const stage = element(), video = element(), toggle = element(), sound = element(), status = element(), link = element();
   const label = element(), group = element(), main = { inert: false }, loading = { hidden: true };
   for (const [name, node] of [['main', main], ['loading', loading]]) Object.defineProperty(node, 'textContent', { get() { return forbidden(name + ' content'); } });
+  if (manual) stage.setAttribute('data-manual-playback', '');
   toggle.disabled = sound.disabled = true; toggle.parentElement = group; group.setAttribute('role', 'group');
   toggle.querySelector = selector => { assert.equal(selector, '[data-gate-video-copy="toggle"]'); return label; };
   toggle.closest = selector => { assert.equal(selector, 'main'); return main; };
@@ -76,6 +77,17 @@ test('sound and pause controls follow actual native states', () => {
 test('reduced motion avoids loading media and permits deliberate playback', () => {
   const p = gate({ reduced: true }); assert.equal(p.plays.length, 0); assert.equal(p.video.getAttribute('src'), null); p.click(); assert.equal(p.plays.length, 1);
   p.playing(); p.soundClick(); p.reduced(true); assert.equal(p.video.paused, true); assert.equal(p.video.muted, true); p.reduced(false); assert.equal(p.plays.length, 1);
+});
+test('manual playback uses only the poster until a visitor chooses to play', () => {
+  const p = gate({ manual: true });
+  assert.equal(p.plays.length, 0);
+  assert(!p.video.src);
+  assert.match(p.label.textContent, /Play/);
+  p.click();
+  assert.equal(p.plays.length, 1);
+  assert.equal(p.video.muted, true);
+  p.playing();
+  assert.equal(p.stage.getAttribute('data-video-visible'), 'true');
 });
 test('hidden and departed pages silence media without automatic restart', () => {
   const p = gate(); p.playing(); p.soundClick(); p.visibility('hidden'); assert.equal(p.video.paused, true); assert.equal(p.video.muted, true);

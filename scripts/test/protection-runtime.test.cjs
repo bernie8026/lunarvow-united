@@ -205,6 +205,8 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       'assets/references/drone-hover.mp4': 'synthetic-public-flight-video',
       'assets/anfield-anthem.mp4': 'synthetic-public-video',
       'assets/anfield-anthem.jpg': 'synthetic-public-poster',
+      'assets/anfield-anthem.webp': 'synthetic-efficient-poster',
+      'assets/liverpool-liver-bird-red.svg': 'synthetic-mark',
       'protected-site.json': '{"ciphertext":"synthetic-public-ciphertext"}',
     };
     worker.fetch = async (request, options) => {
@@ -235,6 +237,36 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     }
     assert.equal(requests.length, Object.keys(publicBodies).length * 2);
     assert(requests.every(request => request.cache === 'no-store'));
+  });
+
+  test(`${relative}: offline navigation stays locked, localizes its retry and never echoes a URL`, async () => {
+    const worker = loadWorker(relative);
+    worker.fetch = async () => { throw new Error('Offline'); };
+    for (const [query, language, expected] of [
+      ['zh-HK', 'en', 'zh-HK'], ['en', 'zh-HK', 'en'], ['ru', 'en', 'ru'],
+      ['th', 'ru', 'th'], ['ko', 'en', 'ko'], ['ja', 'en', 'ja'], ['zh-CN', 'en', 'zh-CN'],
+      ['unknown', 'zh-Hans', 'zh-CN'], ['__proto__', 'en-GB', 'en'], ['invalid', 'und', 'zh-HK'],
+    ]) {
+      const request = {
+        method: 'GET', mode: 'navigate', headers: new Headers({ 'Accept-Language': language }),
+        url: origin + basePath + 'projects.html?lang=' + query + '&private=DO_NOT_REFLECT',
+      };
+      const result = await worker.handle(request, 'projects.html');
+      assert.equal(result.status, 503);
+      assert.equal(result.headers.get('X-Portfolio-Locked'), '1');
+      assert.equal(result.headers.get('Cache-Control'), 'no-store');
+      assert.match(result.headers.get('Content-Security-Policy'), /default-src 'none'/);
+      const content = await result.text();
+      assert(content.includes('<html lang="' + expected + '">'));
+      assert.match(content, /<a href="">[^<]+<\/a>/);
+      assert.doesNotMatch(content, /<script\s|<iframe|<input|protected-site|DO_NOT_REFLECT/i);
+      const scripts = [...content.matchAll(/<script>([^<]*)<\/script>/g)];
+      assert.equal(scripts.length, 1);
+      assert.match(scripts[0][1], /location\.reload\(\)/);
+      const hash = crypto.createHash('sha256').update(scripts[0][1]).digest('base64');
+      assert(result.headers.get('Content-Security-Policy').includes("script-src 'sha256-" + hash + "';"));
+      assert.equal(await (await worker.handle({ ...request, method: 'HEAD' }, 'projects.html')).text(), '');
+    }
   });
 
   test(`${relative}: directory links resolve and serve the nested index after unlock`, async () => {
@@ -314,6 +346,8 @@ test('protected builds require and copy nested public runtimes without exposing 
   fs.writeFileSync(path.join(protectionRoot, 'assets/gate-background.js'), videoCode);
   fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.mp4'), 'synthetic-video');
   fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.jpg'), 'synthetic-poster');
+  fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.webp'), 'synthetic-poster');
+  fs.writeFileSync(path.join(protectionRoot, 'assets/liverpool-liver-bird-red.svg'), '<svg/>');
   assert.throws(() => prepareProtectedSite(options), /Protection runtime is incomplete/, 'reference chapter runtimes must also be present');
   for (const name of ['industrial.css','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
   prepareProtectedSite(options);

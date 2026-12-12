@@ -5,8 +5,8 @@
 const base = new URL(self.registration.scope);
 const bootstrap = new Set([
   "protected-worker.js", "protected-unlock.js", "protected-session.js", "assets/protected-ui.js", "assets/industrial.css", "assets/transition-loading.css",
-  "assets/flight-lab.css", "assets/flight-engine.js", "assets/flight-lab.js", "assets/stem-plate.svg", "assets/gate-video.js", "assets/gate-background.js", "assets/anfield-anthem.mp4", "assets/anfield-anthem.jpg",
-  "protected-site.json", ".nojekyll", "robots.txt",
+  "assets/flight-lab.css", "assets/flight-engine.js", "assets/flight-lab.js", "assets/stem-plate.svg", "assets/gate-video.js", "assets/gate-background.js", "assets/anfield-anthem.mp4", "assets/anfield-anthem.jpg", "assets/anfield-anthem.webp",
+  "assets/liverpool-liver-bird-red.svg", "protected-site.json", ".nojekyll", "robots.txt",
   "assets/protected-media.js", "assets/reference-media.css", "assets/reference-photography.js", "assets/reference-equipment.js", "assets/reference-stem.js", "assets/references/sources.json", "assets/references/studio-lighting-demo.mp4", "assets/references/drone-hover-poster.jpg", "assets/references/tello-reference.jpg", "assets/references/studio-lighting-demo-poster.jpg", "assets/references/drone-hover.mp4", "assets/references/cosplay-sword-portrait.webp", "assets/references/cosplay-keqing-prop.webp", "assets/references/studio-lighting.webp", "assets/references/drone-programming.jpg", "assets/references/tello-classroom.jpg", "assets/references/cosplay-raiden-costume.webp", "assets/references/drone-components.jpg"
 ]);
 const shells = new Set([
@@ -85,7 +85,7 @@ self.addEventListener("message", event => {
     try {
       if (!await trustedSource(event)) { port.postMessage({ok:false, error:"Untrusted client"}); return; }
       const message = event.data;
-      if (message?.type === "STATE") port.postMessage({ok:true, unlocked:files !== null});
+      if (message?.type === "STATE") port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true});
       else if (message?.type === "UNLOCK") {
         const next = receiveFiles(message.files);
         files = next;
@@ -135,6 +135,50 @@ function mediaResponse(request, file, head) {
   });
 }
 
+// This fallback is used only if a locked navigation cannot fetch the entry
+// point. All strings are local constants. Never insert the attempted URL or
+// any response from the archive in the generated document.
+function offlineGate(request, head) {
+  const copy = {
+    "zh-HK": ["暫時未能連線", "請檢查網絡連線，再試一次人機驗證。", "重新載入"],
+    en: ["Can’t reach the portfolio", "Check your connection and reload to verify you’re human.", "Reload"],
+    "zh-CN": ["暂时无法连接", "请检查网络连接，重新加载后再进行人机验证。", "重新加载"],
+    ja: ["接続できません", "接続を確認し、再読み込みして認証を行ってください。", "再読み込み"],
+    ko: ["연결할 수 없습니다", "인터넷 연결을 확인한 후 페이지를 새로고침해 인증을 진행하세요.", "새로고침"],
+    th: ["เชื่อมต่อไม่ได้", "ตรวจสอบการเชื่อมต่ออินเทอร์เน็ต แล้วโหลดหน้าเว็บใหม่เพื่อยืนยันว่าคุณเป็นมนุษย์", "โหลดใหม่"],
+    ru: ["Нет соединения", "Проверьте подключение к интернету и обновите страницу для проверки.", "Обновить"],
+  };
+  const requested = new URL(request.url || base.href, base).searchParams.get("lang");
+  const locale = request.headers?.get("Accept-Language")?.split(/[,;]/)[0].trim().toLowerCase() || "";
+  const preferred = /^zh-(cn|hans|sg)/.test(locale) ? "zh-CN" : locale.split("-")[0];
+  const language = Object.hasOwn(copy, requested) ? requested :
+    Object.hasOwn(copy, preferred) ? preferred : "zh-HK";
+  const [title, hint, retry] = copy[language];
+  // An empty link works without JavaScript. With scripting, reload in place
+  // so that even a fragment unknown to the worker survives being offline.
+  // The policy below permits only this fixed handler, checked by the tests.
+  const html = `<!doctype html><html lang="${language}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>${title} · Bernie Leung</title>
+<style>
+:root { color-scheme: light dark; font: 100%/1.6 -apple-system, system-ui, sans-serif; }
+body { display: grid; place-items: center; margin: 0; min-height: 100vh; min-height: 100svh; background: #fafafc; color: #191a1d; }
+main { max-width: 30rem; padding: 8vw; overflow-wrap: anywhere; }
+h1 { font-size: clamp(1.75rem, 6vw, 2.7rem); margin: 1.5rem 0 .75rem; line-height: 1.22; letter-spacing: -.035em; }
+a { display: inline-flex; align-items: center; min-height: 44px; padding: .2rem 1.3rem; margin-top: 1rem;
+  border-radius: 2rem; background: #a80d26; color: white; font-weight: 600; text-decoration: none; }
+a:hover { text-decoration: underline; } a:focus-visible { outline: 3px solid CanvasText; outline-offset: 4px; }
+@media (prefers-color-scheme: dark) { body { background: #151519; color: #fafafa; } a { color: #201318; background: #ff8393; } }
+</style></head><body><main><b lang="en">Bernie Leung</b><h1>${title}</h1><p>${hint}</p><a href="">${retry}</a></main>
+<script>document.querySelector("a").addEventListener("click",e=>{e.preventDefault();location.reload()})</script></body></html>`;
+  return response(html, 503, "text/html; charset=utf-8", head, {
+    "X-Portfolio-Locked": "1",
+    "Content-Security-Policy": "default-src 'none'; script-src 'sha256-q+ppom1C1DYMV7B6S6n5ne2ID8rkvJKInjkJMP4Zj/w='; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'",
+    "Referrer-Policy": "no-referrer",
+  });
+}
+
 async function gate(request, head) {
   try {
     const source = await fetch(new URL("index.html", base), {cache:"no-store", credentials:"same-origin"});
@@ -142,7 +186,7 @@ async function gate(request, head) {
     const body = head ? null : await source.arrayBuffer();
     return response(body, 200, "text/html; charset=utf-8", head, {"X-Portfolio-Locked":"1"});
   } catch {
-    return response("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Verification required</title><body style='background:#070d18;color:#d9f5ff;font:16px/1.6 system-ui;padding:8vw'><h1>需要人機驗證 / Verification required</h1><p>請連線後重新整理。Reconnect and reload to verify.</p>", 503, "text/html; charset=utf-8", head, {"X-Portfolio-Locked":"1"});
+    return offlineGate(request, head);
   }
 }
 

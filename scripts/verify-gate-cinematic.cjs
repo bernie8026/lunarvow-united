@@ -11,7 +11,10 @@ const root = path.resolve(__dirname, '..');
 const prefix = '/lunarvow-united/';
 const authOrigin = 'https://fixture-auth.workers.dev';
 const locales = ['zh-HK', 'en', 'zh-CN', 'ja', 'ko', 'th', 'ru'];
-const viewports = [[360, 800], [390, 844], [768, 1024], [1366, 900], [1366, 540], [320, 740]];
+const viewports = [
+  [320, 568], [320, 740], [360, 800], [390, 844], [667, 375], [844, 390],
+  [768, 1024], [848, 700], [849, 700], [1366, 900], [1366, 540],
+];
 const frames = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const emptyEnvelope = JSON.stringify({
   version: 2, cipher: 'AES-256-GCM', compression: 'gzip', archiveId: 'synthetic-gate-layout-only',
@@ -20,6 +23,7 @@ const emptyEnvelope = JSON.stringify({
 
 async function assertLayout(page, width, height, locale) {
   const label = `${width}x${height} ${locale}`;
+  await page.evaluate(() => scrollTo(0, 0));
   const result = await page.evaluate(() => {
     const rect = node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
     const field = document.querySelector('#gate-challenge button');
@@ -30,6 +34,11 @@ async function assertLayout(page, width, height, locale) {
     return {
       width: innerWidth, scroll: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
       language: document.documentElement.lang,
+      langRows: new Set(Array.from(document.querySelectorAll('[data-gate-language]'), node => Math.round(rect(node).top))).size,
+      slot: rect(document.querySelector('.gate-slot')), theme: widget.theme,
+      mark: document.querySelector('.gate-brand-mark')?.naturalWidth,
+      track: document.getElementById('gate-video-source').textContent,
+      labels: ['gate-video-toggle', 'gate-video-sound'].map(id => document.getElementById(id).title),
       pressed: document.querySelectorAll('[data-gate-language][aria-pressed="true"]').length,
       cinema: rect(cinema), video: rect(video), cinemaStyle: getComputedStyle(cinema).position,
       fit: getComputedStyle(video).objectFit, pointer: getComputedStyle(cinema).pointerEvents,
@@ -56,6 +65,13 @@ async function assertLayout(page, width, height, locale) {
     };
   });
   assert.equal(result.language, locale, label + ' renders requested language');
+  assert.equal(result.langRows, 1, label + ' keeps all seven languages in one row');
+  assert(result.mark > 0, label + ' shared logo is available');
+  assert(result.labels.every(Boolean), label + ' video controls have localized descriptions');
+  assert.match(result.track, /Gerry & The Pacemakers/, label + ' retains the artist credit');
+  assert.equal(result.theme, 'auto', label + ' verification follows system contrast preference');
+  assert(result.field.top >= -1 && result.field.bottom <= height + 1, label + ' entire check is visible without scrolling');
+  assert(Math.abs(result.slot.height - result.field.height) < 1, label + ' reserves the provider height');
   assert.equal(result.pressed, 1, label + ' has one selected language');
   assert.deepEqual(result.brokenArrows, [], label + ' retains visible SVG arrows across language changes');
   assert(result.scroll <= width + 1, label + ' has no horizontal overflow');
@@ -92,6 +108,7 @@ async function assertLayout(page, width, height, locale) {
 
 (async () => {
   const template = fs.readFileSync(path.join(root, 'protection/index.html'), 'utf8');
+  assert(!template.includes('data:image/svg+xml;base64,'), 'the public gate shares the original logo file');
   assert.match(template, /media-src 'self'/, 'same-origin media is permitted by CSP');
   assert.doesNotMatch(template, /<iframe/, 'background no longer embeds a third-party player');
   assert.doesNotMatch(template, /<script[^>]+assets\/gate-background\.js/, 'isolated bootstrap waits for worker migration');
@@ -110,11 +127,14 @@ async function assertLayout(page, width, height, locale) {
     let content, type;
     if (url.pathname === prefix || url.pathname === prefix + 'index.html' || url.pathname === prefix + 'lunarvow/index.html') { content = gate; type = 'text/html; charset=utf-8'; }
     else if (files.has(url.pathname)) { content = fs.readFileSync(path.join(root, files.get(url.pathname))); type = 'text/javascript; charset=utf-8'; }
+    else if (url.pathname === prefix + 'assets/liverpool-liver-bird-red.svg') {
+      content = fs.readFileSync(path.join(root, 'protection/assets/liverpool-liver-bird-red.svg')); type = 'image/svg+xml';
+    }
     else if (url.pathname === prefix + 'protected-site.json') { content = emptyEnvelope; type = 'application/json'; }
     else if (url.pathname === prefix + 'assets/anfield-anthem.mp4') {
       content = mediaFixture; type = 'video/webm'; mediaRequests.push({ method: request.method, range: request.headers.range });
     }
-    else if (url.pathname === prefix + 'assets/anfield-anthem.jpg') {
+    else if (['assets/anfield-anthem.jpg', 'assets/anfield-anthem.webp'].some(name => url.pathname === prefix + name)) {
       // A generic 1x1 poster is sufficient: this suite verifies layout and
       // playback lifecycle; it does not approve the production film's artwork.
       content = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'); type = 'image/png';
@@ -168,12 +188,28 @@ async function assertLayout(page, width, height, locale) {
     });
     const page = await context.newPage(); page.setDefaultTimeout(7000);
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto(origin + prefix + '?lang=zh-HK', { waitUntil: 'load' });
+    await page.addInitScript(() => Object.defineProperty(navigator, 'connection', {
+      configurable: true, value: { effectiveType: '4g', saveData: false },
+    }));
+    await page.goto(origin + prefix + '?lang=zh-HK#work', { waitUntil: 'load' });
     await page.waitForFunction(() => document.querySelector('#gate-challenge button') && !document.querySelector('#gate-video-toggle').disabled, null, { timeout: 15000 });
     const video = page.locator('#gate-video-background');
     await page.waitForFunction(() => { const v = document.querySelector('#gate-video-background'); return !v.paused && v.readyState >= 2; });
     assert(await video.evaluate(node => node.muted), 'automatic playback starts muted');
     assert.equal(await page.locator('iframe').count(), 0, 'no external player is mounted');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'gate-skip', 'skip is first in keyboard order');
+    await page.keyboard.press('Enter');
+    assert(await page.locator('#gate-challenge button').evaluate(node => node === document.activeElement));
+    assert.equal(new URL(page.url()).hash, '#work', 'skip preserves the private destination fragment');
+    await page.locator('[data-gate-language="zh-HK"]').focus();
+    const initialChallenges = await page.evaluate(() => window.fixtureChallenges.length);
+    for (const [key, code] of [['ArrowLeft', 'ru'], ['ArrowRight', 'zh-HK'], ['End', 'ru'], ['Home', 'zh-HK']]) {
+      await page.keyboard.press(key);
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.gateLanguage), code);
+    }
+    assert.equal(await page.evaluate(() => window.fixtureChallenges.length), initialChallenges,
+      'looking through the language options preserves the current check');
     for (const [width, height] of viewports) {
       await page.setViewportSize({ width, height });
       for (const locale of locales) {
@@ -216,6 +252,23 @@ async function assertLayout(page, width, height, locale) {
     assert.equal(await page.locator('input[type=password],#passkey-button').count(), 0);
     assert.equal(await page.locator('#verification-panel').getAttribute('aria-busy'), 'false');
     assert.deepEqual(statusRequests, ['GET /v1/portfolio/verification'], 'only synthetic status is requested');
+    await page.close();
+    const beforeManual = mediaRequests.length;
+    for (const prefs of [{ effectiveType: '4g', saveData: true }, { effectiveType: '2g', saveData: false }]) {
+      const manual = await context.newPage();
+      await manual.setViewportSize({ width: 375, height: 667 });
+      await manual.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'dark' });
+      await manual.addInitScript(value => Object.defineProperty(navigator, 'connection', { value }), prefs);
+      await manual.goto(origin + prefix + '?lang=en', { waitUntil: 'load' });
+      await manual.locator('#gate-challenge button').waitFor();
+      await manual.waitForFunction(() => !document.querySelector('#gate-video-toggle').disabled);
+      assert(await manual.locator('#gate-poster').evaluate(node => node.complete && node.naturalWidth > 0));
+      assert.equal(await manual.locator('#gate-video-background').getAttribute('src'), null);
+      assert.equal(await manual.locator('#verification-panel').evaluate(node => getComputedStyle(node).colorScheme), 'dark');
+      await manual.close();
+    }
+    assert.equal(mediaRequests.length, beforeManual, 'data saving and slow connections keep the film on demand');
+    assert.deepEqual(statusRequests, Array(3).fill('GET /v1/portfolio/verification'), 'no real proof or archive request');
     assert.deepEqual(unexpectedLocal, []); assert.deepEqual(blockedRequests, []); assert.deepEqual(errors, []);
     console.log(JSON.stringify({ layoutCases: cases, locales, viewports, nativeBackgroundFixture: true, productionLogin: false, productionMp4Decoded: false }));
   } finally {

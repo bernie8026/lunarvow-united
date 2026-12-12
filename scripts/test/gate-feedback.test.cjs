@@ -30,7 +30,8 @@ async function until(pred) {
 // Exercise the complete runtime. Only browser APIs and the two HTTP boundaries
 // are synthetic. AES-GCM, gzip decompression and path selection are real.
 async function gate({ language = 'en', page = 'skills.html', hash = '#detail', sessionMarker, unlocked = false,
-  getSettings, verify, archive, loadError = false, supported = true, width = 320, stallRegistration = false } = {}) {
+  getSettings, verify, archive, loadError = false, supported = true, width = 320,
+  stallRegistration = false, pendingActivation = false } = {}) {
   function element(extra = {}) {
     return {
       hidden: true, textContent: '', dataset: {}, attributes: {}, handlers: {}, clientWidth: width,
@@ -55,14 +56,17 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
   };
   location.reload = () => navigations.push(location.href);
   if (sessionMarker !== undefined) storage.set('portfolio-protected-ended', JSON.stringify(sessionMarker));
-  const controller = {
+  const controller = Object.assign(new EventTarget(), {
     scriptURL: base + 'protected-worker.js',
     postMessage(message, [port]) {
       messages.push(message);
       port.postMessage({ ok: true, unlocked });
     },
-  };
-  const registration = { scope: base, active: controller };
+  });
+  const registration = Object.assign(new EventTarget(), {
+    scope: base, active: pendingActivation ? null : controller,
+    installing: pendingActivation ? controller : null,
+  });
   class MessageChannel {
     constructor() {
       this.port1 = { close() {} };
@@ -79,7 +83,9 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
       head: { append(script) { scripts.push(script.src); queueMicrotask(() => loadError ? script.onerror() : script.onload()); } },
     },
     navigator: {
-      serviceWorker: { controller, register: async () => stallRegistration ? new Promise(() => {}) : registration },
+      serviceWorker: Object.assign(new EventTarget(), {
+        controller, register: async () => stallRegistration ? new Promise(() => {}) : registration,
+      }),
       get credentials() { throw new Error('Unexpected credential API access'); },
     },
     window: { DecompressionStream, turnstile: {
@@ -206,6 +212,29 @@ test('a stalled service worker registration offers a retry without loading the c
   assert.equal(view.elements['verification-retry'].hidden, false);
   assert.equal(view.requests.length, 0);
   assert.equal(view.scripts.length, 0);
+});
+
+test('an early controllerchange waits for activation of that exact worker', async () => {
+  const view = await gate({ pendingActivation: true });
+  const workers = view.context.navigator.serviceWorker;
+  const pending = view.registration.installing;
+  workers.dispatchEvent(new Event('controllerchange'));
+  // Identical script URLs on two different controllers must never be enough.
+  view.registration.active = { scriptURL: pending.scriptURL };
+  pending.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert.equal(view.messages.length, 0);
+  assert.equal(view.requests.length, 0);
+  view.registration.active = pending;
+  view.registration.installing = null;
+  pending.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert.equal(view.phase(), 'ready');
+  assert.equal(view.messages.length, 1);
+  assert.equal(view.messages[0].type, 'STATE');
+  assert.equal(view.widgets.length, 1);
+  assert.equal(view.requests.length, 1);
+  assert.equal(view.requests[0].method, 'GET');
 });
 
 test('challenge failures, expired checks and loading failures have distinct messages', async () => {
