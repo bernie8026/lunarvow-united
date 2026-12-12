@@ -314,6 +314,39 @@ test('identity links reject external, credentialed and out-of-scope destinations
   }
 });
 
+test('Contact and Sitemap keep their chapter labels and numerals in sync', async () => {
+  const ui = environment();
+  for (const [page, number] of [['contact', '09'], ['sitemap', '10']]) {
+    const { body, main } = ui.replacePage(false);
+    body.setAttribute('data-page', page);
+    const label = ui.element('span', {}, 'Chapter 08');
+    const numeral = ui.element('span', { class: 'page-number' }, '08');
+    main.append(ui.element('header', { class: 'page-heading' },
+      ui.element('div', { class: 'heading-meta' }, label), numeral));
+    await ui.flush();
+    assert.equal(label.textContent, 'Chapter ' + number);
+    assert.equal(numeral.textContent, number);
+  }
+});
+
+test('Lunar Vow search aliases stay scoped to one project across refreshes', async () => {
+  const ui = environment();
+  const { main } = ui.replacePage(false);
+  const lunar = main.querySelector('#lunar');
+  lunar.setAttribute('data-filter-item', '');
+  const other = ui.element('article', { 'data-filter-item': '' }, 'Another project');
+  main.append(ui.element('section', { 'data-filter-zone': 'projects' }, lunar, other));
+  await ui.flush();
+  const aliases = lunar.querySelector('[data-search-aliases]');
+  assert.equal(aliases.hidden, true);
+  ui.event('portfolio:language');
+  await ui.flush();
+  assert.deepEqual(main.querySelectorAll('[data-search-aliases]'), [aliases]);
+  for (const term of ['月下', '月下誓約', '月下誓约', 'Lunar Vow', 'LunarVow']) {
+    assert.deepEqual(main.querySelectorAll('[data-filter-item]').filter(item => item.textContent.includes(term)), [lunar], term);
+  }
+});
+
 test('page disposal cancels queued mutations and remounts one helper per current page', async () => {
   const ui = environment();
   ui.lead.textContent = 'A trilingual old page';

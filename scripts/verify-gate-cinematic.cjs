@@ -38,12 +38,22 @@ async function assertLayout(page, width, height, locale) {
       controls: [...document.querySelectorAll('.gate-languages button,#passkey-button,#show-password,#unlock-button,#gate-video-toggle,#gate-video-sound,#gate-video-source')].filter(node => !node.hidden).map(node => ({
         id: node.id || node.getAttribute('data-gate-language'), text: node.textContent.trim(), ...rect(node),
       })),
+      brokenArrows: ['passkey-button', 'unlock-button', 'gate-video-source'].filter(id => {
+        const control = document.getElementById(id);
+        const path = control.querySelector('svg.gate-arrow[aria-hidden="true"] > path');
+        if (!path || path.getAttribute('d') !== 'M3 13 13 3M4 3h9v9' || control.textContent.includes('↗')) return true;
+        if (control.hidden) return false;
+        const box = rect(path), ink = getComputedStyle(path);
+        return box.width < 8 || box.height < 8 || ink.visibility !== 'visible' ||
+          ink.stroke !== getComputedStyle(control).color || !(parseFloat(ink.strokeWidth) > 0);
+      }),
       value: document.querySelector('#site-password').value,
       kind: document.querySelector('#gate-status').dataset.kind,
     };
   });
   assert.equal(result.language, locale, label + ' renders requested language');
   assert.equal(result.pressed, 1, label + ' has one selected language');
+  assert.deepEqual(result.brokenArrows, [], label + ' retains visible SVG arrows across language changes');
   assert(result.scroll <= width + 1, label + ' has no horizontal overflow');
   assert(result.title.width > 0 && result.title.left >= -1 && result.title.right <= width + 1, label + ' title fits');
   assert.equal(result.value, '', 'fixture never fills a password');

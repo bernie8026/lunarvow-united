@@ -174,6 +174,9 @@
     root.className = "ref-chapter ref-photography";
     root.innerHTML = `
       <style>
+        /* Break at the comma. Size the seven-character second line to fit beside the rail. */
+        .ref-photography .ref-hero-copy:lang(zh){container-type:inline-size}
+        #main #ref-photo-title:lang(zh){word-break:keep-all;max-width:7em;font-size:min(var(--iu-title,clamp(40px,6vw,84px)),14cqi)}
         .ref-photography .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
         .ref-photography .ref-photo-gallery{min-width:0;padding:14px;border:1px solid var(--line,#ffffff20);border-radius:20px;background:#0c1016;color:#eef3f9}
         .ref-photography .ref-photo-gallery:focus-visible{outline:2px solid #d6bc90;outline-offset:5px}

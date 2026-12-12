@@ -70,6 +70,67 @@ async function desktopRail(page,width,height,label){
   await page.locator('main').evaluate(n=>n.focus({preventScroll:true}));await railWidth(page,84);await frames(page);
   assert.deepEqual(await readingGeometry(page),baseline,label+' leaving keyboard focus collapses without moving content');
 }
+
+async function quickRailClicks(page) {
+  // A locator click waits for the target to settle. A real click on the
+  // collapsed rail can land during the very first frame of the expansion.
+  for (const locale of ['zh-HK','ru']) {
+    await page.locator('.masthead').hover({position:{x:42,y:40}});
+    await railWidth(page,224);
+    await page.locator('[data-language="'+locale+'"]').click();
+    for (const number of [6,1,2,3,4,5,7,8]) {
+      await collapseRail(page);
+      const target=page.locator('#main-nav > a').nth(number-1);
+      const rect=await target.boundingBox();
+      const expected=await target.getAttribute('href');
+      await page.evaluate(()=>{
+        window.lastRailClick=null;
+        document.addEventListener('click',event=>{
+          event.preventDefault();
+          window.lastRailClick=event.target.closest('a')?.getAttribute('href') || null;
+        },{capture:true,once:true});
+      });
+      await page.mouse.click(rect.x+rect.width/2,rect.y+rect.height/2);
+      assert.equal(await page.evaluate(()=>window.lastRailClick),expected,locale+' immediate click on chapter '+number);
+    }
+  }
+  await collapseRail(page);
+}
+
+async function featureCards(page) {
+  // Exercise the newer cards alongside the original fixture's carousel.
+  await page.evaluate(() => {
+    const detail = '<p class="home-feature-line">Repeated</p><p class="home-feature-description">Repeated</p>';
+    const link = '<a class="home-link" href="photography.html" data-internal><span data-i18n="action">Open</span><span aria-hidden="true"> ›</span></a>';
+    document.querySelector('#selected-work').insertAdjacentHTML('beforeend', detail);
+    document.querySelector('.home-feature-grid').innerHTML =
+      '<section class="home-photo"><h2 id="home-photo-title">Repeated</h2><p class="home-feature-description">Repeated</p>' + link + '</section>' +
+      '<section class="home-drone">' + detail + link + '</section>';
+    document.querySelector('[data-carousel]').insertAdjacentHTML('beforeend', '<button aria-label="Next" data-test-next>→</button>');
+    document.querySelector('footer').insertAdjacentHTML('beforeend', '<a href="#main" class="back-top" aria-label="Top">↑</a>');
+  });
+  const translations = new Set();
+  for (const lang of locales) {
+    await page.locator('[data-language="'+lang+'"]').click();
+    await frames(page);
+    const result = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('.home-feature-description')].map(p => p.textContent);
+      const links = [...document.querySelectorAll('.home-feature-grid a')].map(a => a.href);
+      const arrows = [...document.querySelectorAll('.home-feature-grid svg.portfolio-arrow,[data-test-next] svg.portfolio-arrow,.back-top svg.portfolio-arrow')];
+      return {cards, links, headline:document.querySelector('#home-photo-title').textContent,
+        hero:document.querySelector('[data-hero-title]').textContent,
+        icons:arrows.map(icon => icon.getAttribute('aria-hidden') === 'true' && icon.getBoundingClientRect().width > 0 && getComputedStyle(icon.querySelector('path')).stroke !== 'none')};
+    });
+    assert.equal(new Set(result.cards).size, 3);
+    assert(!result.cards.includes('Repeated') && result.headline !== 'Repeated');
+    assert.notEqual(result.headline, result.hero);
+    assert.deepEqual(result.links.map(href => new URL(href).pathname + new URL(href).search + new URL(href).hash),
+      ['/equipment.html?lang='+lang, '/stem.html?lang='+lang+'#flight-lab']);
+    assert.deepEqual(result.icons, [true,true,true,true], lang+' arrow icons survive language switches');
+    translations.add(result.cards.join(' '));
+  }
+  assert.equal(translations.size, locales.length, 'each locale has its own follow-up text');
+}
 (async()=>{
   const server=http.createServer((request,response)=>{
     const name=new URL(request.url,'http://fixture.test').pathname;
@@ -92,6 +153,7 @@ async function desktopRail(page,width,height,label){
   try{
     await page.goto(base+'/index.html',{waitUntil:'load'});
     await page.locator('[data-portfolio-identity]').waitFor();
+    await quickRailClicks(page);
     for(const theme of ['dark','light']){
     if(await page.locator('body').getAttribute('data-theme')!==theme)await page.locator('.theme-toggle').click();
     for(const [width,height] of [[1366,900],[1024,540],[1001,540],[390,844],[360,844]]){
@@ -213,6 +275,8 @@ async function desktopRail(page,width,height,label){
       await page.locator('.masthead').hover({position:{x:42,y:40}});await railWidth(page,224);await frames(page);
       await page.screenshot({path:path.join(process.env.UI_CLARITY_SCREENSHOTS,'nav-expanded.png'),fullPage:false});
     }
+    await page.setViewportSize({width:390,height:844});
+    await featureCards(page);
     assert.deepEqual(errors,[]);
     const result={cases,touchCases,largeDesktop:'3840x2160',reducedMotion:true,themes:['dark','light'],locales,viewports:[1366,1024,1001,390,360],syntheticFixture:true,privateData:false,productionLogin:false};
     console.log(JSON.stringify(result));

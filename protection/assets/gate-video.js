@@ -9,6 +9,7 @@
   if (!stage || !toggle || !status || !source) return;
 
   const label = toggle.querySelector('[data-gate-video-copy="toggle"]') || toggle;
+  const sourceLabel = source.querySelector?.('[data-gate-video-copy="source"]') || source;
   const group = toggle.parentElement;
   const poster = Array.from(stage.childNodes);
   const main = stage.closest("main");
@@ -23,7 +24,7 @@
       ready: "載入後先會連接 YouTube。播放、暫停同聲音可喺播放器控制。",
       loaded: "請喺播放器控制播放同聲音；可能需要再按播放。如播放唔到，可喺 YouTube 睇原片。",
       stopped: "影片已停止。想再睇，請重新載入影片。",
-      source: "喺 YouTube 睇原片 ↗",
+      source: "喺 YouTube 睇原片",
       title: "Gerry & The Pacemakers — You’ll Never Walk Alone 影片播放器"
     },
     en: {
@@ -31,7 +32,7 @@
       ready: "YouTube connects only when you load the video. Use the player for playback, pause and sound.",
       loaded: "Use the player’s controls for playback and sound. You may need to press play; if unavailable, watch on YouTube.",
       stopped: "Video stopped. Load it again when you want to watch.",
-      source: "Watch on YouTube ↗",
+      source: "Watch on YouTube",
       title: "Gerry & The Pacemakers — You’ll Never Walk Alone video player"
     },
     "zh-CN": {
@@ -39,7 +40,7 @@
       ready: "加载后才会连接 YouTube。播放、暂停和声音可在播放器中控制。",
       loaded: "请在播放器中控制播放和声音；可能需要再次点击播放。如无法播放，可在 YouTube 观看原视频。",
       stopped: "视频已停止。想继续观看，请重新加载视频。",
-      source: "在 YouTube 观看原视频 ↗",
+      source: "在 YouTube 观看原视频",
       title: "Gerry & The Pacemakers — You’ll Never Walk Alone 视频播放器"
     },
     ja: {
@@ -47,7 +48,7 @@
       ready: "動画を読み込むと YouTube に接続します。再生・一時停止・音量はプレーヤーで操作できます。",
       loaded: "再生と音量はプレーヤーで操作してください。再生ボタンを押す必要がある場合があります。再生できない場合は YouTube でご覧ください。",
       stopped: "動画を停止しました。もう一度見るには動画を読み込んでください。",
-      source: "YouTube で見る ↗",
+      source: "YouTube で見る",
       title: "Gerry & The Pacemakers — You’ll Never Walk Alone 動画プレーヤー"
     },
     ko: {
@@ -55,7 +56,7 @@
       ready: "영상을 불러올 때만 YouTube에 연결합니다. 재생, 일시 정지, 소리는 플레이어에서 조절하세요.",
       loaded: "플레이어에서 재생과 소리를 조절하세요. 재생 버튼을 눌러야 할 수 있습니다. 재생되지 않으면 YouTube에서 시청하세요.",
       stopped: "영상이 정지되었습니다. 다시 시청하려면 영상을 불러오세요.",
-      source: "YouTube에서 시청 ↗",
+      source: "YouTube에서 시청",
       title: "Gerry & The Pacemakers — You’ll Never Walk Alone 동영상 플레이어"
     },
     th: {
@@ -63,7 +64,7 @@
       ready: "จะเชื่อมต่อ YouTube เมื่อโหลดวิดีโอเท่านั้น ใช้ตัวเล่นเพื่อเล่น หยุดชั่วคราว และปรับเสียง",
       loaded: "ใช้ตัวเล่นเพื่อควบคุมการเล่นและเสียง อาจต้องกดปุ่มเล่นอีกครั้ง หากเล่นไม่ได้ ให้ดูบน YouTube",
       stopped: "หยุดวิดีโอแล้ว โหลดอีกครั้งเมื่อต้องการรับชม",
-      source: "ดูบน YouTube ↗",
+      source: "ดูบน YouTube",
       title: "เครื่องเล่นวิดีโอ Gerry & The Pacemakers — You’ll Never Walk Alone"
     },
     ru: {
@@ -71,7 +72,7 @@
       ready: "Подключение к YouTube происходит только после загрузки видео. Воспроизведением, паузой и звуком управляет плеер.",
       loaded: "Управляйте видео и звуком в плеере. Возможно, потребуется нажать кнопку воспроизведения. Если видео недоступно, откройте его на YouTube.",
       stopped: "Видео остановлено. Загрузите его снова, чтобы посмотреть.",
-      source: "Смотреть на YouTube ↗",
+      source: "Смотреть на YouTube",
       title: "Видеоплеер Gerry & The Pacemakers — You’ll Never Walk Alone"
     }
   };
@@ -88,7 +89,7 @@
     const action = frame ? text.stop : text.load;
     if (label.textContent !== action) label.textContent = action;
     if (status.textContent !== text[state]) status.textContent = text[state];
-    if (source.textContent !== text.source) source.textContent = text.source;
+    if (sourceLabel.textContent !== text.source) sourceLabel.textContent = text.source;
     if (group?.getAttribute("role") === "group") group.setAttribute("aria-label", text.controls);
     if (frame) frame.title = text.title;
   }

@@ -147,6 +147,33 @@ async function retained(page, name) {
   } else assert(result.old.every(node => node.hidden && node.marked && !node.visible), name + ' old chapter is hidden without deletion');
 }
 
+async function photoHeading(page, lang, width) {
+  const expected = lang === 'zh-HK' ? ['由眼神，', '到角色嘅故事。'] : ['从眼神，', '到角色的故事。'];
+  const label = 'photography/' + lang + '/' + width;
+  const title = page.locator('#ref-photo-title');
+  assert.equal(await title.textContent(), expected.join(''), label + ' preserves the Chinese headline');
+  const result = await title.evaluate(heading => {
+    // Reserve the same navigation rail as the published chapter.
+    const main = heading.closest('main');
+    main.style.marginInlineStart = innerWidth > 1000 ? '84px' : '0px';
+    const box = heading.getBoundingClientRect(), lineHeight = parseFloat(getComputedStyle(heading).lineHeight);
+    const range = document.createRange(), lines = [];
+    const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (let i = 0; i < node.length; i++) {
+        range.setStart(node, i); range.setEnd(node, i + 1);
+        const line = Math.round((range.getBoundingClientRect().top - box.top) / lineHeight);
+        lines[line] = (lines[line] || '') + node.data[i];
+      }
+    }
+    const fits = heading.scrollWidth <= heading.clientWidth + 1 && box.right <= innerWidth + 1;
+    main.style.removeProperty('margin-inline-start');
+    return {lines, fits};
+  });
+  assert.deepEqual(result.lines, expected, label + ' breaks at the comma and keeps 角色 together');
+  assert(result.fits, label + ' keeps both lines inside the available space');
+}
+
 async function photoInteractions(page) {
   const root = page.locator('[data-reference-media="photography"]');
   const selected = () => root.locator('[data-ref-photo-select][aria-pressed="true"]').getAttribute('data-ref-photo-select');
@@ -292,6 +319,7 @@ async function run() {
         }
         for (const width of [320, 1440]) {
           await page.setViewportSize({ width, height: width === 320 ? 844 : 1000 });
+          if (name === 'photography' && lang.startsWith('zh-')) await photoHeading(page, lang, width);
           for (const theme of ['dark', 'light']) { await page.evaluate(theme => { document.body.dataset.theme = theme; document.documentElement.dataset.theme = theme; }, theme); await frame(page); await layout(page, name + '/' + lang + '/' + width + '/' + theme); cases++; }
         }
       }
