@@ -273,6 +273,69 @@ async function navigate(animate, url) {
     }
   });
 
+  test(`${relative}: release media in discarded router documents without touching imported players`, async () => {
+    const worker = loadWorker(relative);
+    const fit = source => Buffer.from(worker.fitPortfolioRouter(Buffer.from(source))).toString('utf8');
+    const fixture = `window.PORTFOLIO_PAGES = {};
+  function assetURL(value) { return value; }
+  function applyHead(parsed, styles) { const keep = new Set(styles); }
+  function parsePage(source, url) {
+    const parsed = new DOMParser().parseFromString(source, "text/html");
+    if (!parsed.querySelector("main") || parsed.body.dataset.page !== pageName(url)) throw new Error("Unexpected page response");
+    return parsed;
+  }
+  function validate(source, url) { parsePage(source, url); return source; }
+  async function navigate(url, ticket) {
+    try {
+      const parsed = parsePage(await getPage(url), url);
+      if (ticket !== sequence) return;
+      if (url === 'failed') throw new Error('Failed to prepare');
+      document.body.replaceChildren(...[...parsed.body.childNodes].map(node => document.importNode(node, true)));
+    } finally {
+      if (ticket === sequence) { preparing = false; busy(false); }
+    }
+  }`;
+    for (const changed of ['document.importNode', 'parsePage(source, url); return source;', 'busy(false);']) {
+      const variant = fixture.replace(changed, 'otherEdition');
+      assert.equal(fit(variant), variant);
+    }
+    const copies = [], visible = [];
+    const router = vm.createContext({
+      window:{}, sequence:1, busy() {}, getPage:value => value, pageName:value => value,
+      document:{
+        body:{replaceChildren(...nodes) { visible.splice(0, visible.length, ...nodes); }},
+        importNode(node, deep) {
+          assert(deep && !node.removed);
+          return {...node};
+        },
+      },
+      DOMParser:class {
+        parseFromString(page) {
+          const nodes = ['audio','video'].map(type => ({type, remove() { this.removed = true; }}));
+          copies.push(nodes);
+          return {
+            defaultView:page === 'active' ? {} : null,
+            body:{dataset:{page}, childNodes:nodes},
+            querySelector:() => page !== 'invalid',
+            querySelectorAll(selector) { assert.equal(selector,'audio,video'); return nodes; },
+          };
+        }
+      }
+    });
+    vm.runInContext(fit(fixture), router);
+    assert.equal(router.validate('probe','probe'), 'probe');
+    await router.navigate('complete',1);
+    await router.navigate('superseded',0);
+    await assert.rejects(router.navigate('failed',1), /Failed to prepare/);
+    await assert.rejects(router.navigate('invalid',1), /Unexpected page response/);
+    assert.equal(copies.length,5);
+    assert(copies.flat().every(node => node.removed));
+    assert.equal(visible.length,2);
+    assert(visible.every(node => !node.removed));
+    router.validate('active','active');
+    assert(copies.at(-1).every(node => !node.removed));
+  });
+
   test(`${relative}: only the unlocked legacy Skills renderer gets the fitted projection`, async () => {
     const worker = loadWorker(relative);
     const scene = 'assets/skills-lore-scene.js';

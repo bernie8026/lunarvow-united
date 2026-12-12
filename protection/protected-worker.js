@@ -281,6 +281,30 @@ function fitPortfolioRouter(bytes) {
       })`;
     result = result.replace(lookup, () => existing);
   }
+
+  // Even a video with no source can keep an entire DOMParser document
+  // alive in Chromium. This router validates a copy, then parses another
+  // copy to import into the live page. Release media from both inert
+  // copies, including cancelled and failed visits. Never touch live media.
+  const parse = 'function parsePage(source, url) {\n    const parsed = new DOMParser().parseFromString(source, "text/html");';
+  const invalid = 'if (!parsed.querySelector("main") || parsed.body.dataset.page !== pageName(url))';
+  const reject = 'throw new Error("Unexpected page response");';
+  const check = 'parsePage(source, url); return source;';
+  const start = 'try {\n      const parsed = parsePage(await getPage(url), url);';
+  const end = '} finally {\n      if (ticket === sequence) { preparing = false; busy(false);';
+  const clone = 'document.body.replaceChildren(...[...parsed.body.childNodes].map(node => document.importNode(node, true)));';
+  if ([parse, invalid + ' ' + reject, check, start, clone, end].every(marker => source.includes(marker))) {
+    result = result.replace(parse, `function releaseParsedMedia(parsed) {
+    if (parsed?.defaultView === null) {
+      for (const media of parsed.querySelectorAll("audio,video")) media.remove();
+    }
+  }
+  ${parse}`)
+      .replace(invalid + ' ' + reject, `${invalid} { releaseParsedMedia(parsed); ${reject} }`)
+      .replace(check, 'releaseParsedMedia(parsePage(source, url)); return source;')
+      .replace(start, 'let parsed;\n    try {\n      parsed = parsePage(await getPage(url), url);')
+      .replace(end, '} finally {\n      releaseParsedMedia(parsed);\n      if (ticket === sequence) { preparing = false; busy(false);');
+  }
   return result === source ? bytes : result;
 }
 
