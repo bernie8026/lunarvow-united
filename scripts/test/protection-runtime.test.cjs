@@ -125,7 +125,7 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
   test(`${relative}: UI enhancements are injected only into decrypted HTML after the session guard`, async () => {
     const worker = loadWorker(relative);
     const uiScript = `<script src="${basePath}assets/protected-ui.js?v=clarity-1" defer></script>`;
-    const sessionScript = `<script src="${basePath}protected-session.js?v=foreground-1" defer></script>`;
+    const sessionScript = `<script src="${basePath}protected-session.js?v=human-1" defer></script>`;
     const locked = await worker.handle({ method: 'GET', mode: 'navigate' }, 'index.html');
     assert.equal(locked.headers.get('X-Portfolio-Locked'), '1');
     assert(!(await locked.text()).includes('protected-ui.js'), 'locked gates must not execute the UI enhancer');
@@ -155,7 +155,7 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.equal(await css.text(), '.synthetic-example{color:blue}', 'non-HTML private files are unchanged');
     const invitation = await worker.handle({ method: 'GET', mode: 'navigate' }, 'unlock.html');
     assert.equal(invitation.headers.get('X-Portfolio-Locked'), '1');
-    assert(!(await invitation.text()).includes('protected-ui.js'), 'owner invitation gate stays separate');
+    assert(!(await invitation.text()).includes('protected-ui.js'), 'legacy verification URL stays separate');
   });
 
   test(`${relative}: public UI/video code and ciphertext cannot be shadowed by decrypted archive entries`, async () => {
@@ -264,7 +264,7 @@ test('protected builds require and copy nested public runtimes without exposing 
   fs.mkdirSync(sourceRoot); fs.mkdirSync(protectionRoot);
   const privateText = '<!doctype html><main>Synthetic private UI build fixture</main>';
   fs.writeFileSync(path.join(sourceRoot, 'index.html'), privateText);
-  fs.writeFileSync(path.join(protectionRoot, 'index.html'), '<!doctype html><head><script src="__BASE_PATH__protected-unlock.js" defer></script></head><input type="password">');
+  fs.writeFileSync(path.join(protectionRoot, 'index.html'), '<!doctype html><head><script src="__BASE_PATH__protected-unlock.js" defer></script></head><div id="gate-challenge"></div>');
   for (const name of ['protected-worker.js', 'protected-session.js', 'protected-unlock.js']) fs.writeFileSync(path.join(protectionRoot, name), '/* Synthetic runtime fixture */');
   const options = {
     sourceRoot, protectionRoot, outputRoot, basePath,
@@ -289,7 +289,7 @@ test('protected builds require and copy nested public runtimes without exposing 
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/gate-video.js'), 'utf8'), videoCode);
   assert.equal(fs.existsSync(path.join(outputRoot, 'protected-ui.js')), false, 'helper is published only under assets for router compatibility');
   const gate = fs.readFileSync(path.join(outputRoot, 'index.html'), 'utf8');
-  assert(gate.includes('type="password"'));
+  assert(gate.includes('id="gate-challenge"'));
   assert(!gate.includes('protected-ui.js'), 'UI runtime is injected by the unlocked worker, not by the gate');
   const publicFiles = [];
   function collect(folder) {

@@ -135,7 +135,7 @@ async function gate(request, head) {
     const body = head ? null : await source.arrayBuffer();
     return response(body, 200, "text/html; charset=utf-8", head, {"X-Portfolio-Locked":"1"});
   } catch {
-    return response("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Portfolio locked</title><body style='background:#070d18;color:#d9f5ff;font:16px/1.6 system-ui;padding:8vw'><h1>網站已鎖定 / Portfolio locked</h1><p>請連線後重新整理。Reconnect and reload to unlock.</p>", 503, "text/html; charset=utf-8", head, {"X-Portfolio-Locked":"1"});
+    return response("<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>Verification required</title><body style='background:#070d18;color:#d9f5ff;font:16px/1.6 system-ui;padding:8vw'><h1>需要人機驗證 / Verification required</h1><p>請連線後重新整理。Reconnect and reload to verify.</p>", 503, "text/html; charset=utf-8", head, {"X-Portfolio-Locked":"1"});
   }
 }
 
@@ -188,7 +188,7 @@ async function handle(request, path) {
   const head = request.method === "HEAD";
   // Public bootstrap code and ciphertext can never be shadowed by archive data.
   if (bootstrap.has(path)) return fetch(request, {cache:"no-store"});
-  // Owner invitation ceremonies always need the gate, including an already unlocked browser.
+  // Legacy entry links still resolve through the gate, even in an active session.
   if (path === "unlock.html") return gate(request, head);
   if (files !== null) {
     if (/^assets\/skills-0[1-8]\.bin$/.test(path)) return fetch(request);
@@ -206,7 +206,7 @@ async function handle(request, path) {
       const workshop = path === "stem.html";
       const additions = style("industrial.css") + style("transition-loading.css") +
         (workshop ? style("flight-lab.css") : "") +
-        `<script src="${new URL("protected-session.js", base).pathname}?v=foreground-1" defer></script>` +
+        `<script src="${new URL("protected-session.js", base).pathname}?v=human-1" defer></script>` +
         `<script src="${new URL("assets/protected-ui.js", base).pathname}?v=clarity-1" defer></script>` +
         (workshop ? script("assets/flight-engine.js") + script("assets/flight-lab.js") : "") +
         `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>`;

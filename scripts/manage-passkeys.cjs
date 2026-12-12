@@ -19,7 +19,7 @@ async function main(){
   const reply=await response.json();if(reply.ok!==true)throw new Error('Invalid owner response');
   if(action==='invite'){
     if(!/^[-A-Za-z0-9_]{32,256}$/.test(reply.token||'')||!Number.isFinite(reply.expiresAt))throw new Error('Invalid invitation');
-    const url=new URL('https://bernie8026.github.io/lunarvow-united/unlock.html?lang=zh-HK');
+    const url=new URL('https://bernie8026.github.io/lunarvow/unlock.html?lang=zh-HK');
     url.hash='passkey-setup='+reply.token;
     const filename=path.resolve(root,'../lunarvow-private/register-passkey.html');assertNoSymlinks(filename);
     const expiry=new Intl.DateTimeFormat('zh-HK',{timeZone:'Asia/Shanghai',dateStyle:'medium',timeStyle:'short'}).format(reply.expiresAt);

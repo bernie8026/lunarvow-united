@@ -22,7 +22,8 @@ async function assertLayout(page, width, height, locale) {
   const label = `${width}x${height} ${locale}`;
   const result = await page.evaluate(() => {
     const rect = node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
-    const field = document.querySelector('.password-field');
+    const field = document.querySelector('#gate-challenge button');
+    const widget = window.fixtureChallenges.at(-1);
     const style = getComputedStyle(field);
     const video = document.querySelector('#gate-video-background');
     const cinema = document.querySelector('#gate-video-stage');
@@ -35,10 +36,10 @@ async function assertLayout(page, width, height, locale) {
       decorative: cinema.getAttribute('aria-hidden'), videoTab: video.getAttribute('tabindex'),
       title: rect(document.querySelector('h1')), field: rect(field),
       border: ['Top', 'Right', 'Bottom', 'Left'].map(side => ({ width: parseFloat(style['border' + side + 'Width']), style: style['border' + side + 'Style'], color: style['border' + side + 'Color'] })),
-      controls: [...document.querySelectorAll('.gate-languages button,#passkey-button,#show-password,#unlock-button,#gate-video-toggle,#gate-video-sound,#gate-video-source')].filter(node => !node.hidden).map(node => ({
+      controls: [...document.querySelectorAll('.gate-languages button,#gate-challenge button,#gate-video-toggle,#gate-video-sound,#gate-video-source')].filter(node => !node.hidden).map(node => ({
         id: node.id || node.getAttribute('data-gate-language'), text: node.textContent.trim(), ...rect(node),
       })),
-      brokenArrows: ['passkey-button', 'unlock-button', 'gate-video-source'].filter(id => {
+      brokenArrows: ['gate-video-source'].filter(id => {
         const control = document.getElementById(id);
         const path = control.querySelector('svg.gate-arrow[aria-hidden="true"] > path');
         if (!path || path.getAttribute('d') !== 'M3 13 13 3M4 3h9v9' || control.textContent.includes('↗')) return true;
@@ -47,7 +48,10 @@ async function assertLayout(page, width, height, locale) {
         return box.width < 8 || box.height < 8 || ink.visibility !== 'visible' ||
           ink.stroke !== getComputedStyle(control).color || !(parseFloat(ink.strokeWidth) > 0);
       }),
-      value: document.querySelector('#site-password').value,
+      credentialControls: document.querySelectorAll('input[type=password],#passkey-button,#passkey-setup,#unlock-button').length,
+      languageCode: widget.language, widgetSize: widget.size,
+      overlap: field.getBoundingClientRect().left < field.closest('.gate-form').getBoundingClientRect().left ||
+        field.getBoundingClientRect().right > field.closest('.gate-form').getBoundingClientRect().right,
       kind: document.querySelector('#gate-status').dataset.kind,
     };
   });
@@ -56,29 +60,34 @@ async function assertLayout(page, width, height, locale) {
   assert.deepEqual(result.brokenArrows, [], label + ' retains visible SVG arrows across language changes');
   assert(result.scroll <= width + 1, label + ' has no horizontal overflow');
   assert(result.title.width > 0 && result.title.left >= -1 && result.title.right <= width + 1, label + ' title fits');
-  assert.equal(result.value, '', 'fixture never fills a password');
+  assert.equal(result.credentialControls, 0, 'there is no password or passkey prompt');
+  assert.equal(result.languageCode, ({'zh-HK':'zh-tw','zh-CN':'zh-cn'})[locale] || locale);
+  assert.equal(result.overlap, false, label + ' widget stays inside the card');
   assert.notEqual(result.kind, 'error', label + ' synthetic readiness is healthy');
   assert.equal(result.cinemaStyle, 'fixed', label + ' background stays fixed');
   assert(result.cinema.width >= width - 1 && result.cinema.height >= height - 1, label + ' background covers viewport');
   assert.equal(result.fit, 'cover', label + ' video fills background without stretching');
-  assert.equal(result.pointer, 'none', label + ' background cannot intercept login controls');
+  assert.equal(result.pointer, 'none', label + ' background cannot intercept verification controls');
   assert.equal(result.decorative, 'true', label + ' decorative scene is hidden from assistive technology');
   assert.equal(result.videoTab, '-1', label + ' decorative video is not a keyboard stop');
-  assert(result.field.height >= 56, label + ' password field remains generous');
+  assert(result.field.height >= 65, label + ' challenge remains visible');
+  assert(result.field.width >= (result.widgetSize === 'compact' ? 150 : 300), label + ' widget has a supported size');
   for (const border of result.border) {
-    assert(border.width >= 1 && border.style !== 'none' && !['transparent', 'rgba(0, 0, 0, 0)'].includes(border.color), label + ' password field border remains visible');
+    assert(border.width >= 1 && border.style !== 'none' && !['transparent', 'rgba(0, 0, 0, 0)'].includes(border.color), label + ' challenge border remains visible');
   }
   for (const control of result.controls) {
     assert(control.width >= 43.5 && control.height >= 43.5, `${label} ${control.id} meets 44px target: ${control.width}x${control.height}`);
     assert(control.left >= -1 && control.right <= width + 1 && control.text, label + ' ' + control.id + ' fits');
   }
-  const input = page.locator('#site-password');
-  await input.scrollIntoViewIfNeeded(); await input.focus();
+  const input = page.locator('#gate-challenge button');
+  await page.locator('[data-gate-language]').last().focus();
+  await page.keyboard.press('Tab');
+  await input.scrollIntoViewIfNeeded();
   const focus = await input.evaluate(node => {
-    const box = node.getBoundingClientRect(), style = getComputedStyle(node.closest('.password-field'));
+    const box = node.getBoundingClientRect(), style = getComputedStyle(node);
     return { active: document.activeElement === node, visible: box.top >= -1 && box.bottom <= innerHeight + 1, outline: parseFloat(style.outlineWidth), outlineStyle: style.outlineStyle };
   });
-  assert(focus.active && focus.visible && focus.outline >= 2 && focus.outlineStyle !== 'none', label + ' password focus remains visible');
+  assert(focus.active && focus.visible && focus.outline >= 2 && focus.outlineStyle !== 'none', label + ' verification focus remains visible');
 }
 
 (async () => {
@@ -126,7 +135,7 @@ async function assertLayout(page, width, height, locale) {
   const origin = 'http://127.0.0.1:' + server.address().port;
   let browser, cases = 0;
   try {
-    browser = await chromium.launch({ headless: true, ...(process.env.PLAYWRIGHT_CHROMIUM_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROMIUM_CHANNEL } : {}) });
+    browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), ...(process.env.PLAYWRIGHT_CHROMIUM_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROMIUM_CHANNEL } : {}) });
     const recorder = await browser.newPage();
     mediaFixture = Buffer.from(await recorder.evaluate(async () => {
       const canvas = document.createElement('canvas'); canvas.width = 160; canvas.height = 90;
@@ -147,16 +156,20 @@ async function assertLayout(page, width, height, locale) {
     await context.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url());
       if (url.origin === origin) { await route.continue(); return; }
-      if (url.origin === authOrigin && url.pathname === '/v1/status' && request.method() === 'GET') {
+      if (url.href === 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit') {
+        await route.fulfill({ contentType: 'application/javascript', path: path.join(root, 'scripts/test/fixtures/turnstile.js') });
+        return;
+      }
+      if (url.origin === authOrigin && url.pathname === '/v1/portfolio/verification' && request.method() === 'GET') {
         statusRequests.push(request.method() + ' ' + url.pathname);
-        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' }, body: JSON.stringify({ ok: true, code: 'ready' }) }); return;
+        await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' }, body: JSON.stringify({ ok: true, sitekey: 'synthetic-widget-layout', archiveId: 'synthetic-gate-layout-only', action: 'portfolio_open' }) }); return;
       }
       blockedRequests.push(request.method() + ' ' + url.origin + url.pathname); await route.abort('blockedbyclient');
     });
     const page = await context.newPage(); page.setDefaultTimeout(7000);
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin + prefix + '?lang=zh-HK', { waitUntil: 'load' });
-    await page.waitForFunction(() => !document.querySelector('#site-password').disabled && !document.querySelector('#gate-video-toggle').disabled, null, { timeout: 15000 });
+    await page.waitForFunction(() => document.querySelector('#gate-challenge button') && !document.querySelector('#gate-video-toggle').disabled, null, { timeout: 15000 });
     const video = page.locator('#gate-video-background');
     await page.waitForFunction(() => { const v = document.querySelector('#gate-video-background'); return !v.paused && v.readyState >= 2; });
     assert(await video.evaluate(node => node.muted), 'automatic playback starts muted');
@@ -200,9 +213,9 @@ async function assertLayout(page, width, height, locale) {
     await resume(); await page.emulateMedia({ reducedMotion: 'reduce' }); await mutedPause();
     assert.equal(await page.locator('.gate-cinema-glow').evaluate(node => getComputedStyle(node).animationName), 'none');
     await resume(); await page.locator('#gate-video-toggle').click(); await mutedPause();
-    assert.equal(await page.locator('#site-password').inputValue(), '');
-    assert.equal(await page.locator('#unlock-form').getAttribute('aria-busy'), 'false');
-    assert.deepEqual(statusRequests, ['GET /v1/status'], 'only synthetic status is requested');
+    assert.equal(await page.locator('input[type=password],#passkey-button').count(), 0);
+    assert.equal(await page.locator('#verification-panel').getAttribute('aria-busy'), 'false');
+    assert.deepEqual(statusRequests, ['GET /v1/portfolio/verification'], 'only synthetic status is requested');
     assert.deepEqual(unexpectedLocal, []); assert.deepEqual(blockedRequests, []); assert.deepEqual(errors, []);
     console.log(JSON.stringify({ layoutCases: cases, locales, viewports, nativeBackgroundFixture: true, productionLogin: false, productionMp4Decoded: false }));
   } finally {

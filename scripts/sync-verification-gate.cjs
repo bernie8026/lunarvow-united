@@ -1,0 +1,32 @@
+'use strict';
+// Rebuild only the public entry points, without needing the archive key or plaintext.
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+const { walkFiles } = require('./prepare-protected-site.cjs');
+const { auth_origin } = require('../cloudflare/deployment.json');
+const root = path.resolve(__dirname, '..');
+const docs = path.join(root, 'docs');
+const read = name => fs.readFileSync(path.join(root, 'protection', name), 'utf8');
+const template = read('index.html').replaceAll('__BASE_PATH__', '/lunarvow-united/').replaceAll('__AUTH_ORIGIN__', auth_origin);
+const { version, cipher, ciphertext } = require('../docs/protected-site.json');
+if (version !== 2 || cipher !== 'AES-256-GCM') throw new Error('Expected the encrypted v2 publication');
+const revision = createHash('sha256').update(ciphertext).digest('hex');
+const files = new Map([
+  ['protected-worker.js', read('protected-worker.js') + '\n// Publication: ' + revision + '\n'],
+  ['protected-unlock.js', read('protected-unlock.js')],
+  ['protected-session.js', read('protected-session.js')],
+]);
+for (const file of walkFiles(docs).filter(file => file.path.endsWith('.html'))) {
+  const existing = fs.readFileSync(file.absolute, 'utf8');
+  if (!existing.includes('<body data-protected-gate>')) throw new Error('Unexpected HTML file: ' + file.path);
+  files.set(file.path, template);
+}
+if (!files.has('index.html') || !files.has('unlock.html')) throw new Error('Missing entry points');
+for (const [relative, content] of files) {
+  const destination = path.join(docs, relative);
+  if (fs.readFileSync(destination, 'utf8') === content) continue;
+  if (process.argv.includes('--check')) throw new Error('Out of sync: ' + relative);
+  fs.writeFileSync(destination, content);
+}
+console.log('Verified ' + (files.size - 3) + ' entry points and three runtimes. The encrypted archive is unchanged.');

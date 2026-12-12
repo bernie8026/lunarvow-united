@@ -1,7 +1,7 @@
-# Encrypted portfolio with password and passkey access
+# Encrypted portfolio with human verification
 
 The existing GitHub Pages address and page routes are retained. The published
-`docs/` directory contains a password and passkey gate, its runtime, and one encrypted site
+`docs/` directory contains a Cloudflare Turnstile gate, its runtime and one encrypted site
 archive. Original pages, scripts, styles and images are inside that archive.
 
 ## Local source and access configuration
@@ -14,7 +14,7 @@ remain public and are not protected by this deployment.
 The build needs the private archive configuration at
 `../lunarvow-private/cloudflare-access.json`. Keep the independent archive key
 and owner recovery credential backed up privately. See the
-[access service guide](cloudflare/README.md) for enrollment and recovery.
+[access service guide](cloudflare/README.md) for rollout and recovery.
 Do not commit keys, invitation tokens, or plaintext backups.
 
 ## Build and preview
@@ -28,23 +28,26 @@ node scripts/serve-preview.cjs
 
 Open `http://127.0.0.1:8766/lunarvow-united/`. HTTPS or localhost, JavaScript,
 Web Crypto, service workers and gzip decompression are required. Opening a
-published HTML file directly from disk does not unlock it. The local server
-previews the gate only; use the isolated browser suite below to exercise login
-without the production website origin and device credential.
+published HTML file directly from disk does not open it. The local server
+previews the gate only. Use the isolated browser suite below to exercise the
+whole verification process without access to the live service.
 
 The build validates the private access configuration before changing public
 output. It prepares plaintext only in the ignored `.private/plain-site/`
 directory, then replaces `docs/` with the verified encrypted deployment.
 GitHub Pages remains **main /docs**.
 
-The password form uses the privately saved website password and does not require device enrollment. Each site has its own password. Password failures are checked by the shared server-side IP guard; see the access service guide for cooldowns and owner recovery.
+Anyone who passes the human check can view and copy the portfolio. Turnstile
+can complete automatically or ask for a checkbox. Visitors need no password,
+account, registered device or passkey. The Worker must verify a fresh token
+before returning the key for this portfolio. The original Lunar Vow site keeps
+its independent password, passkeys, archive and IP policy.
 
-Selecting **Use a passkey** starts the device verification ceremony and retains
-the blue loading animation. Real download progress, device verification,
-decryption and opening the requested page are shown as separate phases. The
-existing page readiness checks and two-second hold still apply to entry.
-Device verification can use Face ID, Touch ID, a device PIN or a compatible
-security key, depending on the browser and credential provider.
+To update only the verification UI while preserving the encrypted publication,
+edit `protection/` and run `node scripts/sync-verification-gate.cjs`. This refreshes
+the existing HTML routes and three runtimes without the private key or source.
+Use `--check` to check for stale files. Deploy the [Worker](cloudflare/README.md)
+before publishing the new entry points.
 
 The homepage is authored in `public/index.html` and `public/assets/home*`.
 The personal profile is in `public/about.html` and `public/assets/about-apple*`;
@@ -55,7 +58,7 @@ They use large typography, subject-specific motion, seven-language copy and
 responsive light/dark layouts. These source files remain local;
 the published update is included only in the encrypted archive. Each build
 also changes the worker revision so browser update checks can discard an old
-in-memory publication and require a fresh unlock.
+in-memory publication and require fresh verification.
 
 The rounded navigation uses `public/assets/theme.css` and
 `public/assets/navigation-glass.css`. All eleven pages mount
@@ -201,10 +204,11 @@ The underlying chapter retains its original motion controls, translated text
 and accessibility labels.
 
 The encrypted archive uses AES-256-GCM with a fresh IV on every build and a
-random 256-bit archive key independent of login. The authentication service
-releases the key after validating the corresponding website password or a valid assertion from a registered passkey. Password verification and persistent IP limits run on the server. The password is not an offline archive key.
+random 256-bit archive key independent of the visitor. The Worker checks the
+Turnstile token with Cloudflare Siteverify, including the hostname, action and
+archive generation. It releases only the corresponding portfolio key.
 
-The unlock screen reports the archive download, access check, decryption,
+The verification screen reports the check, archive download, decryption,
 unpacking and handoff separately. A percentage is shown only when the download
 has a usable total. After unlock, `assets/transition-loading.css` styles initial
 arrival, resource loading and departure using the existing loader state.
@@ -215,17 +219,17 @@ The program runs entirely in the browser and does not connect to a physical
 drone. The worker includes the editor, simulator and workshop styles only
 in the STEM document, including when the router opens it from another page.
 
-## Login background video
+## Verification background video
 
-The login gate uses the supplied anthem MP4 as a full-screen, looping H.264/AAC
+The verification gate uses the supplied anthem MP4 as a full-screen, looping H.264/AAC
 background, with a poster and a dark overlay to keep the form readable. The
 compressed public clip and poster live in `protection/assets/anfield-anthem.*`
-and are mirrored in `docs/assets/`; these gate assets are available before login.
+and are mirrored in `docs/assets/`; these gate assets are available before verification.
 The original upload is not included. `gate-background.js` owns only the public
 media controls and has no access to credentials, keys or browser storage.
 
 Playback starts muted when the browser permits it. Sound requires pressing the
-sound button. Pause, leaving the tab or page, reduced-motion changes and the login
+sound button. Pause, leaving the tab or page, reduced-motion changes and the verification
 loading overlay pause the clip and mute it. Returning never restores sound
 automatically. Reduced motion starts with the poster and loads video only after
 an explicit play or sound action. Failed playback keeps the form available and
@@ -243,23 +247,24 @@ private assets. Rebuilds require all background assets before replacing output.
 
 After unlock, the site is served at its existing URLs from Service Worker
 memory. The site does not persist the archive key or decrypted files in browser
-storage. An authorised viewer can still copy files or retain the key received at
-unlock. Changing login methods does not revoke previously released keys or protect old public copies. The footer lock and worker eviction can require a new password or passkey login.
+storage. A verified visitor can still copy files or retain the key they received.
+Changing the gate cannot revoke previously released keys or protect old public
+copies. Use the footer control to clear the in-memory session and verify again.
 
 While an unlocked page is visible, the session guard checks the worker every
 15 seconds to mitigate ordinary idle eviction during reading. It stops these
 checks when the page is hidden or leaves, and verifies again when it returns.
 This does not guarantee that the browser will keep the worker alive. If its
-memory is lost, the site stays locked and requires a fresh login; it never
-restores a key or replays an unlock. A failed internal navigation keeps the
+memory is lost, the visitor must verify again. The site never
+restores a key or replays a token. A failed internal navigation keeps the
 requested page at its gate and shows a translated session-ended notice.
 Only a short-lived reason, time and path marker is placed in session storage
-for that notice; no password, key, decrypted content or full URL is stored.
+for that notice. No token, key, decrypted content or full URL is stored.
 
 ## Verification and recovery
 
 The **Protection checks** workflow runs the local route/recovery regression
-checks and the backend password/passkey tests on pushes and pull requests to
+checks, Turnstile integration and the shared backend tests on pushes and pull requests to
 `main`. It uses Node.js 24 and pnpm 11.25.0 with the committed lockfile. These
 tests generate temporary credentials and need no private source, archive key or
 production service. Run the same checks locally with those tool versions:
@@ -269,19 +274,18 @@ pnpm --dir cloudflare install --frozen-lockfile
 node --test scripts/test/*.test.cjs cloudflare/test/*.test.mjs
 ```
 
-Run the current authentication checks with the pinned backend dependencies,
-Chrome, and Playwright available:
+With Playwright and Chromium available, run the isolated browser suites.
 
 ```sh
-node --test cloudflare/test/*.test.mjs
-node scripts/verify-passkeys.cjs
+node scripts/verify-human-check.cjs
+node scripts/verify-gate-cinematic.cjs
 ```
 
-The browser suite creates a local encrypted fixture and virtual authenticator,
-then exercises the real WebAuthn verifier and SQLite without connecting to
-production. After preparing the local content with `node scripts/prepare-content.cjs`,
-run `node scripts/verify-locales.cjs` and `node scripts/verify-unlock-loading.cjs`
-for the seven-language UI and unlock progress checks. The current authentication suite tests both password and passkey access using synthetic secrets; it also verifies password access without WebAuthn support.
+The first suite generates an encrypted site and tests actual Worker code in
+Miniflare, browser decryption, deep links and navigation. It stubs the widget
+and Siteverify. The second covers seven languages, six viewports and video
+controls. Set `CHROMIUM_PATH` to a system Chromium executable if needed.
+No live credentials or production challenge completions are used in CI.
 
 Recover a current encrypted publication into a **new local directory** with
 the matching private archive configuration:
@@ -291,7 +295,7 @@ node scripts/prepare-protected-site.cjs --decrypt docs/protected-site.json --out
 ```
 
 Recovery does not publish anything. Keep the recovered files outside this
-repository. A passkey or new login configuration cannot recover an archive if
+repository. Changing verification methods cannot recover an archive if
 its matching archive key and plaintext backup are both lost.
 Current v2 recovery does not require a website password file. Only a legacy v1
 archive needs its original password, supplied with `--password-file` or
@@ -310,7 +314,7 @@ Projects content and anchors remain available. Each page has seven-language copy
 its own visual layout and motion, with reduced-motion and pause support.
 The rail compacts at short desktop heights so eight entries fit beside languages.
 Private portfolio content stays encrypted; public reference media and generic runtime
-files are published alongside the login gates.
+files are published alongside the verification gates.
 
 Quick preview after unlocking: [06 Photography](https://bernie8026.github.io/lunarvow-united/photography.html?lang=zh-HK),
 [07 Equipment](https://bernie8026.github.io/lunarvow-united/equipment.html?lang=zh-HK) and

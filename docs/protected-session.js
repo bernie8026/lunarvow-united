@@ -10,23 +10,23 @@
   let heartbeatTimer = null, pageActive = true, lifecycleRevision = 0, pendingTarget = null;
   const endedMarker = "portfolio-protected-ended";
   const sessionCopy={
-    'zh-HK':{checking:'驗證網站存取權限',locked:'網站已鎖定',ended:'網站已鎖定，請重新解鎖。',reload:'重新載入',lock:'鎖定網站'},
-    en:{checking:'Checking access',locked:'Portfolio locked',ended:'Your session ended. Reload to unlock.',reload:'Reload',lock:'Lock site'},
-    'zh-CN':{checking:'验证网站访问权限',locked:'网站已锁定',ended:'网站已锁定，请重新解锁。',reload:'重新加载',lock:'锁定网站'},
-    ja:{checking:'アクセス権限を確認しています',locked:'サイトがロックされました',ended:'セッションが終了しました。再読み込みしてロックを解除してください。',reload:'再読み込み',lock:'サイトをロック'},
-    ko:{checking:'접속 권한 확인 중',locked:'사이트가 잠겼습니다',ended:'세션이 종료되었습니다. 새로고침하여 잠금을 해제해 주세요.',reload:'새로고침',lock:'사이트 잠그기'},
-    th:{checking:'กำลังตรวจสอบสิทธิ์การเข้าถึง',locked:'เว็บไซต์ถูกล็อก',ended:'เซสชันสิ้นสุดแล้ว โปรดโหลดใหม่เพื่อปลดล็อก',reload:'โหลดใหม่',lock:'ล็อกเว็บไซต์'},
-    ru:{checking:'Проверка доступа',locked:'Сайт заблокирован',ended:'Сеанс завершён. Обновите страницу, чтобы разблокировать сайт.',reload:'Обновить',lock:'Заблокировать сайт'}
+    'zh-HK':{checking:'正在檢查驗證狀態…',locked:'需要人機驗證',ended:'請重新載入頁面，再完成人機驗證。',reload:'重新載入',lock:'重新驗證'},
+    en:{checking:'Checking verification…',locked:'Verification required',ended:'Reload this page to verify again.',reload:'Reload',lock:'Verify again'},
+    'zh-CN':{checking:'正在检查验证状态…',locked:'需要人机验证',ended:'请重新加载页面，再完成人机验证。',reload:'重新加载',lock:'重新验证'},
+    ja:{checking:'確認中…',locked:'確認が必要です',ended:'ページを再読み込みし、もう一度確認してください。',reload:'再読み込み',lock:'もう一度確認'},
+    ko:{checking:'인증 상태 확인 중…',locked:'인증 필요',ended:'페이지를 새로고침하고 다시 인증해 주세요.',reload:'새로고침',lock:'다시 인증'},
+    th:{checking:'กำลังตรวจสอบการยืนยัน…',locked:'ต้องยืนยันก่อน',ended:'โปรดโหลดหน้านี้ใหม่เพื่อยืนยันอีกครั้ง',reload:'โหลดใหม่',lock:'ยืนยันอีกครั้ง'},
+    ru:{checking:'Проверка…',locked:'Требуется проверка',ended:'Обновите страницу и пройдите проверку ещё раз.',reload:'Обновить',lock:'Повторить проверку'}
   };
   const sessionText=()=>{
     let lang=document.documentElement.lang;
     // The access check runs before the portfolio's deferred language render.
     if(!document.body?.classList.contains('js')){
       const requested=new URL(location.href).searchParams.get('lang');
-      if(sessionCopy[requested])lang=requested;
-      else {try{const stored=localStorage.getItem('bernie-portfolio-language');if(sessionCopy[stored])lang=stored;}catch{}}
+      if(Object.hasOwn(sessionCopy, requested))lang=requested;
+      else {try{const stored=localStorage.getItem('bernie-portfolio-language');if(Object.hasOwn(sessionCopy, stored))lang=stored;}catch{}}
     }
-    return sessionCopy[lang]||sessionCopy['zh-HK'];
+    return Object.hasOwn(sessionCopy, lang) ? sessionCopy[lang] : sessionCopy['zh-HK'];
   };
   document.addEventListener('portfolio:language',()=>{document.documentElement.dataset.sessionCopy=sessionText().checking;});
 
