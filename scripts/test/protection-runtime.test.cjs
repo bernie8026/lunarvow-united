@@ -84,6 +84,63 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.deepEqual(navigated, ['suspended']);
   });
 
+  test(`${relative}: slow gate loads do not trigger a second navigation in a responsive tab`, async () => {
+    const worker = loadWorker(relative);
+    const navigated = [], closed = [], receivers = [];
+    worker.MessageChannel = class {
+      constructor() {
+        this.port1 = { close: () => closed.push(this.port1) };
+        this.port2 = { postMessage: data => this.port1.onmessage({data}), close() {} };
+        receivers.push(this.port1);
+      }
+    };
+    const client = (id, acknowledge) => ({
+      id, url:origin + basePath + 'about.html',
+      postMessage(message, ports) {
+        if (id==='closing') throw new Error('Client went away');
+        if (acknowledge) ports[0].postMessage(acknowledge);
+      },
+      async navigate() { navigated.push(id); }
+    });
+    const clients = [client('requester'),client('responsive','RETURNING'),client('closing'),
+      client('suspended'),client('unknown','OTHER')];
+    worker.self.clients = {
+      matchAll:async () => clients,
+      get:async id => id==='closing' ? undefined : clients.find(client=>client.id===id)
+    };
+    worker.setTimeout = (fn, ms) => { assert.equal(ms,100); fn(); };
+    await worker.closeClients(client('reply','RETURNING'),'requester');
+    assert.deepEqual(navigated,['suspended','unknown']);
+    assert.deepEqual(closed,receivers,'the private receipt ports are short-lived');
+  });
+
+  test(`${relative}: simultaneous returns share only the in-flight public entrance`, async () => {
+    const worker = loadWorker(relative);
+    const requests = [];
+    worker.fetch = async (url,options) => {
+      requests.push([url.href,options.cache]);
+      return new Response('gate '+requests.length);
+    };
+    const request = {method:'GET',mode:'navigate',headers:new Headers()};
+    const [one,two,head]=await Promise.all([
+      worker.handle(request,'index.html'),worker.handle(request,'skills.html'),
+      worker.handle({...request,method:'HEAD'},'about.html')
+    ]);
+    assert.deepEqual(requests,[[origin+basePath+'index.html','no-store']]);
+    assert.equal(await one.text(),'gate 1');
+    assert.equal(await two.text(),'gate 1');
+    assert.equal(await head.text(),'');
+    assert.equal(one.headers.get('X-Portfolio-Locked'),'1');
+    assert.equal(two.headers.get('Cache-Control'),'no-store');
+    assert.equal(await (await worker.handle(request,'index.html')).text(),'gate 2');
+    const fetch = worker.fetch;
+    worker.fetch = async () => { throw Error('Offline'); };
+    const failed=await worker.handle(request,'index.html');
+    assert.equal(failed.status,503);
+    worker.fetch=fetch;
+    assert.equal(await (await worker.handle(request,'index.html')).text(),'gate 3');
+  });
+
   test(`${relative}: native model loads apply only to the eight canonical paths while unlocked`, async () => {
     const worker = loadWorker(relative);
     function dispatch(name, method = 'GET') {

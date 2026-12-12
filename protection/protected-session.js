@@ -63,7 +63,7 @@
       channel.port1.onmessage = event => {
         if (controller() !== worker) finish(new Error("Protected controller changed"));
         else if (!event.data?.ok) finish(new Error("Session unavailable"));
-        else finish(null, event.data);
+        else finish(null, type === "LOCK" ? event.ports?.[0] : event.data);
       };
       try { worker.postMessage({type}, [channel.port2]); } catch (error) { finish(error); }
     });
@@ -91,7 +91,7 @@
     if (forgetTarget) { pendingTarget = null; clickSequence++; }
   }
 
-  function returnToGate(target = pendingTarget, ended = true) {
+  function returnToGate(target = pendingTarget, ended = true, receipt) {
     stopHeartbeat();
     cover();
     if (redirecting) return;
@@ -110,6 +110,12 @@
     const navigate = () => {
       if (destination.href === location.href) location.reload();
       else location.replace(destination.pathname + destination.search + destination.hash);
+      // Signal only after the cover is active and the navigation has started.
+      // An older worker, a suspended page or a failed navigation still uses
+      // the existing forced return to the gate.
+      if (receipt) {
+        try { receipt.postMessage("RETURNING"); receipt.close(); } catch {}
+      }
     };
     // No credentials are stored. This timestamp only prevents an automatic
     // reload loop if a host accidentally serves the wrong bootstrap document.
@@ -206,7 +212,9 @@
   });
   navigator.serviceWorker?.addEventListener("controllerchange", () => { invalidateCheck(); verify(true); });
   navigator.serviceWorker?.addEventListener("message", event => {
-    if (event.source === controller() && event.data?.type === "LOCKED") returnToGate(null, false);
+    if (event.source && event.source === controller() && event.data?.type === "LOCKED") {
+      returnToGate(null, false, event.ports?.[0]);
+    }
   });
   const originalFetch = window.fetch;
   window.fetch = function(...args) {
@@ -232,8 +240,9 @@
       button.disabled = true;
       invalidateCheck(true);
       cover();
-      try { await ask("LOCK"); } catch {}
-      returnToGate(null, false);
+      let receipt;
+      try { receipt = await ask("LOCK"); } catch {}
+      returnToGate(null, false, receipt);
     }
     group.append(button);
     render();

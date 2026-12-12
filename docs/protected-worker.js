@@ -66,14 +66,33 @@ async function closeClients(port, requester) {
   // Capture the old documents before acknowledging the lock. A replacement
   // page may already be displaying a new challenge by the time we check back.
   const clients = (await self.clients.matchAll({type:"window", includeUncontrolled:true})).filter(inScope);
-  port.postMessage({ok:true});
+  // A fast page on a slow connection has already hidden its contents and
+  // requested the entrance, but can still have its old client ID after 100ms.
+  // Accept a receipt only from that window, on a one-use private port.
+  // This never changes the lock itself. The archive was cleared before
+  // notifying any window. Non-responders still get the original fallback.
+  const returning = new Set(), receipts = [];
+  function tell(target, message, id) {
+    if (typeof MessageChannel === "function") {
+      const {port1, port2} = new MessageChannel();
+      port1.onmessage = event => { if (event.data === "RETURNING") returning.add(id); };
+      receipts.push(port1);
+      try { target.postMessage(message, [port2]); return; }
+      catch { port2.close(); }
+    }
+    // One closing tab cannot interrupt notification of the remaining windows.
+    try { target.postMessage(message); } catch {}
+  }
+  tell(port, {ok:true}, requester);
   for (const client of clients) {
-    if (client.id !== requester) client.postMessage({type:"LOCKED"});
+    if (client.id !== requester) tell(client, {type:"LOCKED"}, client.id);
   }
   // A suspended tab may not react to the broadcast. Navigate only a document
   // from that snapshot that is still present and in the portfolio's scope.
   await new Promise(resolve => setTimeout(resolve, 100));
+  for (const receipt of receipts) receipt.close();
   await Promise.all(clients.map(async previous => {
+    if (returning.has(previous.id)) return;
     try {
       const client = await self.clients.get(previous.id);
       if (inScope(client)) await client.navigate(client.url);
@@ -184,11 +203,18 @@ a:hover { text-decoration: underline; } a:focus-visible { outline: 3px solid Can
   });
 }
 
+// All concurrent locked navigations use the very same public document.
+// Share only an in-flight request. Never persist a response or a failure.
+let entrance = null;
+async function fetchEntrance() {
+  const source = await fetch(new URL("index.html", base), {cache:"no-store", credentials:"same-origin"});
+  if (!source.ok) throw new Error("Gate unavailable");
+  return source.arrayBuffer();
+}
 async function gate(request, head) {
   try {
-    const source = await fetch(new URL("index.html", base), {cache:"no-store", credentials:"same-origin"});
-    if (!source.ok) throw new Error("Gate unavailable");
-    const body = head ? null : await source.arrayBuffer();
+    entrance ||= fetchEntrance().finally(() => { entrance = null; });
+    const body = await entrance;
     return response(body, 200, "text/html; charset=utf-8", head, {"X-Portfolio-Locked":"1"});
   } catch {
     return offlineGate(request, head);

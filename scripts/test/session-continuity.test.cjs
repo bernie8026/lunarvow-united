@@ -68,7 +68,7 @@ async function session({ idleAfter = 30000, initiallyHidden = false, readyState 
   class MessageChannel {
     constructor() {
       this.port1 = { close() {} };
-      this.port2 = { postMessage: data => queueMicrotask(() => this.port1.onmessage?.({ data })) };
+      this.port2 = { postMessage: (data,ports) => queueMicrotask(() => this.port1.onmessage?.({ data,ports })) };
     }
   }
   function worker() {
@@ -81,7 +81,8 @@ async function session({ idleAfter = 30000, initiallyHidden = false, readyState 
         if (now - this.lastEvent >= idleAfter) this.unlocked = false;
         this.lastEvent = now;
         if (message.type === 'LOCK') this.unlocked = false;
-        const reply = value => ports[0].postMessage({ ok: true, unlocked: value });
+        const reply = value => ports[0].postMessage({ ok: true, unlocked: value },
+          message.type === 'LOCK' && this.receipt ? [this.receipt] : undefined);
         if (message.type === 'STATE' && this.hold) this.pending.push(reply);
         else reply(this.unlocked);
       },
@@ -299,6 +300,29 @@ test('explicit lock cancels a pending click and heartbeat and does not label it 
   assert.equal(page.timers.size, 0);
   assert.equal(worker.unlocked, false);
   assert(page.messages.includes('LOCK'));
+});
+
+test('only an active controller receives the return receipt after the cover and navigation', async () => {
+  for (const path of ['request','broadcast']) {
+    const page=await session();
+    const source=page.serviceWorker.controller;
+    const sent=[];
+    const port={
+      postMessage: message => sent.push([message,page.classes.has('portfolio-session-checking'),page.navigation.length]),
+      close: () => sent.push('closed')
+    };
+    const notice={data:{type:'LOCKED'},ports:[port]};
+    page.emit('worker','message',{...notice,source:page.worker()});
+    assert.deepEqual(sent,[]);
+    assert.deepEqual(page.navigation,[]);
+    if (path==='request') {
+      source.receipt=port;
+      await page.footer.querySelector().handlers.click();
+    } else page.emit('worker','message',{...notice,source});
+    await page.flush();
+    assert.deepEqual(sent,[['RETURNING',true,1],'closed']);
+    assert.equal(page.heartbeatCount(),0);
+  }
 });
 
 test('external, credential-bearing and out-of-scope links never become gate destinations', async () => {
