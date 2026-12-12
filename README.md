@@ -92,8 +92,8 @@ The eight main navigation destinations remain direct links. The Projects entry
 has no added arrow or category drawer. Every page has the same always-visible
 five-column footer directory, following the grouped sitemap layout of Queen's
 College (https://www.qc.edu.hk/). Headings group profile, work and learning,
-projects, equipment references and contact links. It uses the existing cool blue
-palette, becomes three columns on tablets and two on phones, and follows all
+projects, equipment references and contact links. It follows the chapter palette,
+becomes three columns on tablets and two on phones, and follows all
 seven languages. Shared source files are `public/assets/footer-content.js` and
 `public/assets/footer-directory.css`; links use the existing navigation router.
 
@@ -110,6 +110,24 @@ The existing eleven-page portfolio and encrypted publication
 workflow remain in place.
 
 ### Post-unlock interface improvements
+
+The screen styles beneath `/* Portfolio minimal */` in
+`protection/assets/industrial.css` use the About page's typography and spacing
+across ten portfolio pages. The shell uses system fonts, black or white
+reading surfaces, blue actions, and responsive layouts. The homepage opens
+with a centred introduction followed by the web project. The Experience film
+is presented in monochrome, with the animated text decoration switched off.
+These styles leave the print layout and the nested archive alone.
+
+Chapter 04 (Skills) retains the Endfield interface, including its rail, footer
+and loading visuals. Keep every new rule scoped to the relevant pages. Run
+`node scripts/verify-minimal.cjs` to compare the Skills component styles before
+and after the new rules in light and dark modes on narrow and wide screens.
+The UI clarity suite also runs this check.
+
+The public HTML files in `docs/`, including `skills.html`, are copies of a
+single sign-in screen. Edit `protection/index.html` and regenerate all copies
+together. Changes to that screen do not edit the encrypted Skills chapter.
 
 `protection/assets/protected-ui.js` is a small, generic presentation module.
 The worker injects it after the session guard only into decrypted HTML; the
@@ -159,10 +177,8 @@ recoloured cyber blue with a six-second scan, displaced slices and optical echoe
 The video body and poster are preloaded before entry; muted playback pauses
 outside the viewport, on the global motion control, or with reduced motion.
 Private media supports byte ranges without entering persistent browser storage.
-Headings and key labels also use brief blue signal slices and scanning echoes
-on entry, every six seconds in view, and on hover or keyboard focus. The original
-translated text remains readable and is announced once; pause, reduced motion,
-offscreen content and page disposal stop and reset these effects.
+The underlying chapter retains its original motion controls, translated text
+and accessibility labels.
 
 The encrypted archive uses AES-256-GCM with a fresh IV on every build and a
 random 256-bit archive key independent of login. The authentication service
@@ -313,7 +329,7 @@ in `protection/assets/liverpool-liver-bird-*` and their `docs/assets/` mirrors.
 The helper embeds the same public SVG in a data URI so already-unlocked browsers
 can display the emblem with their existing worker's asset boundary.
 
-The public unlock shell embeds the same Liver bird in its header, loading orbit
+The public unlock shell embeds the same Liver bird in its header, loading screen
 and favicon. All public HTML route aliases are rendered from the gate template;
 the embedded image works with already-installed locked workers without adding
 a bootstrap asset or changing authentication.

@@ -64,11 +64,13 @@ async function run() {
         const state = await heading.evaluate(node => {
           const hero = node.closest('.ref-hero');
           return { weight: Number(getComputedStyle(node).fontWeight), surface: getComputedStyle(node.closest('.ref-chapter')).backgroundColor,
-            illustration: getComputedStyle(hero.querySelector('.ref-stem-hero-grid > div'), '::after').backgroundImage,
+            plate: getComputedStyle(hero.querySelector('.ref-stem-hero-grid > div'), '::after').content,
+            product: hero.querySelector('.ref-stem-product img').getBoundingClientRect().width,
             columns: getComputedStyle(hero.querySelector('.ref-stem-hero-grid')).gridTemplateColumns.split(' ').length };
         });
-        assert(state.weight >= 700, 'industrial title retains its hierarchy after chapter CSS is loaded');
-        assert.match(state.illustration, /stem-plate\.svg/, 'STEM artwork survives the late reference rules');
+        assert(state.weight >= 700, 'STEM title retains its hierarchy after chapter CSS is loaded');
+        assert.equal(state.plate, 'none', 'decorative stencil stays off the product page');
+        assert(state.product > 0, 'actual drone photography retains its place');
         assert.equal(state.columns, width > 900 ? 2 : 1, 'STEM switches from two columns to one');
         assert.notEqual(state.surface, 'rgba(0, 0, 0, 0)');
         palettes.add(state.surface);
@@ -102,7 +104,7 @@ async function run() {
     assert(await key.evaluate(n => n.matches(':focus-visible') && parseFloat(getComputedStyle(n).outlineWidth) >= 1), 'keyboard focus is visible');
     await checkWidth(page, 'mobile gate');
     assert.deepEqual(errors, []);
-    console.log('Industrial STEM cascade, both palettes, responsive navigation and locked gate verified on public fixtures.');
+    console.log('Minimal STEM cascade, both palettes, responsive navigation and locked gate verified on public fixtures.');
   } finally { await browser.close(); }
 }
 

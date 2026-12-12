@@ -79,8 +79,8 @@ async function equipmentReadingSpace(page) {
   const summary = chapter.locator('.ref-credits summary');
   await page.evaluate(() => window.__fixtureLanguage('zh-HK'));
   const colours = {
-    dark: ['rgb(7, 14, 25)', 'rgb(240, 245, 250)', 'rgb(44, 208, 233)', 'rgb(7, 13, 24)'],
-    light: ['rgb(244, 248, 252)', 'rgb(16, 35, 51)', 'rgb(0, 110, 140)', 'rgb(242, 248, 252)'],
+    dark: ['rgb(0, 0, 0)', 'rgb(245, 245, 247)', 'rgb(41, 151, 255)', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(28, 28, 30)'],
+    light: ['rgb(255, 255, 255)', 'rgb(29, 29, 31)', 'rgb(0, 102, 204)', 'rgb(255, 255, 255)', 'rgb(255, 255, 255)', 'rgb(245, 245, 247)'],
   };
   for (const [theme, expected] of Object.entries(colours)) {
     await page.evaluate(theme => { document.body.dataset.theme = document.documentElement.dataset.theme = theme; }, theme);
@@ -89,7 +89,7 @@ async function equipmentReadingSpace(page) {
       getComputedStyle(root.querySelector('.ref-light-notes h4')).color,
       getComputedStyle(root.querySelector('.ref-light-index')).color, getComputedStyle(document.body).backgroundColor,
       getComputedStyle(document.querySelector('.masthead')).backgroundColor, getComputedStyle(document.querySelector('.footer')).backgroundColor]);
-    assert.deepEqual(actual, [...expected, 'rgb(247, 251, 255)', 'rgb(242, 248, 252)'], 'equipment preserves the original ' + theme + ' palette');
+    assert.deepEqual(actual, expected, 'equipment matches the shared ' + theme + ' palette');
   }
   await summary.click();
   for (const [width, cap] of [[320, null], [569, null], [1024, 500], [1440, null]]) {
@@ -304,9 +304,9 @@ async function run() {
         languageContent.add(copy.join('|'));
         if (lang === 'zh-HK') {
           // The real late-loaded chapter styles must not bring back a separate theme.
-          for (const [theme, bodyColour, chapterColour] of [
-            ['dark', 'rgb(7, 13, 24)', 'rgb(7, 14, 25)'],
-            ['light', 'rgb(242, 248, 252)', 'rgb(244, 248, 252)'],
+          for (const [theme, bodyColour] of [
+            ['dark', 'rgb(0, 0, 0)'],
+            ['light', 'rgb(255, 255, 255)'],
           ]) {
             await page.evaluate(theme => { document.body.dataset.theme = document.documentElement.dataset.theme = theme; }, theme);
             const styles = await page.locator('[data-reference-media]').evaluate(chapter => ({
@@ -314,7 +314,7 @@ async function run() {
               chapter: getComputedStyle(chapter).backgroundColor,
               rail: getComputedStyle(document.querySelector('.masthead')).backgroundColor,
             }));
-            assert.deepEqual(styles, {body: bodyColour, chapter: chapterColour, rail: 'rgb(247, 251, 255)'}, name + '/' + theme + ' matches the portfolio palette');
+            assert.deepEqual(styles, {body: bodyColour, chapter: bodyColour, rail: bodyColour}, name + '/' + theme + ' matches the portfolio palette');
           }
         }
         for (const width of [320, 1440]) {

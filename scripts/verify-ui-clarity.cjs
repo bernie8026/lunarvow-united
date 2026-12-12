@@ -132,13 +132,16 @@ async function featureCards(page) {
   assert.equal(translations.size, locales.length, 'each locale has its own follow-up text');
 }
 (async()=>{
+  await require('./verify-minimal.cjs').run();
+  const themeSheet=fs.readFileSync(path.join(root,'protection/assets/industrial.css'),'utf8');
   const server=http.createServer((request,response)=>{
     const name=new URL(request.url,'http://fixture.test').pathname;
     if(name==='/favicon.ico'){response.writeHead(204);response.end();return;}
     const target=name==='/index.html'?['scripts/test/fixtures/portfolio-ui.html','text/html; charset=utf-8']:name==='/assets/protected-ui.js'?['protection/assets/protected-ui.js','text/javascript; charset=utf-8']:null;
     if(!target){response.writeHead(404);response.end('Not found');return;}
     response.writeHead(200,{'Content-Type':target[1],'Cache-Control':'no-store'});
-    response.end(fs.readFileSync(path.join(root,target[0])));
+    const source=fs.readFileSync(path.join(root,target[0]),'utf8');
+    response.end(name==='/index.html'?source.replace('</head>',()=>'<style>'+themeSheet+'</style></head>'):source);
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
