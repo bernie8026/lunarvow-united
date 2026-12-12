@@ -529,6 +529,30 @@ async function sectionsAfterLoad(page, base) {
     release();
     await page.unroute(pattern, pause);
   }
+  // A browser can preserve just the first line of a linked section after
+  // verification. Reproduce that late offset on a short, wide phone.
+  await page.setViewportSize({ width:667, height:375 });
+  await page.addInitScript(() => {
+    if (location.hash !== '#reading-start') return;
+    window.addEventListener('load', () => {
+      const main = document.querySelector('main');
+      const target = document.createElement('section');
+      target.id = 'reading-start';
+      target.textContent = 'Linked section';
+      target.style.cssText = 'margin-top:130vh; min-height:150vh';
+      main.append(target);
+      requestAnimationFrame(() => {
+        window.scrollBy({top:target.getBoundingClientRect().top - innerHeight + 55, behavior:'instant'});
+        window.__initialSectionTop = target.getBoundingClientRect().top;
+      });
+    }, {once:true});
+  });
+  await page.goto(base + 'about.html#reading-start');
+  await frame(page);
+  await frame(page);
+  const position = await page.evaluate(() => [window.__initialSectionTop, document.querySelector('#reading-start').getBoundingClientRect().top]);
+  assert(Math.abs(position[0] - 320) <= 1, 'only the first line was visible');
+  assert(position[1] >= -1 && position[1] < 180, 'a deep link exposes enough room to begin reading');
   await page.setViewportSize({width:1440, height:1000});
 }
 

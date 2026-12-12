@@ -188,7 +188,11 @@
       if (node && main.contains(node) && node.getClientRects().length) {
         const target = node.matches(".sr-only") ? node.parentElement : node;
         const bounds = target.getBoundingClientRect();
-        if (bounds.top < headerHeight() - 1 || bounds.top >= window.innerHeight - 48 || scrollY < 1) {
+        // A single visible line at the lower edge is not a useful landing
+        // position, especially on a landscape phone after verification.
+        const header = Math.max(0, headerHeight());
+        const halfway = header + Math.max(0, window.innerHeight - header) / 2;
+        if (bounds.top < header - 1 || bounds.top > halfway || scrollY < 1) {
           target.scrollIntoView({block:target.matches("input, button") ? "center" : "start", behavior:"instant"});
         }
         // WebKit can miss the sticky header's scroll padding on a route swap.
