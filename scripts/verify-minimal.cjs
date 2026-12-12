@@ -11,6 +11,14 @@ const loading = read('transition-loading.css');
 const boundary = industrial.indexOf('/* Portfolio minimal */');
 const pages = ['index', 'about', 'experience', 'education', 'projects', 'photography', 'equipment', 'stem', 'contact', 'sitemap'];
 
+const projects = `<main id="main">
+    <div class="showcase-stage"><div class="showcase-panel is-active"><div class="showcase-art">
+      <div class="showcase-depth"><div class="showcase-flight"><img alt="Sample" width="140" height="90"
+        src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='90'/%3E"></div></div>
+      <span class="showcase-watermark" aria-hidden="true">01</span>
+    </div></div></div>
+</main>`;
+
 const skills = `
   <header class="masthead"><nav class="main-nav" id="main-nav">
     <a aria-current="page"><span class="nav-index">04</span><span>Page</span></a>
@@ -30,7 +38,7 @@ const skills = `
     </div>`).join('')}`;
 
 function render(page, theme, name, css = industrial) {
-  const shell = name === 'skills' ? skills : '<main id="main"><h1>Page</h1></main>';
+  const shell = name === 'skills' ? skills : name === 'projects' ? projects : '<main id="main"><h1>Page</h1></main>';
   const body = name ? `<body data-page="${name}" data-theme="${theme}">${shell}</body>` : '<body data-protected-gate></body>';
   return page.setContent(`<!doctype html><html data-theme="${theme}"><head>
     <style>${css}</style><style>${loading}</style></head>${body}</html>`);
@@ -80,6 +88,10 @@ async function run() {
         assert(!gate.ink && !gate.bg, `Minimal palette leaked into the gate at ${label}`);
         for (const name of pages) {
           await render(page, theme, name);
+          if (name === 'projects') {
+            assert(await page.locator('.showcase-flight img').isVisible(), 'project artwork remains visible');
+            assert(await page.locator('.showcase-watermark').isHidden(), 'only the decorative number is hidden');
+          }
           const colors = await page.evaluate(palette);
           assert(colors.ink && colors.bg, `Missing minimal palette on ${name} ${label}`);
           checkNeutral(colors.text, theme === 'dark', `${name} ${label} text`);

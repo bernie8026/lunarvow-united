@@ -74,6 +74,14 @@ async function desktopRail(page,width,height,label){
 async function quickRailClicks(page) {
   // A locator click waits for the target to settle. A real click on the
   // collapsed rail can land during the very first frame of the expansion.
+  const initialLanguage=await page.locator('html').getAttribute('lang');
+  for (const expected of ['light','dark']) {
+    await collapseRail(page);
+    const rect=await page.locator('.theme-toggle').boundingBox();
+    await page.mouse.click(rect.x+rect.width/2,rect.y+rect.height/2);
+    assert.equal(await page.locator('body').getAttribute('data-theme'),expected,'appearance stays under the pointer');
+    assert.equal(await page.locator('html').getAttribute('lang'),initialLanguage,'theme click does not change language');
+  }
   for (const locale of ['zh-HK','ru']) {
     await page.locator('.masthead').hover({position:{x:42,y:40}});
     await railWidth(page,224);

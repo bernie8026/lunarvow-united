@@ -607,6 +607,15 @@ html body[data-page] #main .ref-credits summary {
       & :is(.theme-toggle,.menu-toggle) {background:var(--ap-surface);border-color:transparent;color:var(--ap-ink);border-radius:50%}
       & :is(a,button):focus-visible {outline:2px solid var(--ap-blue);outline-offset:1px}
     }
+    /* The appearance button occupies the same bottom-left slot before and
+       after pointer entry. Language choices expand into the adjacent column. */
+    @media(min-width:1001px) and (hover:hover) and (pointer:fine) {
+      &[data-portfolio-clarity] .masthead:is(:hover,:has(:focus-visible)) .header-tools {
+        display:grid;grid-template-columns:51px minmax(0,1fr);grid-template-rows:42px 32px;gap:8px 2px;
+        & .theme-toggle {grid-area:2/1;justify-self:center;align-self:end}
+        & .languages {grid-area:1/2/3/3;width:100%;justify-content:center;align-self:center;min-width:0}
+      }
+    }
     @media (max-width:1000px) {
       & .masthead .main-nav {background:var(--ap-bg)}
     }
@@ -722,6 +731,9 @@ html body[data-page] #main .ref-credits summary {
     & :is(.home-lunar,.home-feature-grid,.home-hero-carousel,.home-learning) {
       width:calc(100% - 2 * var(--spread));max-width:100rem;margin:0 auto var(--spread);
     }
+    /* Keep project copy legible at the lower edge of the viewport, even
+       when the old scroll animation has only just started. */
+    & :is(.home-section-copy,.home-feature-description,.home-caption,.home-browser,.navigation-row) {opacity:1!important}
     & .home-section-copy {padding:0;max-width:42rem;margin-inline:auto;min-width:0;text-align:center}
     & .home-section-copy h2 {font:650 var(--ap-subhead)/1.12 var(--ap-font);letter-spacing:-.035em;color:var(--ap-ink);margin:.25em auto}
     & .home-feature-line {font:550 clamp(1.1rem,1.8vw,1.5rem)/1.4 var(--ap-font);color:var(--ap-ink);margin:12px auto}
@@ -796,6 +808,7 @@ html body[data-page] #main .ref-credits summary {
     --work-paper:var(--ap-bg);--work-ink:var(--ap-ink);--work-copy:var(--ap-muted);--work-line:var(--ap-line);
     --work-accent:var(--ap-blue);--work-blue:var(--ap-blue);--work-cyan:var(--ap-blue);
     background:var(--ap-bg);color:var(--ap-ink);
+    display:flow-root;
     & .work-hero {
       margin:clamp(10px,2vw,32px);padding:clamp(30px,5vw,72px);min-height:clamp(490px,65svh,760px);
       background:#000;color:#f5f5f7;border:0;border-radius:var(--ap-radius);overflow:hidden;
@@ -857,7 +870,7 @@ html body[data-page] #main .ref-credits summary {
       color:#fff;background:#121213;isolation:isolate;overflow:clip;border-radius:var(--ap-radius);
       max-width:100rem;margin-inline:auto;width:calc(100% - clamp(24px,3.5vw,56px));
     }
-    & :is(.showcase-watermark,.showcase-flight,.showcase-focus,.showcase-diamond) {display:none}
+    & :is(.showcase-watermark,.showcase-focus,.showcase-diamond) {display:none}
     & .showcase-art::after {background:none}
     & .showcase-title {font:650 var(--ap-heading)/1.06 var(--ap-font);letter-spacing:-.045em;color:white;text-shadow:none}
     & :is(.showcase-credit,.showcase-summary,.showcase-skills,.showcase-category,.showcase-position,.showcase-tab-name) {
@@ -899,7 +912,11 @@ html body[data-page] #main .ref-credits summary {
   }
 
   html body[data-page="sitemap"] #main {
-    & .sitemap-root {background:var(--ap-surface);border:0;border-radius:18px;color:var(--ap-ink)}
+    & .sitemap-root {
+      padding:22px clamp(16px,2.5vw,38px);background:var(--ap-surface);border:0;border-radius:18px;color:var(--ap-ink);
+      & h2 {font:600 1rem/1.45 var(--ap-font);color:var(--ap-ink);letter-spacing:0}
+      & p {font-size:.9375rem;line-height:1.55;color:var(--ap-muted)}
+    }
     & .sitemap-grid {gap:0 4%;border:0}
     & .sitemap-grid .sitemap-entry {
       border:0;border-bottom:1px solid var(--ap-line);border-radius:0;box-shadow:none;
@@ -907,7 +924,8 @@ html body[data-page] #main .ref-credits summary {
       &:is(:hover,:focus-visible) {background:var(--ap-surface);color:var(--ap-blue);box-shadow:none}
       & :is(.row-number,code,small) {color:var(--ap-muted);font-family:var(--ap-font);letter-spacing:0}
       & .row-number {font-size:.875rem;font-variant-numeric:tabular-nums}
-      & strong {font:570 1.125rem/1.4 var(--ap-font)}
+      & h3 {font:570 1.25rem/1.4 var(--ap-font);opacity:1!important}
+      & p {font-size:.9375rem;color:var(--ap-muted)}
       & .portfolio-arrow {color:var(--ap-blue)}
     }
   }
@@ -1002,6 +1020,11 @@ html body[data-page] #main .ref-credits summary {
     }
     & .room-product-viewport {border:0;background:var(--ap-surface);border-radius:var(--ap-radius)}
     & .room-glass-button {border-radius:999px}
+    & :is(.room-exhibition-intro h2,.room-product-name,.gear-heading h2,.gear-flash-copy h2) {
+      color:var(--ap-ink);font:640 var(--ap-subhead)/1.15 var(--ap-font);letter-spacing:-.035em;
+    }
+    & .room-hotspot[aria-pressed="true"] {color:white;background:var(--ap-action);border-color:white;box-shadow:0 0 0 4px #0071e333}
+    & .room-feature-list button[aria-pressed="true"] {color:var(--ap-blue);border-color:var(--ap-blue)}
     & :is(.room-feature-number,.gear-spec-grid dt,.ref-light-index,.ref-light-notes h4) {font-family:var(--ap-font)}
     & .ref-equipment {border:0;margin-block:0}
     & .ref-equipment .ref-grid {gap:clamp(1.5rem,3cqi,2.75rem);margin-top:clamp(2rem,4cqi,3rem)}
@@ -1022,6 +1045,7 @@ html body[data-page] #main .ref-credits summary {
     & .ref-stem-hero-grid>div:first-child {display:block}
     & .ref-stem-hero-title:lang(zh) {word-break:keep-all}
     & .flight-workshop-jump {
+      margin-top:1.25rem;
       color:white;background:var(--ap-action);border:0;
       &:hover {background:#06c}
     }
