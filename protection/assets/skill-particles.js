@@ -80,7 +80,12 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     const task = (async () => {
       const response = await fetch(url, { signal: controller.signal, priority });
       if (!response.ok) throw Error('Particle model unavailable');
-      const stream = response.body.pipeThrough(new DecompressionStream('gzip'));
+      // Keep the cancellable network transfer separate from decompression.
+      // Each packed object is under 300 KiB. A quick departure can stop it
+      // before the browser allocates the larger point and component buffers.
+      const packed = await response.blob();
+      if (stopped) throw Error('Scene disposed');
+      const stream = packed.stream().pipeThrough(new DecompressionStream('gzip'));
       return decode(await new Response(stream).arrayBuffer());
     })();
     loads.set(index, task);

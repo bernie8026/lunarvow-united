@@ -4,6 +4,7 @@
 // locked again; neither a key nor a decrypted response enters persistent storage.
 const base = new URL(self.registration.scope);
 const sessionAsset = new URL("protected-session.js?v=human-1", base);
+const packedModel = /^assets\/skills-0[1-8]\.bin$/;
 const bootstrap = new Set([
   "protected-worker.js", "protected-unlock.js", "protected-session.js", "assets/protected-ui.js", "assets/industrial.css", "assets/transition-loading.css",
   "assets/portfolio-finder.js", "assets/portfolio-tools.css",
@@ -295,7 +296,7 @@ async function handle(request, path) {
   // Legacy entry links still resolve through the gate, even in an active session.
   if (path === "unlock.html") return gate(request, head);
   if (files !== null) {
-    if (/^assets\/skills-0[1-8]\.bin$/.test(path)) return fetch(request);
+    if (packedModel.test(path)) return fetch(request);
     const file = files.get(path);
     if (!file) return response("Not found", 404, "text/plain; charset=utf-8", head);
     if (/^(?:audio|video)\//i.test(file.type)) return mediaResponse(request, file, head);
@@ -358,5 +359,10 @@ self.addEventListener("fetch", event => {
   // public films. Rebuilding a no-cors request can discard its Range header.
   // All other media still requires the in-memory archive and mediaResponse.
   if (bootstrap.has(path) && path.endsWith(".mp4")) return;
+  // While unlocked, allow the browser to cancel an in-flight model request
+  // when its chapter closes. Forwarding a cancelled stream through respondWith
+  // produces a spurious network failure in Firefox. Locked requests still go
+  // through handle(), as do HEAD requests and all non-canonical paths.
+  if (files !== null && request.method === "GET" && packedModel.test(path) && url.pathname === base.pathname + path) return;
   event.respondWith(path === null ? Promise.resolve(response("Not found", 404, "text/plain; charset=utf-8", request.method === "HEAD")) : handle(request, path));
 });

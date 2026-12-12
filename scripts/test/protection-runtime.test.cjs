@@ -84,6 +84,27 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.deepEqual(navigated, ['suspended']);
   });
 
+  test(`${relative}: native model loads apply only to the eight canonical paths while unlocked`, async () => {
+    const worker = loadWorker(relative);
+    function dispatch(name, method = 'GET') {
+      let response;
+      const request = new Request(origin + basePath + name, {method});
+      worker.self.listeners.fetch({request,respondWith(value) { response = value; }});
+      return response;
+    }
+    const models = Array.from({length:8}, (_,i) => 'assets/skills-0'+(i+1)+'.bin?v=2');
+    for (const name of models) assert.equal((await dispatch(name)).status,401);
+    worker.fixtureFiles = [{path:'index.html',type:'text/html',data:new TextEncoder().encode('<main></main>').buffer}];
+    vm.runInContext('files = receiveFiles(fixtureFiles)',worker);
+    for (const name of models) assert.equal(dispatch(name),undefined);
+    assert(await dispatch(models[0],'HEAD'));
+    for (const name of ['assets/skills-00.bin','assets/skills-09.bin','assets/other.bin']) {
+      assert.equal((await dispatch(name)).status,404);
+    }
+    vm.runInContext('files = null',worker);
+    for (const name of models) assert.equal((await dispatch(name)).status,401);
+  });
+
   test(`${relative}: reuse matched router styles and registered document controls only`, async () => {
     const worker = loadWorker(relative);
     const path = 'assets/navigation.js';
