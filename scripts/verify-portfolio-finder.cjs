@@ -92,6 +92,31 @@ async function verifyFinder(browser, url) {
       assert.equal(await result.count(), 0);
     }
     assert.equal(titles.size, 7);
+    // A short landscape screen at 200% text used to leave a 32px scroll
+    // port for links taller than 90px. Exercise both ends of the menu.
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    for (const [width, height] of [[320,568], [480,320], [568,320], [624,320], [741,390]]) {
+      await page.setViewportSize({width,height});
+      const toggle = page.locator('.menu-toggle');
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+      const links = page.locator('#main-nav a');
+      for (let i = 0; i < await links.count(); i++) {
+        await page.keyboard.press('Tab');
+        assert(await links.nth(i).evaluate(link => {
+          const item = link.getBoundingClientRect(), box = link.closest('nav').getBoundingClientRect();
+          const toolbar = document.querySelector('.menu-toggle').getBoundingClientRect();
+          const hit = document.elementFromPoint(item.x+item.width/2, item.y+item.height/2);
+          return document.activeElement === link && link.contains(hit) && toolbar.top >= 0 &&
+            item.top >= box.top-1 && item.bottom <= Math.min(innerHeight, box.bottom)+1 &&
+            item.height >= 44 && document.documentElement.scrollWidth <= innerWidth+1;
+        }), 'entire active link '+(i+1)+' visible at '+width+'px with large text');
+      }
+      await toggle.tap();
+    }
+    await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
+    await page.setViewportSize({width:360,height:780});
     await tapSearch();
     await input.fill('studio flash');
     assert.equal(await result.count(), 1);

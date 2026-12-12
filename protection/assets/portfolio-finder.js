@@ -207,6 +207,17 @@
     const abort = new AbortController();
     const on = (target, type, callback, options = {}) =>
       target?.addEventListener(type, callback, { ...options, signal: abort.signal });
+    // Engines may consider a sliver of a focused link visible. Keep the
+    // entire label in view without moving the toolbar or the page behind it.
+    if (fits) on(nav, "focusin", event => {
+      const link = event.target.closest("a");
+      if (!link?.matches(":focus-visible") || menu.getAttribute("aria-expanded") !== "true" ||
+          !menu.offsetWidth || nav.scrollHeight <= nav.clientHeight) return;
+      const box = nav.getBoundingClientRect(), item = link.getBoundingClientRect();
+      const distance = item.top < box.top + 3 ? item.top - box.top - 3 :
+        item.bottom > box.bottom - 3 ? item.bottom - box.bottom + 3 : 0;
+      if (distance) nav.scrollTop += distance;
+    });
     // Supply full spoken names for abbreviated labels. Existing names supplied
     // by the document or its language controls remain authoritative.
     const labels = [];
