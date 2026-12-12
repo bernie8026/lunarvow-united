@@ -3,6 +3,7 @@
 // The decrypted site lives only in this worker's memory. A stopped worker starts
 // locked again; neither a key nor a decrypted response enters persistent storage.
 const base = new URL(self.registration.scope);
+const sessionAsset = new URL("protected-session.js?v=human-1", base);
 const bootstrap = new Set([
   "protected-worker.js", "protected-unlock.js", "protected-session.js", "assets/protected-ui.js", "assets/industrial.css", "assets/transition-loading.css",
   "assets/portfolio-finder.js", "assets/portfolio-tools.css",
@@ -193,6 +194,55 @@ async function gate(request, head) {
   }
 }
 
+// The earlier page router moves every stylesheet on every visit. WebKit
+// unloads and refetches those sheets, briefly exposing the default layout.
+// Adapt only its two known statements, leaving other editions untouched.
+function fitPortfolioRouter(bytes) {
+  const source = new TextDecoder().decode(bytes);
+  if (!source.includes("function applyHead(parsed, styles)") ||
+      !source.includes("const keep = new Set(styles);") ||
+      !source.includes("window.PORTFOLIO_PAGES =") ||
+      !source.includes("function assetURL(value)")) return bytes;
+  const reorder = `document.querySelectorAll('link[rel="stylesheet"]').forEach(link => { link.media = keep.has(link) ? "all" : "not all"; });
+    styles.forEach(link => document.head.append(link));`;
+  const stable = `document.querySelectorAll('link[rel="stylesheet"]').forEach(link => {
+      const active = keep.has(link);
+      if (active && link.media === "not all") link.media = "all";
+      if (link.sheet) {
+        if (link.sheet.disabled === active) link.sheet.disabled = !active;
+      } else if (!active && link.media !== "not all") link.media = "not all";
+    });
+    {
+      let before = null;
+      for (let i = styles.length - 1; i >= 0; i--) {
+        const link = styles[i];
+        if (link.parentNode !== document.head || (before && !(link.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_FOLLOWING))) {
+          document.head.insertBefore(link, before);
+        }
+        before = link;
+      }
+    }`;
+  let result = source.replace(reorder, stable);
+
+  // The first router predates the document-level session module. It needs
+  // the existing registration to attach the lock button to a replaced footer.
+  // A new script always goes through the router's original assetURL check.
+  const strict = '!url.pathname.startsWith(root.pathname + "assets/")) throw new Error("Unexpected page asset")';
+  const lookup = `[...parsed.querySelectorAll('script[src]')].map(script => assetURL(script.getAttribute("src")))`;
+  if (source.includes(strict) && source.includes("const loadedScripts = new Set(") &&
+      source.includes("const modules = new Map(") && source.includes("modules.get(src)")) {
+    const existing = `[...parsed.querySelectorAll('script[src]')].map(script => {
+        const value = script.getAttribute("src");
+        const registered = ${JSON.stringify(sessionAsset.href)};
+        if (value === ${JSON.stringify(sessionAsset.pathname + sessionAsset.search)} &&
+            loadedScripts.has(registered) && modules.has(registered)) return registered;
+        return assetURL(value);
+      })`;
+    result = result.replace(lookup, () => existing);
+  }
+  return result === source ? bytes : result;
+}
+
 // Adapt only the original, fixed-budget point renderer in the existing
 // publication. Keep the source private and leave other renderer versions alone.
 function fitSkillScene(bytes) {
@@ -250,6 +300,7 @@ async function handle(request, path) {
     if (!file) return response("Not found", 404, "text/plain; charset=utf-8", head);
     if (/^(?:audio|video)\//i.test(file.type)) return mediaResponse(request, file, head);
     let body = file.data;
+    if (!head && path === "assets/navigation.js") body = fitPortfolioRouter(body);
     if (!head && path === "assets/skills-lore-scene.js") body = await skillsRenderer(body);
     if (/\.html$/i.test(path) || /^text\/html(?:;|$)/i.test(file.type)) {
       const source = new TextDecoder("utf-8", {fatal:true}).decode(body);
@@ -261,7 +312,7 @@ async function handle(request, path) {
       const skills = path === "skills.html";
       const portfolio = shells.has(path) && path !== "404.html" && path !== "unlock.html";
       const pictures = ["index.html","photography.html","equipment.html","stem.html"].includes(path);
-      const session = `<script src="${new URL("protected-session.js", base).pathname}?v=human-1" defer></script>`;
+      const session = `<script src="${sessionAsset.pathname + sessionAsset.search}" defer></script>`;
       // Install the history guard before the deferred router. Window-level
       // popstate listeners can otherwise process the same traversal twice.
       // Leave unrelated documents and unrecognised script names alone.

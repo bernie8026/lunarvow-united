@@ -84,6 +84,84 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.deepEqual(navigated, ['suspended']);
   });
 
+  test(`${relative}: reuse matched router styles and registered document controls only`, async () => {
+    const worker = loadWorker(relative);
+    const path = 'assets/navigation.js';
+    const request = { method:'GET' };
+    assert.equal((await worker.handle(request, path)).status, 401);
+    const fixture = `const modules = new Map();
+const loadedScripts = new Set();
+window.PORTFOLIO_PAGES = {};
+function assetURL(value) {
+  const url = new URL(value, root);
+  if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname + "assets/")) throw new Error("Unexpected page asset");
+  return url.href;
+}
+function register(src) { modules.set(src, true); return modules.get(src); }
+function mark(src) { loadedScripts.add(src); }
+function resources(parsed) {
+  return [...parsed.querySelectorAll('script[src]')].map(script => assetURL(script.getAttribute("src")));
+}
+function applyHead(parsed, styles) {
+    const keep = new Set(styles);
+    document.querySelectorAll('link[rel="stylesheet"]').forEach(link => { link.media = keep.has(link) ? "all" : "not all"; });
+    styles.forEach(link => document.head.append(link));
+}`;
+    const file = (path, source) => ({path,type:path.endsWith('.html') ? 'text/html' : 'text/javascript',
+      data:new TextEncoder().encode(source).buffer});
+    async function serve(source) {
+      worker.fixtureFiles = [file('index.html','<main></main>'), file(path,source), file('assets/other.js',source)];
+      vm.runInContext('files = receiveFiles(fixtureFiles)', worker);
+      return (await worker.handle(request, path)).text();
+    }
+    const otherEdition = fixture.replace('function applyHead(', 'function applyDifferentHead(');
+    assert.equal(await serve(otherEdition), otherEdition);
+    const source = await serve(fixture);
+    assert.equal(await (await worker.handle(request,'assets/other.js')).text(), fixture);
+    const root = new URL(origin + basePath);
+    const links = [];
+    let moves = 0;
+    const head = {
+      insertBefore(link, before) {
+        moves++;
+        links.splice(links.indexOf(link), 1);
+        links.splice(before ? links.indexOf(before) : links.length, 0, link);
+      }
+    };
+    for (const name of ['shared','detail','entry','late']) links.push({
+      name, parentNode:head, media:'', sheet:{disabled:false},
+      compareDocumentPosition(other) { return links.indexOf(other) > links.indexOf(this) ? 4 : 2; },
+    });
+    const [shared,detail,entry,late] = links;
+    late.media = 'not all';
+    const router = vm.createContext({ URL, root, window:{}, Node:{DOCUMENT_POSITION_FOLLOWING:4},
+      document:{head,querySelectorAll:() => links} });
+    vm.runInContext(source,router);
+    router.applyHead(null,[shared,detail]);
+    assert.equal(moves,0);
+    assert.equal(entry.sheet.disabled,true);
+    assert.equal(detail.sheet.disabled,false);
+    router.applyHead(null,[shared,late,entry]);
+    assert.equal(moves,1);
+    assert.deepEqual(links.filter(n => !n.sheet.disabled).map(n => n.name),['shared','late','entry']);
+    assert.equal(late.media,'all');
+    assert.equal(shared.media,'','an active sheet is left connected and unmodified');
+    router.applyHead(null,[shared,detail]);
+    assert.equal(moves,1);
+    assert.equal(detail.sheet.disabled,false);
+    const lookup = value => router.resources({querySelectorAll:() => [{getAttribute:() => value}]})[0];
+    assert.equal(lookup('assets/detail.js'), origin + basePath + 'assets/detail.js');
+    const session = basePath + 'protected-session.js?v=human-1';
+    assert.throws(() => lookup(session), /Unexpected page asset/);
+    router.mark(origin + session);
+    assert.throws(() => lookup(session), /Unexpected page asset/);
+    router.register(origin + session);
+    assert.equal(lookup(session), origin + session);
+    for (const value of [basePath+'other.js', session+'-other', 'https://other.invalid/assets/page.js']) {
+      assert.throws(() => lookup(value), /Unexpected page asset/);
+    }
+  });
+
   test(`${relative}: only the unlocked legacy Skills renderer gets the fitted projection`, async () => {
     const worker = loadWorker(relative);
     const scene = 'assets/skills-lore-scene.js';

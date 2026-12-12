@@ -251,9 +251,12 @@ async function videoBehavior(page, name) {
 
 async function cleanupAndNavigate(page, next) {
   // As in the portfolio router, sheets not in the next HTML head are inactive.
-  await page.locator('link[data-reference-styles]').evaluateAll(links => {
-    for (const link of links) link.media = 'not all';
-  });
+  await page.locator('link[data-reference-styles]').evaluateAll((links, legacy) => {
+    for (const link of links) {
+      if (!legacy && link.sheet) link.sheet.disabled = true;
+      else link.media = 'not all';
+    }
+  }, next === 'about' || next === 'photography');
   await page.evaluate(next => { window.__fixtureNavigate(next); }, next);
   if (next === 'about') {
     await frame(page);
@@ -264,7 +267,8 @@ async function cleanupAndNavigate(page, next) {
   } else {
     await mount(page, next);
     assert.equal(await page.locator('[data-reference-media]').count(), 1, 'one helper mounts after soft navigation');
-    assert.equal(await page.locator('link[data-reference-styles]').evaluate(link => matchMedia(link.media).matches),
+    assert.equal(await page.locator('link[data-reference-styles]').evaluate(link =>
+      (!link.media || matchMedia(link.media).matches) && link.sheet?.disabled === false),
       true, 'the shared reference styles are active on the new page');
   }
 }

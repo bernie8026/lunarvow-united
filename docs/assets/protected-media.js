@@ -312,8 +312,11 @@
       if (!alive || !main.isConnected) return;
       // A soft route swap disables stylesheets absent from the next HTML head.
       // This shared sheet is loaded on demand, so restore it for each chapter.
-      style.media = "all";
-      document.head.append(style);
+      if (style.media === "not all" || !style.isConnected) {
+        style.media = "all";
+        document.head.append(style);
+      }
+      if (style.sheet?.disabled) style.sheet.disabled = false;
       stylesReady = true;
       install();
     }
