@@ -295,6 +295,10 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
   const path = pathFor(url);
+  // Preserve the browser's byte ranges and native buffering for the three
+  // public films. Rebuilding a no-cors request can discard its Range header.
+  // All other media still requires the in-memory archive and mediaResponse.
+  if (bootstrap.has(path) && path.endsWith(".mp4")) return;
   event.respondWith(path === null ? Promise.resolve(response("Not found", 404, "text/plain; charset=utf-8", request.method === "HEAD")) : handle(request, path));
 });
 

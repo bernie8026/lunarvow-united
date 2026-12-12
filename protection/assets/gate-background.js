@@ -114,7 +114,9 @@
   video.muted = true;
   video.defaultMuted = true;
   video.playsInline = true;
-  video.loop = true;
+  // WebKit's GStreamer backend can block the page during pause or seek when
+  // native looping disables buffering. Repeat at the real end of the film.
+  video.loop = false;
   video.addEventListener("playing", () => {
     if (!wantsPlayback || !available()) { pause(); return; }
     state = "playing";
@@ -123,7 +125,15 @@
   });
   video.addEventListener("waiting", () => { if (wantsPlayback) { state = "loading"; render(); } });
   video.addEventListener("pause", () => {
-    if (wantsPlayback) pause();
+    // Natural completion raises pause before ended. A stale pause can also
+    // arrive after a fresh play request from a fast double tap.
+    if (wantsPlayback && video.paused && !video.ended) pause();
+  });
+  video.addEventListener("ended", () => {
+    if (!wantsPlayback || !available() || !video.ended) return;
+    const audible = !video.muted;
+    video.currentTime = 0;
+    play(audible);
   });
   video.addEventListener("volumechange", render);
   video.addEventListener("error", () => {

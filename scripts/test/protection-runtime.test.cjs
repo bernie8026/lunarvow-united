@@ -17,11 +17,13 @@ const basePath = '/lunarvow-united/';
 const cli = path.join(root, 'scripts/prepare-protected-site.cjs');
 
 function loadWorker(relative) {
+  const listeners = {};
   const context = vm.createContext({
     URL, Response, Headers, TextDecoder, TextEncoder, ArrayBuffer,
     self: {
       registration: { scope: origin + basePath },
-      addEventListener() {},
+      addEventListener(name, handler) { listeners[name] = handler; },
+      listeners,
     },
     fetch: async () => new Response('<h1>Locked fixture</h1>', {
       headers: { 'Content-Type': 'text/html' },
@@ -32,6 +34,24 @@ function loadWorker(relative) {
 }
 
 for (const relative of ['protection/protected-worker.js', 'docs/protected-worker.js']) {
+  test(`${relative}: only public films use native video range requests`, async () => {
+    const worker = loadWorker(relative);
+    function dispatch(name, method = 'GET') {
+      let response;
+      const request = new Request(origin + basePath + name, { method, headers: { Range: 'bytes=4-10' } });
+      worker.self.listeners.fetch({ request, respondWith(result) { response = result; } });
+      return response;
+    }
+    for (const video of ['assets/anfield-anthem.mp4', 'assets/references/drone-hover.mp4', 'assets/references/studio-lighting-demo.mp4']) {
+      assert.equal(dispatch(video + '?v=2'), undefined);
+      assert.equal(dispatch(video, 'HEAD'), undefined);
+    }
+    for (const video of ['assets/private.mp4', 'assets/references/private.mp4', 'private/assets/anfield-anthem.mp4', 'private.mp4?file=assets/anfield-anthem.mp4']) {
+      assert.equal((await dispatch(video)).status, 401);
+    }
+    assert.equal((await dispatch('assets/anfield-anthem.jpg')).status, 200);
+  });
+
   test(`${relative}: reverification does not reload a fresh gate or an unrelated tab`, async () => {
     const worker = loadWorker(relative);
     const acknowledgements = [], broadcasts = [], navigated = [];
