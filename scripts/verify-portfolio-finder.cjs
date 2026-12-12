@@ -1,0 +1,167 @@
+'use strict';
+// Runs against the same small, synthetic local page as verify-ui-clarity.cjs.
+const assert = require('node:assert/strict');
+const languages = ['zh-HK', 'en', 'zh-CN', 'ja', 'ko', 'th', 'ru'];
+const words = ['無人機', 'drone flight', '模拟', 'ドローン', '드론', 'โดรน', 'дрон'];
+const focus = (page, selector) => page.locator(selector).evaluate(node => node === document.activeElement);
+const state = page => page.evaluate(() => [JSON.stringify(localStorage), JSON.stringify(sessionStorage)]);
+
+async function verifyFinder(browser, url) {
+  const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, reducedMotion:'reduce'});
+  const errors = [], network = [], titles = new Set();
+  page.on('pageerror', error => errors.push(error.message));
+  const input = page.locator('.pf-input'), dialog = page.locator('.pf-dialog'), trigger = page.locator('.pf-trigger');
+  const result = page.locator('.pf-option'), chosen = page.locator('.pf-option[aria-selected=true]');
+  const tapSearch = async () => {
+    await trigger.tap();
+    assert(await focus(page, '.pf-input'));
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await result.count(), 16, 'ten pages, five visible headings and one directory shortcut');
+  };
+  page.setDefaultTimeout(7000);
+  try {
+    await page.goto(url);
+    await trigger.waitFor();
+    await page.evaluate(() => {
+      document.querySelector('main').insertAdjacentHTML('beforeend',
+        '<textarea id="writing"></textarea><div id="rich" contenteditable></div>' +
+        '<section hidden id="ignore"><h2>Hidden</h2></section><section id="disabled" inert><h2>Inactive</h2></section>');
+      document.querySelector('footer').insertAdjacentHTML('beforeend',
+        '<div class="footer-directory"><a data-internal href="equipment.html#flash">Studio flash</a>' +
+        '<a data-internal href="equipment.html#flash">Duplicate page fragment</a></div>' +
+        '<a data-internal href="https://example.org/sitemap.html">Foreign</a>' +
+        '<a data-internal href="sitemap.html" download>Download</a>' +
+        '<a data-internal href="sitemap.html" aria-disabled="true">Disabled</a>');
+      window.visits = [];
+      document.addEventListener('click', event => {
+        const link = event.target.closest('a');
+        if (!link) return;
+        event.preventDefault();
+        window.visits.push(link.getAttribute('href'));
+      });
+    });
+    page.on('request', request => {
+      if (!request.url().endsWith('/favicon.ico')) network.push(request.resourceType());
+    });
+    const before = await state(page);
+    const layouts = [[390,844], [667,375], [320,568], [740,360], [741,360], [624,360], [360,780]];
+    for (const [index, language] of languages.entries()) {
+      const [width,height] = layouts[index];
+      await page.setViewportSize({width,height});
+      await page.locator('[data-language="'+language+'"]').tap();
+      const geometry = await page.locator('.masthead').evaluate(header => {
+        const buttons = [...header.querySelectorAll('button')].map(button => button.getBoundingClientRect());
+        const languages = [...header.querySelectorAll('.languages button')];
+        return buttons.every(r => r.width >= 43.9 && r.height >= 43.9 && r.left >= -1 && r.right <= innerWidth + 1) &&
+          new Set(languages.map(n => n.getBoundingClientRect().y)).size === 1 && document.documentElement.scrollWidth <= innerWidth + 1;
+      });
+      assert(geometry, 'touch controls fit on '+width+'px');
+      await page.locator('.menu-toggle').tap();
+      assert.equal(await page.locator('.menu-toggle').getAttribute('aria-expanded'),'true');
+      assert(await page.locator('.nav-index').evaluateAll(numbers => numbers.every(number => {
+        const text = document.createRange();
+        text.selectNodeContents(number);
+        return text.getClientRects().length === 1;
+      })), 'chapter numbers fit on one line');
+      await tapSearch();
+      assert.equal(await page.locator('.menu-toggle').getAttribute('aria-expanded'),'false');
+      titles.add(await dialog.getAttribute('aria-label'));
+      const expected = await page.locator('#main-nav a').last().getAttribute('href');
+      await input.fill(words[index]);
+      assert.equal(await result.count(), 1, language+' matches a chapter in its own language');
+      assert.equal(await chosen.locator('.pf-symbol').textContent(), '08');
+      assert.equal(await chosen.getAttribute('id'), await input.getAttribute('aria-activedescendant'));
+      await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(() => window.visits.pop()), expected, 'dispatches through the real translated link');
+      assert.equal(await dialog.isVisible(), false);
+      assert.equal(await input.inputValue(), '');
+      assert.equal(await result.count(), 0);
+    }
+    assert.equal(titles.size, 7);
+    await tapSearch();
+    await input.fill('studio flash');
+    assert.equal(await result.count(), 1);
+    await result.first().tap();
+    assert.match(await page.evaluate(() => window.visits.pop()), /equipment\.html\?lang=ru#flash$/);
+    await tapSearch();
+    await page.keyboard.press('Shift+Tab');
+    assert(await focus(page, '.pf-filter:last-child'));
+    await page.keyboard.press('Tab');
+    assert(await focus(page, '.pf-input'));
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await chosen.getAttribute('id'), await result.last().getAttribute('id'));
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await chosen.getAttribute('id'), await result.first().getAttribute('id'));
+    await input.fill('<img src="example.invalid">');
+    assert.equal(await result.count(), 0);
+    assert.equal(await dialog.locator('img').count(), 0);
+    assert.equal(await input.getAttribute('aria-activedescendant'), null);
+    assert(await page.locator('.pf-empty').isVisible());
+    await page.locator('.pf-clear').tap();
+    await input.fill('STEM');
+    assert.equal(await chosen.locator('mark').count(), 1);
+    await page.locator('.pf-close').tap();
+    assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+
+    for (const shortcut of ['/', 'Control+k', 'Meta+k']) {
+      await trigger.focus();
+      await page.keyboard.press(shortcut);
+      assert(await focus(page, '.pf-input'));
+      await page.keyboard.press('Escape');
+      assert(await focus(page, '.pf-trigger'));
+    }
+    for (const selector of ['#writing', '#rich']) {
+      await page.locator(selector).focus();
+      await page.keyboard.press('/');
+      assert.equal(await dialog.isVisible(), false);
+    }
+    await trigger.focus();
+    await trigger.dispatchEvent('keydown',{key:'/', isComposing:true});
+    assert.equal(await dialog.isVisible(), false);
+    await tapSearch();
+    await input.dispatchEvent('keydown',{key:'Enter', isComposing:true});
+    assert(await dialog.isVisible());
+    await page.locator('.pf-filter').nth(1).click();
+    assert.equal(await result.count(),11);
+    await page.locator('.pf-filter').nth(2).click();
+    assert.equal(await result.count(),5);
+    await page.setViewportSize({width:667,height:206});
+    await page.waitForFunction(() => document.querySelector('.pf-dialog').hasAttribute('data-compact'));
+    assert(await result.first().evaluate(node => {
+      const r = node.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight;
+    }));
+    await page.setViewportSize({width:390,height:844});
+    await result.first().tap();
+    assert.equal(new URL(page.url()).hash, '#selected-work');
+    assert(await focus(page, '#home-lunar-title'));
+    assert(await page.evaluate(() => document.querySelector('#home-lunar-title').getBoundingClientRect().top >=
+      document.querySelector('.masthead').getBoundingClientRect().bottom - 1), 'a sticky header does not cover the heading');
+
+    await tapSearch();
+    await input.fill('08');
+    await page.evaluate(() => document.querySelector('#main-nav a:last-child').setAttribute('href','https://example.org/stem.html'));
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await page.evaluate(() => window.visits), [], 'changed target must not be visited');
+    await page.evaluate(() => {
+      document.querySelector('#main-nav a:last-child').setAttribute('href','stem.html');
+      for (let i = 0; i < 8; i++) document.dispatchEvent(new Event('portfolio:navigated'));
+    });
+    assert.equal(await trigger.count(), 1);
+    assert.equal(await dialog.count(), 1);
+    await tapSearch();
+    await input.fill('work');
+    await page.evaluate(() => document.documentElement.classList.add('portfolio-session-checking'));
+    assert.equal(await dialog.isVisible(), false);
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await result.count(), 0);
+    assert.deepEqual(await state(page), before, 'the finder never stores the search or results');
+    assert.deepEqual(network, [], 'no network access while typing or browsing');
+    assert.deepEqual(errors, []);
+    console.log('PASS local portfolio search in seven languages, touch, keyboard, session cleanup and private navigation');
+  } finally {
+    await page.close();
+  }
+}
+module.exports = verifyFinder;

@@ -20,7 +20,7 @@ const files = new Map([
 // Mirror only the published runtime files. A new asset needs an explicit entry
 // here (and, when public, in the worker) before it can become part of the site.
 const runtimes = [
-  'gate-background.js', 'gate-video.js', 'protected-ui.js', 'industrial.css', 'transition-loading.css',
+  'gate-background.js', 'gate-video.js', 'protected-ui.js', 'portfolio-tools.css', 'portfolio-finder.js', 'industrial.css', 'transition-loading.css',
   'flight-engine.js', 'flight-lab.js', 'flight-lab.css', 'skill-particles.js',
   'protected-media.js', 'reference-media.css', 'reference-photography.js', 'reference-equipment.js', 'reference-stem.js',
 ];

@@ -180,6 +180,10 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       assert(!html.includes('gate-video.js') && !html.includes('gate-background.js'), 'the gate video controller is never injected into private pages');
       assert(html.indexOf(sessionScript) < html.indexOf(uiScript), 'session guard executes before UI enhancements');
       assert(html.indexOf(uiScript) < html.indexOf('</head>'));
+      const topLevel = path === 'index.html';
+      assert.equal(html.includes('assets/portfolio-tools.css'), topLevel);
+      assert.equal(html.includes('assets/portfolio-finder.js'), topLevel);
+      if (topLevel) assert(html.indexOf(uiScript) < html.indexOf('assets/portfolio-finder.js'));
       const head = await worker.handle({ method: 'HEAD' }, path);
       assert.equal(await head.text(), '');
     }
@@ -197,6 +201,8 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       'assets/gate-video.js': '/* Synthetic public video controller */',
       'assets/gate-background.js': '/* Synthetic public background controller */',
       'assets/protected-media.js': '/* Synthetic reference media runtime */',
+      'assets/portfolio-tools.css': '/* Synthetic shared controls */',
+      'assets/portfolio-finder.js': '/* Synthetic finder */',
       'assets/reference-media.css': '/* Synthetic reference styles */',
       'assets/reference-photography.js': '/* Synthetic photo module */',
       'assets/reference-equipment.js': '/* Synthetic equipment module */',
@@ -349,7 +355,7 @@ test('protected builds require and copy nested public runtimes without exposing 
   fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.webp'), 'synthetic-poster');
   fs.writeFileSync(path.join(protectionRoot, 'assets/liverpool-liver-bird-red.svg'), '<svg/>');
   assert.throws(() => prepareProtectedSite(options), /Protection runtime is incomplete/, 'reference chapter runtimes must also be present');
-  for (const name of ['industrial.css','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
+  for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
   prepareProtectedSite(options);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/protected-ui.js'), 'utf8'), uiCode);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/gate-video.js'), 'utf8'), videoCode);
