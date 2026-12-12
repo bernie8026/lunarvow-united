@@ -30,7 +30,7 @@ async function until(pred) {
 // Exercise the complete runtime. Only browser APIs and the two HTTP boundaries
 // are synthetic. AES-GCM, gzip decompression and path selection are real.
 async function gate({ language = 'en', page = 'skills.html', hash = '#detail', sessionMarker, unlocked = false,
-  getSettings, verify, archive, loadError = false, supported = true, width = 320 } = {}) {
+  getSettings, verify, archive, loadError = false, supported = true, width = 320, stallRegistration = false } = {}) {
   function element(extra = {}) {
     return {
       hidden: true, textContent: '', dataset: {}, attributes: {}, handlers: {}, clientWidth: width,
@@ -78,7 +78,7 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
       head: { append(script) { scripts.push(script.src); queueMicrotask(() => loadError ? script.onerror() : script.onload()); } },
     },
     navigator: {
-      serviceWorker: { controller, register: async () => ({}) },
+      serviceWorker: { controller, register: async () => stallRegistration ? new Promise(() => {}) : {} },
       get credentials() { throw new Error('Unexpected credential API access'); },
     },
     window: { DecompressionStream, turnstile: {
@@ -95,7 +95,8 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
       return verify ? verify() : response(200, grant);
     },
     requestAnimationFrame: fn => setImmediate(fn), MessageChannel, URL, URLSearchParams, DecompressionStream,
-    AbortController, Uint8Array, ArrayBuffer, TextDecoder, TextEncoder, Response, Blob, DOMException, atob, btoa, setTimeout, clearTimeout,
+    AbortController, Uint8Array, ArrayBuffer, TextDecoder, TextEncoder, Response, Blob, DOMException, atob, btoa, clearTimeout,
+    setTimeout: stallRegistration ? fn => { queueMicrotask(fn); } : setTimeout,
   };
   vm.runInNewContext(source, context, { filename: 'protected-unlock.js' });
   const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(setImmediate); };
@@ -180,6 +181,29 @@ test('failed settings, script loading and unsupported contexts do not expose con
     assert.equal(view.elements['verification-retry'].hidden, options.supported === false);
     assert.equal(view.widgets.length, 0);
     assert(!view.messages.some(m => m.type === 'UNLOCK'));
+  }
+});
+
+test('a stalled service worker registration offers a retry without loading the challenge', async () => {
+  const view = await gate({ stallRegistration: true });
+  assert(view.error());
+  assert.equal(view.elements['verification-retry'].hidden, false);
+  assert.equal(view.requests.length, 0);
+  assert.equal(view.scripts.length, 0);
+});
+
+test('challenge failures, expired checks and loading failures have distinct messages', async () => {
+  for (const [code, state] of [
+    ['300010', 'rejected'], [600010, 'rejected'], ['110600', 'expired'], [110620, 'expired'],
+    ['200500', 'unavailable'], [undefined, 'unavailable'],
+  ]) {
+    const view = await gate({language: 'zh-HK'});
+    assert.equal(view.widgets[0]['error-callback'](code), true);
+    assert.equal(view.phase(), state);
+    assert(view.error());
+    assert.equal(view.elements['verification-retry'].hidden, false);
+    assert.equal(view.requests.length, 1);
+    assert.equal(view.navigations.length, 0);
   }
 });
 

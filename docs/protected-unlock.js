@@ -105,7 +105,7 @@
   if (!Object.hasOwn(dictionary,language)) { try { language=localStorage.getItem('bernie-portfolio-language'); } catch {} }
   if (!Object.hasOwn(dictionary,language)) language = "zh-HK";
   let state = "preparing", kind = "", busy = false, worker, previousFocus;
-  let archivePromise=null, download={loaded:0,total:0};
+  let download={loaded:0,total:0};
   let lastTrack = '';
   let widget, config, widgetSize, apiPromise;
   let attempt = 0, widgetRevision = 0;
@@ -212,40 +212,41 @@
   }
 
   // Fetch only after a successful exchange. Never persist a token or key.
-  function prepareArchive() {
-    if(archivePromise)return archivePromise;
+  async function prepareArchive() {
     download={loaded:0,total:0};
-    archivePromise=(async()=>{
-      const controller=new AbortController();
-      const timer=setTimeout(()=>controller.abort(),60000);
-      try{
-        const response=await fetch(new URL('protected-site.json',base),{cache:'no-store',credentials:'same-origin',signal:controller.signal});
-        if(!response.ok)throw new Error('Load failed');
-        const length=Number(response.headers.get('Content-Length'));
-        download.total=Number.isSafeInteger(length)&&length>0&&!response.headers.get('Content-Encoding')?length:0;
-        if(download.total>40000000)throw new Error('Archive too large');
-        let content;
-        if(response.body?.getReader){
-          const reader=response.body.getReader(),decoder=new TextDecoder(),parts=[];
-          try{
-            while(true){
-              const {done,value}=await reader.read();if(done)break;
-              download.loaded+=value.byteLength;
-              if(download.loaded>40000000){controller.abort();throw new Error('Archive too large');}
-              parts.push(decoder.decode(value,{stream:true}));renderLoading();
-            }
-            parts.push(decoder.decode());content=parts.join('');
-          }finally{reader.releaseLock();}
-        }else{content=await response.text();download.loaded=new TextEncoder().encode(content).length;if(download.loaded>40000000)throw new Error('Archive too large');}
-        if(download.total&&download.loaded!==download.total)throw new Error('Incomplete archive');
-        return JSON.parse(content);
-      }finally{clearTimeout(timer);}
-    })().catch(error=>{
-      archivePromise=null;
-      if(error.name==='AbortError')throw new Error('Archive download timed out');
-      throw error;
-    });
-    return archivePromise;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60000);
+    try {
+      const response = await fetch(new URL('protected-site.json', base), {
+        cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal: controller.signal,
+      });
+      if (!response.ok) throw new Error('Load failed');
+      const length = Number(response.headers.get('Content-Length'));
+      download.total = Number.isSafeInteger(length) && length > 0 && !response.headers.get('Content-Encoding') ? length : 0;
+      if (download.total > 40000000) throw new Error('Archive too large');
+      let content;
+      if (response.body?.getReader) {
+        const reader = response.body.getReader(), decoder = new TextDecoder(), parts = [];
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            download.loaded += value.byteLength;
+            if (download.loaded > 40000000) { controller.abort(); throw new Error('Archive too large'); }
+            parts.push(decoder.decode(value, { stream: true }));
+            renderLoading();
+          }
+          parts.push(decoder.decode());
+          content = parts.join('');
+        } finally { reader.releaseLock(); }
+      } else {
+        content = await response.text();
+        download.loaded = new TextEncoder().encode(content).length;
+        if (download.loaded > 40000000) throw new Error('Archive too large');
+      }
+      if (download.total && download.loaded !== download.total) throw new Error('Incomplete archive');
+      return JSON.parse(content);
+    } finally { clearTimeout(timer); }
   }
   const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
   async function accessRequest(body){
@@ -299,7 +300,6 @@
       await request({ type: 'UNLOCK', files }, files.map(file => file.data));
       navigate(targetFor(paths));
     } catch (error) {
-      archivePromise = null;
       download = { loaded: 0, total: 0 };
       setBusy(false);
       const message = error.accessCode === 'verification_failed' ? 'rejected'
@@ -395,7 +395,12 @@
           sessionEnded = false;
           openPortfolio(token, config.archiveId);
         },
-        'error-callback': () => report('unavailable'),
+        'error-callback': code => {
+          // Turnstile distinguishes failed challenges from loading problems.
+          if (/^(300|600)\d{3}$/.test(code)) return report('rejected');
+          if (/^1106(00|20)$/.test(code)) return report('expired');
+          return report('unavailable');
+        },
         'expired-callback': () => report('expired'),
         'timeout-callback': () => report('expired'),
         'unsupported-callback': () => report('unsupported'),
@@ -413,7 +418,16 @@
   }
   async function activateWorker() {
     const url = new URL("protected-worker.js", base);
-    await navigator.serviceWorker.register(url, { scope: base.pathname, updateViaCache: "none" });
+    // A stalled registration must leave the visitor a way to try again.
+    let timeout;
+    try {
+      await Promise.race([
+        navigator.serviceWorker.register(url, { scope: base.pathname, updateViaCache: "none" }),
+        new Promise((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("Registration timed out")), 15000);
+        }),
+      ]);
+    } finally { clearTimeout(timeout); }
     const correct = () => navigator.serviceWorker.controller?.scriptURL === url.href;
     if (!correct()) await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

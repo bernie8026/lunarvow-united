@@ -149,7 +149,7 @@ and after the new rules in light and dark modes on narrow and wide screens.
 The UI clarity suite also runs this check.
 
 The public HTML files in `docs/`, including `skills.html`, are copies of a
-single sign-in screen. Edit `protection/index.html` and regenerate all copies
+single human verification screen. Edit `protection/index.html` and regenerate all copies
 together. Changes to that screen do not edit the encrypted Skills chapter.
 
 `protection/assets/protected-ui.js` is a small, generic presentation module.
