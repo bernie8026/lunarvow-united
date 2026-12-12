@@ -165,6 +165,8 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     const entry = (path, type, text) => ({ path, type, data: new TextEncoder().encode(text).buffer });
     worker.fixtureFiles = [
       entry('index.html', 'text/html', '<!doctype html><html><head></head><body><main>Synthetic private home</main></body></html>'),
+      entry('about.html', 'text/html', '<!doctype html><html><head><meta charset="utf-8"><script defer src="./assets/navigation.js?v=4"></script></head><body><main>About</main></body></html>'),
+      entry('projects.html', 'text/html', '<!doctype html><html><head><script src="assets/navigation.js.map" defer></script></head><body><main>Projects</main></body></html>'),
       entry('lunarvow/index.html', 'text/html', '<!doctype html><head></head><main>Synthetic nested page</main>'),
       entry('assets/example.css', 'text/css', '.synthetic-example{color:blue}'),
     ];
@@ -187,6 +189,15 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       const head = await worker.handle({ method: 'HEAD' }, path);
       assert.equal(await head.text(), '');
     }
+    const about = await (await worker.handle({ method:'GET' }, 'about.html')).text();
+    const router = about.indexOf('<script defer src="./assets/navigation.js?v=4"');
+    assert.equal(about.split(sessionScript).length - 1, 1);
+    assert(about.indexOf('<meta charset="utf-8">') < about.indexOf(sessionScript));
+    assert(about.indexOf(sessionScript) < router && router < about.indexOf(uiScript),
+      'install the history guard before the page router, then mount the UI');
+    const projects = await (await worker.handle({ method:'GET' }, 'projects.html')).text();
+    assert(projects.indexOf('assets/navigation.js.map') < projects.indexOf(sessionScript),
+      'a similarly named file is not the page router');
     const css = await worker.handle({ method: 'GET' }, 'assets/example.css');
     assert.equal(await css.text(), '.synthetic-example{color:blue}', 'non-HTML private files are unchanged');
     const invitation = await worker.handle({ method: 'GET', mode: 'navigate' }, 'unlock.html');

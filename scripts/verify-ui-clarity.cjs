@@ -78,6 +78,13 @@ async function quickRailClicks(page) {
   // collapsed rail can land during the very first frame of the expansion.
   const initialLanguage=await page.locator('html').getAttribute('lang');
   await collapseRail(page);
+  await page.locator('.masthead').hover({position:{x:42,y:40}});
+  const offset=await page.locator('.masthead').evaluate(header=>{
+    header.querySelector('[data-language="ja"]').scrollIntoView({behavior:'instant',block:'nearest',inline:'center'});
+    return header.scrollLeft;
+  });
+  assert.equal(offset,0,'the expanding rail must not pan under a language button as it receives focus');
+  await collapseRail(page);
   const search=await page.locator('.pf-trigger').boundingBox();
   await page.mouse.click(search.x+search.width/2,search.y+search.height/2);
   await page.locator('#portfolio-finder[open] .pf-input').waitFor();

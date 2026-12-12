@@ -246,10 +246,17 @@
       document.addEventListener("portfolio:language", render);
     }
   }
-  if (window.PORTFOLIO_PAGES?.register) window.PORTFOLIO_PAGES.register("protected-session", src, mount);
-  else {
-    mount();
-    document.addEventListener("portfolio:navigated", () => mount());
+  function registerLockButton() {
+    if (window.PORTFOLIO_PAGES?.register) window.PORTFOLIO_PAGES.register("protected-session", src, mount);
+    else {
+      mount();
+      document.addEventListener("portfolio:navigated", () => mount());
+    }
   }
+  // Only the footer needs to wait for a deferred router. Verification and
+  // history handling start immediately, including on a background tab.
+  if (document.readyState === "interactive" && !window.PORTFOLIO_PAGES?.register) {
+    document.addEventListener("DOMContentLoaded", registerLockButton, {once:true});
+  } else registerLockButton();
   verify(true);
 })();

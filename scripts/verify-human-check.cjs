@@ -34,11 +34,20 @@ async function start() {
   fs.mkdirSync(priv, {recursive:true, mode:0o700});
   folder = fs.mkdtempSync(path.join(priv, 'human-check-'));
   const sourceRoot = path.join(folder,'source'), outputRoot = path.join(folder,'site');
+  fs.mkdirSync(path.join(sourceRoot, 'assets'), {recursive:true});
+  fs.writeFileSync(path.join(sourceRoot, 'assets/navigation.js'),
+    'window.fixtureTraversals = []; window.addEventListener("popstate", event => window.fixtureTraversals.push(event.isTrusted));');
   for (const name of pages) {
     const target = path.join(sourceRoot, name);
     fs.mkdirSync(path.dirname(target), {recursive:true});
-    fs.writeFileSync(target, '<!doctype html><html lang="en"><head><title>Local content</title></head><body>' +
-      '<main><h1 id="detail">Local portfolio content ' + name + '</h1></main><footer class="footer-links"></footer></body></html>');
+    const nested = name.includes('/');
+    const router = nested ? '' : '<script src="assets/navigation.js?v=fixture" defer></script>';
+    const page = nested ? '' : ' data-page="' + name.slice(0,-5) + '"';
+    const menu = '<header class="masthead"><nav class="main-nav" id="main-nav">' +
+      '<a data-internal href="skills.html?lang=en"><span class="nav-index">04</span><span data-i18n="skills">Skills</span></a>' +
+      '</nav></header>';
+    fs.writeFileSync(target, '<!doctype html><html lang="en"><head><title>Local content</title>' + router + '</head><body'+page+'>' +
+      menu + '<main id="main"><h1 id="detail">Local portfolio content ' + name + '</h1></main><footer class="footer-links"></footer></body></html>');
   }
   prepareProtectedSite({sourceRoot, outputRoot, accessConfig:config, basePath:prefix});
   server = http.createServer((req,res) => {
@@ -77,6 +86,14 @@ async function start() {
   });
   await mf.ready;
   browser = await chromium.launch({headless:true, ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {})});
+}
+async function contentReady(page) {
+  // The parser can expose an attached heading before deferred scripts run.
+  // Wait for the guarded document and the registered lock, not just the DOM.
+  await page.waitForFunction(() => document.readyState === 'complete' && window.PORTFOLIO_PROTECTED_SESSION &&
+    document.querySelector('main #detail') && document.querySelector('.site-lock') &&
+    !document.documentElement.classList.contains('portfolio-session-checking'));
+  await page.locator('main #detail').waitFor();
 }
 async function runCase(width, requested, expected) {
   const ctx = await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce',serviceWorkers:'allow'});
@@ -127,10 +144,11 @@ async function runCase(width, requested, expected) {
       });
     }
     await challenge.click();
-    await page.locator('main #detail').waitFor();
+    await contentReady(page);
     assert.equal(page.url(),origin + prefix + expected);
     const filename = new URL(page.url()).pathname.slice(prefix.length).replace(/(^|\/)$/, '$1index.html');
     assert.equal(await page.locator('main #detail').innerText(), 'Local portfolio content ' + filename);
+    assert.equal(await page.locator('.pf-trigger').count(), filename.includes('/') ? 0 : 1, 'search only mounts on portfolio documents');
     assert.equal(downloads,before+1);
     assert.equal(verifications,attempts + (width === 390 ? 2 : 1));
     const storage = await page.evaluate(async()=>({values:[...Object.values(localStorage),...Object.values(sessionStorage)],
@@ -139,11 +157,18 @@ async function runCase(width, requested, expected) {
     assert.deepEqual(storage.caches,[]); assert.deepEqual(storage.db,[]);
     const count = calls.length;
     await page.goto(origin + prefix + 'about.html?lang=en');
-    await page.locator('main #detail').waitFor();
+    await contentReady(page);
+    await page.evaluate(() => { history.pushState({}, '', '#detail'); history.back(); });
+    await page.waitForFunction(() => window.fixtureTraversals.includes(false));
+    assert.deepEqual(await page.evaluate(() => window.fixtureTraversals), [false],
+      'the router only sees one verified replay per browser traversal');
     const other = width === 1440 ? await ctx.newPage() : null;
     if (other) {
       await other.goto(origin + prefix + 'skills.html?lang=zh-HK');
-      await other.locator('main #detail').waitFor();
+      await contentReady(other);
+      await other.keyboard.press('/');
+      await other.locator('.pf-input').fill('skills');
+      assert(await other.locator('.pf-option').first().isVisible());
     }
     assert.equal(calls.length,count,'ordinary navigation requires no second challenge');
     await page.locator('.site-lock').click();
@@ -154,7 +179,7 @@ async function runCase(width, requested, expected) {
     assert.equal(calls.slice(count).filter(method => method === 'GET').length, other ? 2 : 1,
       'reverification starts one challenge per open tab');
     assert.equal(await page.locator('main #detail').count(),0);
-    if (other) assert.equal(await other.locator('main #detail').count(),0);
+    if (other) assert.equal(await other.locator('main #detail, .pf-dialog, .pf-trigger').count(),0);
     console.log('PASS ' + width + 'px ' + requested + ' → ' + expected);
   } finally { await ctx.close(); }
 }

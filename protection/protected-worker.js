@@ -257,15 +257,24 @@ async function handle(request, path) {
       // Other chapters never download the simulator just to display a loader.
       const workshop = path === "stem.html";
       const portfolio = shells.has(path) && path !== "404.html" && path !== "unlock.html";
+      const session = `<script src="${new URL("protected-session.js", base).pathname}?v=human-1" defer></script>`;
+      // Install the history guard before the deferred router. Window-level
+      // popstate listeners can otherwise process the same traversal twice.
+      // Leave unrelated documents and unrecognised script names alone.
+      const end = Math.max(0, source.search(/<\/head\s*>/i));
+      const router = portfolio ? source.slice(0, end).search(
+        /<script\b[^>]*\ssrc\s*=\s*["'](?:[^"'<>\s]*\/)?assets\/navigation\.js(?=["'?#])/i
+      ) : -1;
       const additions = style("industrial.css") + style("transition-loading.css") +
         (portfolio ? style("portfolio-tools.css") : "") +
         (workshop ? style("flight-lab.css") : "") +
-        `<script src="${new URL("protected-session.js", base).pathname}?v=human-1" defer></script>` +
+        (router < 0 ? session : "") +
         `<script src="${new URL("assets/protected-ui.js", base).pathname}?v=clarity-1" defer></script>` +
         (portfolio ? script("assets/portfolio-finder.js") : "") +
         (workshop ? script("assets/flight-engine.js") + script("assets/flight-lab.js") : "") +
         `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>`;
-      body = /<\/head\s*>/i.test(source) ? source.replace(/<\/head\s*>/i, additions + "</head>") : additions + source;
+      const headWithGuard = router < 0 ? source.slice(0, end) : source.slice(0, router) + session + source.slice(router, end);
+      body = headWithGuard + additions + source.slice(end);
     }
     return response(body, 200, file.type, head);
   }

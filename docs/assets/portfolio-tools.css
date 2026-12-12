@@ -83,6 +83,9 @@ body[data-page] :is(.pf-dialog button, .masthead[data-portfolio-find] .pf-trigge
   html body[data-page][data-portfolio-clarity] .masthead[data-portfolio-find="full"] > .main-nav { margin-top: 10px; }
 }
 @media (min-width: 1001px) and (hover: hover) and (pointer: fine) {
+  /* A hidden overflow box can still scroll horizontally when focus moves to
+     a language mid-transition. Only the chapter list should be scrollable. */
+  html body[data-page][data-portfolio-clarity] .masthead[data-portfolio-find="full"] { overflow: clip; }
   /* Keep the icon's centre fixed at the transition between rail widths. */
   html body[data-page] .masthead[data-portfolio-find] .pf-trigger {
     justify-content: center;

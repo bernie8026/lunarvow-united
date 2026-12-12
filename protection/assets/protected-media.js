@@ -205,7 +205,15 @@
     localeObserver.observe(document.documentElement, {attributes:true, attributeFilter:["lang"]});
     cleanup(() => localeObserver.disconnect());
     waiting.add(install);
-    Promise.all([stylesheet(), load(page)]).then(([style]) => { document.head.append(style); stylesReady = true; install(); }).catch(() => {});
+    Promise.all([stylesheet(), load(page)]).then(([style]) => {
+      if (!alive || !main.isConnected) return;
+      // A soft route swap disables stylesheets absent from the next HTML head.
+      // This shared sheet is loaded on demand, so restore it for each chapter.
+      style.media = "all";
+      document.head.append(style);
+      stylesReady = true;
+      install();
+    }).catch(() => {});
     const dispose = () => {
       if (!alive) return;
       alive = false; waiting.delete(install);
