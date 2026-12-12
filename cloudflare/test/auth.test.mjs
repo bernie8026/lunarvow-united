@@ -21,7 +21,7 @@ const bindings = {
   IP_HMAC_KEY_B64: randomBytes(32).toString('base64'),
   ADMIN_TOKEN_SHA256: hash(adminToken),
 };
-function instance(overrides = {}, persist) {
+function instance(overrides = {}, persist, outboundService) {
   return new Miniflare({
     name: 'lunarvow-auth-test',
     modules: true,
@@ -30,6 +30,7 @@ function instance(overrides = {}, persist) {
     compatibilityDate: '2026-07-30',
     durableObjects: { IP_GUARD: { className: 'TestGuard', useSQLite: true }, PASSKEYS:{className:'TestRegistry',useSQLite:true} },
     durableObjectsPersist: persist,
+    cf: false, outboundService,
     bindings: { ...bindings, ...overrides },
     log: new Log(LogLevel.NONE),
   });
@@ -65,6 +66,103 @@ function denied(result, status, code) {
   assert.ok(!('key' in result.value));
   assert.match(result.response.headers.get('cache-control'), /no-store/);
 }
+
+const humanRoute = '/v1/portfolio/verification';
+const sitekey = randomBytes(18).toString('base64url');
+const secret = randomBytes(24).toString('base64url');
+const humanBindings = {
+  PORTFOLIO_TURNSTILE_SITEKEY: sitekey, PORTFOLIO_TURNSTILE_SECRET: secret,
+  AUTH_PASSWORD_SHA256: hash(password),
+  LUNAR_VAULT_ARCHIVE_ID: 'separate-original-archive',
+  LUNAR_VAULT_KEY_B64: randomBytes(32).toString('base64'),
+  LUNAR_VAULT_PASSWORD_SHA256: hash('different-password'),
+};
+const proof = { archiveId: bindings.ARCHIVE_ID, token: 'test-response' };
+const valid = { success: true, hostname: new URL(origin).hostname, action: 'portfolio_open', cdata: bindings.ARCHIVE_ID };
+
+test('only a server-verified, single-use Turnstile response releases the portfolio key', async t => {
+  const requests = [];
+  const target = instance(humanBindings, undefined, async req => {
+    requests.push({ url: req.url, method: req.method, params: Object.fromEntries(new URLSearchParams(await req.text())) });
+    return Response.json(requests.length === 1 ? valid : { success: false, 'error-codes': ['timeout-or-duplicate'] });
+  });
+  t.after(() => target.dispose());
+  const get = await call(humanRoute, { target });
+  assert.deepEqual(get.value, { ok: true, sitekey, archiveId: bindings.ARCHIVE_ID, action: valid.action });
+  assert.match(get.response.headers.get('Cache-Control'), /no-store/);
+  const preflight = await call(humanRoute, { target, method: 'OPTIONS' });
+  assert.equal(preflight.response.status, 204);
+  assert.equal(preflight.response.headers.get('access-control-allow-origin'), origin);
+  const result = await call(humanRoute, { target, body: proof, headers: { 'X-Forwarded-For': '192.0.2.9' } });
+  assert.deepEqual(requests, [{ method: 'POST', url: 'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+    params: { secret, response: proof.token, remoteip: '192.0.2.1' } }]);
+  assert.deepEqual(result.value, { ok: true, archiveId: bindings.ARCHIVE_ID, key: bindings.ARCHIVE_KEY_B64 });
+  assert.match(result.response.headers.get('Cache-Control'), /no-store/);
+  denied(await call(humanRoute, { target, body: proof }), 403, 'verification_failed');
+  assert.equal(requests.length, 2);
+});
+
+test('wrong hostname, action, archive, failed or unavailable Siteverify all fail closed', async t => {
+  let reply;
+  const target = instance(humanBindings, undefined, () => reply);
+  t.after(() => target.dispose());
+  for (const change of [{ hostname: 'example.org' }, { action: 'other' }, { cdata: 'other-archive' },
+    { success: 'true' }, { success: false }, { cdata: undefined }]) {
+    reply = Response.json({ ...valid, ...change });
+    denied(await call(humanRoute, { target, body: proof }), 403, 'verification_failed');
+  }
+  for (reply of [new Response('not-json'), Response.json(valid, { status: 503 }),
+      Response.redirect('https://example.org/redirected')]) {
+    denied(await call(humanRoute, { target, body: proof }), 503, 'verification_unavailable');
+  }
+});
+
+test('portfolio verification rejects bad requests and never opens the other archive', async t => {
+  let count = 0;
+  const target = instance(humanBindings, undefined, () => { count++; return Response.json(valid); });
+  t.after(() => target.dispose());
+  const lunarId = humanBindings.LUNAR_VAULT_ARCHIVE_ID;
+  denied(await call(humanRoute, { target, body: { ...proof, archiveId: lunarId } }), 409, 'archive_mismatch');
+  denied(await call(humanRoute, { target, method: 'DELETE' }), 405, 'method_not_allowed');
+  denied(await call(humanRoute, { target, body: proof, headers: { Origin: 'https://example.org' } }), 403, 'origin_not_allowed');
+  for (const token of [null, undefined, '', true, ' ', 'x'.repeat(2049)]) {
+    denied(await call(humanRoute, { target, body: { ...proof, token } }), 400, 'invalid_request');
+  }
+  denied(await call(humanRoute, { target, body: { ...proof, token: 'x'.repeat(4096) } }), 413, 'body_too_large');
+  for (const path of ['/v1/unlock', '/v1/passkeys/auth/options', '/v1/passkeys/auth/verify',
+      '/v1/passkeys/register/options', '/v1/passkeys/register/verify']) {
+    denied(await call(path, { target, body: { ...proof, password } }), 410, 'human_verification_required');
+  }
+  const lunar = await call('/v1/unlock', { target, body: { archiveId: lunarId, password: 'different-password' } });
+  assert.equal(lunar.value.key, humanBindings.LUNAR_VAULT_KEY_B64);
+  assert.equal(count, 0);
+});
+
+test('missing or dummy Turnstile bindings never issue keys', async t => {
+  denied(await call(humanRoute, { body: proof }), 503, 'verification_unavailable');
+  for (const missing of [{ PORTFOLIO_TURNSTILE_SECRET: '' }, { PORTFOLIO_TURNSTILE_SITEKEY: '1x00000000000000000000AA' },
+      { PORTFOLIO_TURNSTILE_SECRET: '1x0000000000000000000000000000000AA' }]) {
+    const target = instance({ ...humanBindings, ...missing }, undefined, () => Response.json(valid));
+    t.after(() => target.dispose());
+    denied(await call(humanRoute, { target }), 503, 'verification_unavailable');
+    denied(await call(humanRoute, { target, body: proof }), 503, 'verification_unavailable');
+    denied(await unlock('192.0.2.17', password, { target }), 410, 'human_verification_required');
+  }
+});
+
+test('Turnstile throttling is separate from lifetime password failures and passkey limits', async t => {
+  const target = instance(humanBindings, undefined, () => Response.json({success:false}));
+  t.after(() => target.dispose());
+  for (let i = 0; i < 20; i++) {
+    denied(await call(humanRoute, { target, body: proof }), 403, 'verification_failed');
+  }
+  const throttled = await call(humanRoute, { target, body: proof });
+  denied(throttled, 429, 'rate_limited');
+  assert(Number(throttled.response.headers.get('retry-after')) > 0);
+  assert.equal((await call('/v1/status', { target })).value.failures, 0);
+  const check = await call('/v1/passkeys/auth/options', { target, body: { archiveId: humanBindings.LUNAR_VAULT_ARCHIVE_ID } });
+  assert.equal(check.value.code, 'no_passkeys');
+});
 
 test('password access is opt-in, verifies server-side and releases only the selected archive key', async () => {
   const lunarPassword = randomBytes(32).toString('base64url');

@@ -6,6 +6,8 @@ const encoder = new TextEncoder();
 const MAX_BODY_BYTES = 2048;
 const PERMANENT_THRESHOLD = 10;
 const COOLDOWN_MS = 5 * 60 * 1000;
+const HUMAN_ROUTE = '/v1/portfolio/verification';
+const HUMAN_ACTION = 'portfolio_open';
 
 class HttpError extends Error {
   constructor(status, code) {
@@ -180,6 +182,59 @@ function stateResponse(state, origin) {
     state.code === 'cooldown' ? { 'Retry-After': String(state.retryAfterSeconds) } : {});
 }
 
+// The two sites share this Worker but never share keys. Even a partial
+// Turnstile rollout retires password and passkey access to the portfolio.
+function humanOnly(env) {
+  return env.PORTFOLIO_TURNSTILE_SITEKEY !== undefined ||
+    env.PORTFOLIO_TURNSTILE_SECRET !== undefined;
+}
+
+async function portfolioVerification(request, env, origin) {
+  const sitekey = env.PORTFOLIO_TURNSTILE_SITEKEY;
+  const secret = env.PORTFOLIO_TURNSTILE_SECRET;
+  // Never accept Cloudflare's always-pass test credentials on this service.
+  if (![sitekey, secret].every(value => typeof value === 'string' &&
+      /^[A-Za-z0-9_-]{16,128}$/.test(value) && !/^[123]x0{10}/.test(value))) {
+    throw new HttpError(503, 'verification_unavailable');
+  }
+  const archiveId = env.ARCHIVE_ID;
+  if (request.method === 'GET') {
+    return json({ ok: true, archiveId, sitekey, action: HUMAN_ACTION }, 200, origin);
+  }
+  if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed');
+  const body = await boundedJson(request, 4096);
+  if (body.archiveId !== archiveId) throw new HttpError(409, 'archive_mismatch');
+  if (typeof body.token !== 'string' || !/^[\x21-\x7e]{1,2048}$/.test(body.token)) {
+    throw new HttpError(400, 'invalid_request');
+  }
+  const ip = normalizeIp(request.headers.get('CF-Connecting-IP'));
+  // A visitor's challenge cannot exhaust the other site's credential budget.
+  const guard = env.IP_GUARD.getByName('turnstile:' + await ipPseudonym(env, ip));
+  const budget = await guard.ceremonyBudget();
+  if (!budget.ok) {
+    return json({ ok: false, code: 'rate_limited', retryAfterSeconds: budget.retryAfterSeconds },
+      429, origin, { 'Retry-After': String(budget.retryAfterSeconds) });
+  }
+  // Siteverify consumes each token once. Never retry a failed exchange with
+  // the same token, and never log a token, response, IP or credential.
+  let result;
+  try {
+    const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(8000),
+      body: new URLSearchParams({ secret, response: body.token, remoteip: ip }),
+    });
+    if (!response.ok) throw new Error();
+    result = await response.json();
+  } catch {
+    throw new HttpError(503, 'verification_unavailable');
+  }
+  if (result?.success !== true || result.hostname !== new URL(origin).hostname ||
+      result.action !== HUMAN_ACTION || result.cdata !== archiveId) {
+    throw new HttpError(403, 'verification_failed');
+  }
+  return json({ ok: true, archiveId, key: env.ARCHIVE_KEY_B64 }, 200, origin);
+}
+
 /** Passkey limits and existing lock records, keyed by HMAC-normalized IP. */
 export class IpAttemptGuard extends DurableObject {
   constructor(ctx, env) {
@@ -268,7 +323,7 @@ export default {
         throw new HttpError(403, 'origin_not_allowed');
       }
       if (request.method === 'OPTIONS') {
-        if (!allowedOrigin || !['/v1/unlock', '/v1/status', '/v1/admin/unblock', '/v1/passkeys/auth/options', '/v1/passkeys/auth/verify', '/v1/passkeys/register/options', '/v1/passkeys/register/verify', '/v1/admin/passkeys/invitations', '/v1/admin/passkeys', '/v1/admin/passkeys/revoke'].includes(url.pathname)) {
+        if (!allowedOrigin || ![HUMAN_ROUTE, '/v1/unlock', '/v1/status', '/v1/admin/unblock', '/v1/passkeys/auth/options', '/v1/passkeys/auth/verify', '/v1/passkeys/register/options', '/v1/passkeys/register/verify', '/v1/admin/passkeys/invitations', '/v1/admin/passkeys', '/v1/admin/passkeys/revoke'].includes(url.pathname)) {
           throw new HttpError(403, 'origin_not_allowed');
         }
         return json(null, 204, allowedOrigin, {
@@ -276,6 +331,9 @@ export default {
           'Access-Control-Allow-Headers': isAdmin ? 'Content-Type, Authorization' : 'Content-Type',
           'Access-Control-Max-Age': '600',
         });
+      }
+      if (url.pathname === HUMAN_ROUTE) {
+        return await portfolioVerification(request, env, allowedOrigin);
       }
       if (isAdmin) {
         if (request.method !== (url.pathname === '/v1/admin/passkeys' ? 'GET' : 'POST')) throw new HttpError(405, 'method_not_allowed');
@@ -310,6 +368,7 @@ export default {
         const archiveId = body.archiveId;
         const isLunarVault = validArchiveId(archiveId) && archiveId === env.LUNAR_VAULT_ARCHIVE_ID;
         if (archiveId !== env.ARCHIVE_ID && !isLunarVault) throw new HttpError(409, 'archive_mismatch');
+        if (!isLunarVault && humanOnly(env)) throw new HttpError(410, 'human_verification_required');
         const pseudonym = await ipPseudonym(env, normalizeIp(request.headers.get('CF-Connecting-IP')));
         const guard = env.IP_GUARD.getByName(pseudonym), state = await guard.status();
         if (state.code !== 'ready') return stateResponse(state, allowedOrigin);
@@ -334,6 +393,7 @@ export default {
         const { archiveId, password } = await boundedJson(request, 4096);
         const isLunarVault = validArchiveId(archiveId) && archiveId === env.LUNAR_VAULT_ARCHIVE_ID;
         if (archiveId !== env.ARCHIVE_ID && !isLunarVault) throw new HttpError(409, 'archive_mismatch');
+        if (!isLunarVault && humanOnly(env)) throw new HttpError(410, 'human_verification_required');
         const verifier = isLunarVault ? env.LUNAR_VAULT_PASSWORD_SHA256 : env.AUTH_PASSWORD_SHA256;
         if (verifier === undefined) throw new HttpError(410, 'passkey_required');
         if (typeof password !== 'string' || !password.length || encoder.encode(password).byteLength > 512) {
