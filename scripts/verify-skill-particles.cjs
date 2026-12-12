@@ -73,6 +73,28 @@ module.exports = async function checkSkillParticles(browser) {
     }, before, {timeout:3000});
     await page.mouse.up();
     assert(await visible() > 1500);
+    await page.evaluate(() => {
+      SkillLoreScene.hold(true);
+      SkillLoreScene.reset();
+      SkillLoreScene.turn(-15, 10);
+    });
+    assert.equal(await canvas.getAttribute('data-running'), 'false');
+    assert.equal(Number(await canvas.getAttribute('data-yaw')), -15);
+    assert.equal(Number(await canvas.getAttribute('data-elevation')), 10);
+    await page.evaluate(() => { SkillLoreScene.expand(true); SkillLoreScene.zoom(4); });
+    assert.equal(await canvas.getAttribute('data-zoom'), '200', 'zoom stays within the viewer range');
+    await page.evaluate(() => {
+      SkillLoreScene.expand(false);
+      SkillLoreScene.reset();
+      SkillLoreScene.hold(false);
+      document.documentElement.classList.add('portfolio-finder-open');
+    });
+    assert.equal(await canvas.getAttribute('data-zoom'), '100');
+    assert.equal(Number(await canvas.getAttribute('data-yaw')), 0);
+    assert.equal(Number(await canvas.getAttribute('data-elevation')), 0);
+    assert.equal(await canvas.getAttribute('data-running'), 'false');
+    await page.evaluate(() => document.documentElement.classList.remove('portfolio-finder-open'));
+    assert.equal(await canvas.getAttribute('data-running'), 'true');
     await page.setViewportSize({width:390,height:844});
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.waitForFunction(() => document.querySelector('canvas').dataset.running === 'false');
@@ -82,6 +104,8 @@ module.exports = async function checkSkillParticles(browser) {
       assert(await visible() > 1000, 'visible mobile model ' + i);
     }
     assert(Number(await canvas.getAttribute('data-active-points')) <= 51200);
+    await page.evaluate(() => SkillLoreScene.turn(30));
+    assert.equal(Number(await canvas.getAttribute('data-yaw')), 30, 'manual input works with reduced motion');
     await page.evaluate(() => unmount());
     assert.equal(await page.evaluate(() => typeof window.SkillLoreScene), 'undefined');
     assert.deepEqual(errors, []);
