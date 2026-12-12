@@ -12,8 +12,9 @@ body[data-page="stem"] .flight-lab {
 }
 .flight-lab *, .flight-lab *::before, .flight-lab *::after {box-sizing:border-box}
 .flight-lab [hidden] {display:none!important}
-.flight-lab .flight-lab-head {display:grid;gap:.7rem;align-items:end;margin-block-end:1.4rem;min-width:0}
-.flight-lab .flight-lab-head .ref-eyebrow {margin:0!important;width:fit-content}
+.flight-lab .flight-lab-head {display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem;align-items:end;margin-block-end:1.4rem;min-width:0}
+.flight-lab .flight-lab-head > * {min-width:0;overflow-wrap:anywhere}
+.flight-lab .flight-lab-head .ref-eyebrow {margin:0!important;width:fit-content;max-width:100%}
 .flight-lab .flight-lab-head h2 {margin:0;max-width:23ch;font-size:clamp(1.85rem,3.7vw,3.6rem);line-height:1.12;font-weight:740;letter-spacing:-.035em}
 .flight-lab .flight-lab-intro {margin:0;max-inline-size:62ch;color:var(--fl-soft);font-size:1rem;line-height:1.65;text-wrap:pretty}
 .flight-lab .flight-lab-deck {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:1.3rem}
@@ -114,14 +115,17 @@ body[data-page="stem"] .ref-stem .flight-workshop-jump:is(:hover,:focus-visible)
   stroke:var(--fl-focus);stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;fill:var(--fl-paper)
 }
 .flight-lab .flight-lab-timeline {
-  display:flex;align-items:center;gap:12px;min-width:0;padding:.25rem clamp(12px,4cqi,28px);
+  display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;
+  gap:12px;min-width:0;padding:.25rem clamp(12px,4cqi,28px);
 }
+/* The older form theme makes every select full width. Size the speed menu
+   to its options and let it wrap before it can squeeze the scrubber away. */
 .flight-lab .flight-lab-scrub {
-  flex:1 1 44px;display:block;margin:0;border:0;background:transparent;padding:0;min-height:44px;
+  flex:1 1 min(8rem,100%);display:block;margin:0;border:0;background:transparent;padding:0;min-height:44px;
   width:100%;min-width:44px;accent-color:var(--fl-focus);cursor:pointer
 }
 .flight-lab .flight-lab-speed {
-  flex:none;min-width:4.7rem;min-height:44px;padding:.35rem .45rem;font-size:1rem;
+  flex:none;width:auto;min-width:min(4.7rem,100%);min-height:44px;padding:.35rem .45rem;font-size:1rem;
   background:var(--ap-raised,var(--fl-paper));font-variant-numeric:tabular-nums
 }
 .flight-lab .flight-lab-history {

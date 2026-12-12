@@ -236,6 +236,25 @@ body[data-page=about][data-portfolio-clarity] .about-apple-portrait[data-portfol
     return null;
   }
 
+  function showcaseNames(main) {
+    // The older showcase writes "Full title · 01" on every language change.
+    // Voice control needs "01 Short name" in the same order as the button.
+    const tabs = main.querySelectorAll('[data-project-showcase] .showcase-tabs[role="tablist"] ' +
+      'button.showcase-tab[role="tab"][aria-label]:not([aria-labelledby])');
+    for (const tab of tabs) {
+      const number = compact(tab.querySelector('.showcase-tab-picture > [aria-hidden="true"]')?.textContent);
+      const short = compact(tab.querySelector(".showcase-tab-name")?.textContent);
+      const label = compact(tab.getAttribute("aria-label"));
+      const suffix = " · " + number;
+      if (!/^\d{2}$/.test(number) || !short || !label.endsWith(suffix)) continue;
+      const title = label.slice(0, -suffix.length);
+      const full = title.toLowerCase(), visible = short.toLowerCase();
+      if (!full.includes(visible)) continue;
+      const name = full === visible || full.startsWith(visible + " ") ? title : short + " · " + title;
+      setAttribute(tab, "aria-label", number + " " + name);
+    }
+  }
+
   function chapterDetails({body, main}) {
     const page = body.getAttribute("data-page");
     const number = page === "contact" ? "09" : page === "sitemap" ? "10" : null;
@@ -537,6 +556,7 @@ body[data-page=about][data-portfolio-clarity] .about-apple-portrait[data-portfol
       if (!alive || document.body !== body || !body.isConnected) return;
       observer?.disconnect();
       chapterDetails(page);
+      showcaseNames(main);
       identity(page);
       homeFeatures(page);
       for (const root of chapterBranding(page)) observer?.observe(root, {childList:true, subtree:true, characterData:true});

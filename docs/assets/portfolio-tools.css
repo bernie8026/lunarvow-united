@@ -440,6 +440,20 @@ html body[data-page][data-theme="light"] .masthead[data-portfolio-find="full"] .
     white-space: normal;
     cursor: pointer;
   }
+  /* The Skills footer keeps its own light palette, even when the browser
+     supplies dark form controls. Pair its label and fill explicitly. */
+  html body[data-page="skills"] .footer .footer-links button.site-lock {
+    appearance: none;
+    color: var(--console-text, #102238);
+    background: var(--console-panel, #e8f0f7);
+    border-color: var(--console-muted, #435d72);
+    border-radius: var(--iu-radius, .25rem);
+  }
+  html body[data-page="skills"] .footer .footer-links button.site-lock:is(:hover, :focus-visible) {
+    color: var(--console-bg, #f2f8fc);
+    background: var(--console-text, #102238);
+    outline-color: var(--console-text, #102238);
+  }
   html body[data-page] .footer .back-top {
     display: inline-flex;
     align-items: center;

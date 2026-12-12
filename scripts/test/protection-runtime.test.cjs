@@ -273,6 +273,63 @@ async function navigate(animate, url) {
     }
   });
 
+  test(`${relative}: first visit loads chapter styles in order without detaching a loaded sheet`, async () => {
+    const worker = loadWorker(relative);
+    const fit = source => Buffer.from(worker.fitPortfolioRouter(Buffer.from(source))).toString('utf8');
+    const source = `window.PORTFOLIO_PAGES = {};
+  function assetURL(value) { return value; }
+  function loadStyle(href) {
+    const existing = [...document.querySelectorAll('link[rel="stylesheet"]')].find(link => link.href === href);
+    if (existing?.sheet) return existing;
+    const link = existing || document.createElement("link");
+    link.href = href; link.media = "not all";
+    if (!existing) document.head.append(link);
+    return link;
+  }
+  async function prepare(styleURLs) {
+    const styles = await Promise.all(styleURLs.map(loadStyle));
+    return styles;
+  }
+  function applyHead(parsed, styles) {
+    const keep = new Set(styles);
+    document.querySelectorAll('link[rel="stylesheet"]').forEach(link => { link.media = keep.has(link) ? "all" : "not all"; });
+    styles.forEach(link => document.head.append(link));
+  }`;
+    const links = [];
+    const head = {
+      querySelectorAll:() => links,
+      insertBefore(link, before) {
+        assert(!links.includes(link), 'keep existing sheets connected');
+        link.parentNode = head;
+        links.splice(before ? links.indexOf(before) : links.length,0,link);
+      }
+    };
+    const document = {head,querySelectorAll:head.querySelectorAll,createElement:() => ({
+      compareDocumentPosition(other) { return links.indexOf(other) > links.indexOf(this) ? 4 : 2; }
+    })};
+    const router = vm.createContext({document, window:{}, Node:{DOCUMENT_POSITION_FOLLOWING:4}});
+    vm.runInContext(fit(source),router);
+    const first = await router.prepare(['base','education','theme']);
+    for (const link of first) link.sheet = {disabled:false};
+    router.applyHead(null,first);
+    const order = ['base','gallery','equipment','theme','viewer'];
+    const project = await router.prepare(order);
+    assert.deepEqual(links.filter(link => link.media === 'all').map(link => link.href), ['base','education','theme']);
+    for (const link of project) link.sheet ??= {disabled:false,media:{mediaText:link.media}};
+    const active = () => links
+      .filter(link => !link.sheet.disabled && (link.sheet.media?.mediaText ?? link.media) === 'all')
+      .map(link => link.href);
+    assert.deepEqual(active(),['base','education','theme'], 'the outgoing page keeps its own rules');
+    router.applyHead(null,project);
+    assert.deepEqual(active(),order,'activate the loaded rules before measuring the new layout');
+    router.applyHead(null,first);
+    assert.deepEqual(active(),['base','education','theme']);
+    router.applyHead(null,project);
+    assert.deepEqual(active(),order);
+    const unrelated = source.replace('styleURLs.map(loadStyle)', 'styleURLs.map(url => loadStyle(url))');
+    assert(fit(unrelated).includes('if (!existing) document.head.append(link);'));
+  });
+
   test(`${relative}: release media in discarded router documents without touching imported players`, async () => {
     const worker = loadWorker(relative);
     const fit = source => Buffer.from(worker.fitPortfolioRouter(Buffer.from(source))).toString('utf8');
