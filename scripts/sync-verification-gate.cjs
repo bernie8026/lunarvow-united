@@ -23,8 +23,19 @@ const runtimes = [
   'gate-background.js', 'gate-video.js', 'protected-ui.js', 'portfolio-tools.css', 'portfolio-finder.js', 'industrial.css', 'transition-loading.css',
   'flight-engine.js', 'flight-lab.js', 'flight-lab.css', 'skill-particles.js',
   'protected-media.js', 'reference-media.css', 'reference-photography.js', 'reference-equipment.js', 'reference-stem.js',
+  'anfield-anthem.mp4', 'anfield-anthem.jpg', 'anfield-anthem.webp',
+  'liverpool-liver-bird-red.svg', 'liverpool-liver-bird-source.json', 'stem-plate.svg',
+  ...Array.from({ length: 8 }, (_, index) => `skills-0${index + 1}.bin`),
+  ...[
+    'sources.json', 'cosplay-keqing-prop.webp', 'cosplay-raiden-costume.webp', 'cosplay-sword-portrait.webp',
+    'studio-lighting.webp', 'studio-lighting-demo-poster.jpg', 'studio-lighting-demo.mp4',
+    'drone-components.jpg', 'drone-hover-poster.jpg', 'drone-hover.mp4', 'drone-programming.jpg',
+    'tello-classroom.jpg', 'tello-reference.jpg',
+  ].map(name => 'references/' + name),
 ];
-for (const name of runtimes) files.set('assets/' + name, read('assets/' + name));
+for (const name of runtimes) {
+  files.set('assets/' + name, fs.readFileSync(path.join(root, 'protection/assets', name)));
+}
 let entryCount = 0;
 for (const file of walkFiles(docs).filter(file => file.path.endsWith('.html'))) {
   const existing = fs.readFileSync(file.absolute, 'utf8');
@@ -35,8 +46,10 @@ for (const file of walkFiles(docs).filter(file => file.path.endsWith('.html'))) 
 if (!files.has('index.html') || !files.has('unlock.html')) throw new Error('Missing entry points');
 for (const [relative, content] of files) {
   const destination = path.join(docs, relative);
-  if (fs.existsSync(destination) && fs.readFileSync(destination, 'utf8') === content) continue;
+  const bytes = Buffer.isBuffer(content) ? content : Buffer.from(content);
+  if (fs.existsSync(destination) && fs.readFileSync(destination).equals(bytes)) continue;
   if (process.argv.includes('--check')) throw new Error('Out of sync: ' + relative);
-  fs.writeFileSync(destination, content);
+  fs.mkdirSync(path.dirname(destination), {recursive:true});
+  fs.writeFileSync(destination, bytes);
 }
 console.log('Verified ' + entryCount + ' entry points and ' + (files.size - entryCount) + ' runtime files. The encrypted archive is unchanged.');
