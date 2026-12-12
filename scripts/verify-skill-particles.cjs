@@ -34,7 +34,9 @@ module.exports = async function checkSkillParticles(browser) {
         src: location.origin + '/assets/skills-lore-scene.js',
         on:(target,type,cb,options)=>target.addEventListener(type,cb,options),
         cleanup:fn=>{window.unmount=fn;},
-        setTimeout, clearTimeout, requestAnimationFrame, cancelAnimationFrame,
+        setTimeout:window.setTimeout.bind(window), clearTimeout:window.clearTimeout.bind(window),
+        requestAnimationFrame:window.requestAnimationFrame.bind(window),
+        cancelAnimationFrame:window.cancelAnimationFrame.bind(window),
         ResizeObserver, IntersectionObserver, MutationObserver
       };
       installSkillParticles(scope, cv, cv.getContext('2d'), Array(8).fill('fixture'),
