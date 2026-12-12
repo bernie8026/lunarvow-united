@@ -239,7 +239,11 @@
       defaultAttribute(button, "lang", code);
       defaultAttribute(button, "title", name);
       if (!button.hasAttribute("aria-labelledby")) {
-        const spoken = short && !name.toLowerCase().includes(short.toLowerCase()) ? short + " · " + name : name;
+        // Voice control needs a visible abbreviation as a separate word.
+        // Avoid repeating a single character or an already complete name.
+        const full = name.toLowerCase(), visible = short.toLowerCase();
+        const included = short.length === 1 ? full.includes(visible) : full === visible;
+        const spoken = short && !included ? short + " · " + name : name;
         defaultAttribute(button, "aria-label", spoken);
       }
     }

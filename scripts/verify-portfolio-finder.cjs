@@ -37,6 +37,27 @@ async function olderDirectory(page) {
     assert.deepEqual(geometry,[expected,true,true,true],'directory fits at 200% on ' + width);
   }
   await page.setViewportSize({width:320,height:568});
+  await page.evaluate(() => { document.body.dataset.page = 'skills'; });
+  const lock = page.locator('footer .site-lock');
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(theme => { document.body.dataset.theme = theme; }, theme);
+    await page.keyboard.press('Tab');
+    await lock.focus();
+    for (const focused of [true, false]) {
+      if (!focused) await lock.blur();
+      const contrast = await lock.evaluate(button => {
+        const luminance = value => value.match(/\d+/g).slice(0,3)
+          .map(n => Number(n)/255)
+          .map(n => n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4)
+          .reduce((sum,n,i) => sum+n*[.2126,.7152,.0722][i],0);
+        const style = getComputedStyle(button);
+        if (style.backgroundColor.startsWith('rgba')) return 0;
+        const ink = luminance(style.color), paper = luminance(style.backgroundColor);
+        return (Math.max(ink,paper)+.05)/(Math.min(ink,paper)+.05);
+      });
+      assert(contrast >= 4.5, theme + ' Skills footer lock, focused=' + focused);
+    }
+  }
   await page.evaluate(() => {
     document.body.dataset.page='sitemap';
     document.querySelector('main').innerHTML='<div class="sitemap-grid">' +
@@ -95,6 +116,9 @@ async function verifyFinder(browser, url) {
       'the menu links are the tab stops inside a scrollable menu');
     assert(await languageButtons.evaluateAll(buttons => buttons.length === 7 && buttons.every(button =>
       button.lang === button.dataset.language && button.getAttribute('aria-label') && button.title)));
+    for (const [code, name] of [['en','EN · English'], ['ru','RU · Русский'], ['th','ไทย']]) {
+      assert.equal(await page.locator('.languages button[data-language="' + code + '"]').getAttribute('aria-label'), name);
+    }
     await languageButtons.first().focus();
     await page.keyboard.press('ArrowLeft');
     assert(await focus(page, '[data-language="ru"]'));

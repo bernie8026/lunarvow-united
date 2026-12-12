@@ -120,6 +120,43 @@ async function quickRailClicks(page) {
   await collapseRail(page);
 }
 
+async function showcaseNames(page) {
+  await page.evaluate(() => {
+    const samples = [
+      ['01','Web','Web archive · 01'],
+      ['02','Flight','Flight · 02'],
+      ['03','Photography','Studio photography · 03'],
+      ['04','Course','Custom label'],
+      ['05','Link','Link · 06'],
+      ['06','Video','Video · 06'],
+      ['07','Web','Website · 07'],
+      ['08','Print','Author label · 08']
+    ];
+    const mount = document.createElement('div');
+    mount.setAttribute('data-project-showcase','');
+    mount.innerHTML = '<div class="showcase-tabs" role="tablist">' + samples.map(([number, name, label]) =>
+      '<button class="showcase-tab" role="tab" aria-label="' + label + '">' +
+      '<span class="showcase-tab-picture"><span aria-hidden="true">' + number + '</span></span>' +
+      '<span class="showcase-tab-name">' + name + '</span></button>').join('') + '</div>';
+    document.querySelector('main').append(mount);
+    const tabs = mount.querySelectorAll('button');
+    tabs[5].setAttribute('aria-labelledby','home-photo-title');
+    // Model the showcase translator running after the UI module.
+    document.addEventListener('portfolio:language', () => {
+      tabs.forEach((tab,index) => tab.setAttribute('aria-label',samples[index][2]));
+    });
+  });
+  for (const language of locales) {
+    await page.locator('[data-language="' + language + '"]').click();
+    await frames(page);
+    const tabs = page.locator('[data-project-showcase] .showcase-tab');
+    assert.deepEqual(await tabs.evaluateAll(items => items.map(n => n.getAttribute('aria-label'))), [
+      '01 Web archive','02 Flight','03 Photography · Studio photography','Custom label','Link · 06','Video · 06',
+      '07 Web · Website','Author label · 08'
+    ]);
+  }
+}
+
 async function featureCards(page) {
   // Exercise the newer cards alongside the original fixture's carousel.
   await page.evaluate(() => {
@@ -319,6 +356,7 @@ async function featureCards(page) {
     }
     await page.setViewportSize({width:390,height:844});
     await featureCards(page);
+    await showcaseNames(page);
     assert.deepEqual(errors,[]);
     const result={cases,touchCases,largeDesktop:'3840x2160',reducedMotion:true,themes:['dark','light'],locales,viewports:[1366,1024,1001,390,360],syntheticFixture:true,privateData:false,productionLogin:false};
     console.log(JSON.stringify(result));

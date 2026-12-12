@@ -203,6 +203,11 @@ async function assertLayout(page, width, height, locale) {
     assert(await page.locator('#gate-challenge button').evaluate(node => node === document.activeElement));
     assert.equal(new URL(page.url()).hash, '#work', 'skip preserves the private destination fragment');
     await page.locator('[data-gate-language="zh-HK"]').focus();
+    for (const [code, name] of [['en','EN · English'], ['ru','РУ · Русский']]) {
+      const button = page.locator('[data-gate-language="' + code + '"]');
+      assert.equal(await button.getAttribute('aria-label'), name);
+      assert(name.startsWith((await button.innerText()).trim() + ' '), 'voice input can use the visible code');
+    }
     const initialChallenges = await page.evaluate(() => window.fixtureChallenges.length);
     for (const [key, code] of [['ArrowLeft', 'ru'], ['ArrowRight', 'zh-HK'], ['End', 'ru'], ['Home', 'zh-HK']]) {
       await page.keyboard.press(key);
