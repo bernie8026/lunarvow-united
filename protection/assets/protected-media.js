@@ -90,7 +90,15 @@
     try { id = decodeURIComponent(hash.slice(1)); } catch { return null; }
     const controller = new AbortController(), signal = controller.signal;
     let frame = 0;
-    const cancel = () => { controller.abort(); cancelAnimationFrame(frame); };
+    // Do not let automatic scroll anchoring double the explicit jump while
+    // the original section is replaced. Resume normal anchoring immediately.
+    const scroller = document.documentElement;
+    scroller.classList.add("portfolio-positioning");
+    const cancel = () => {
+      controller.abort();
+      cancelAnimationFrame(frame);
+      scroller.classList.remove("portfolio-positioning");
+    };
     for (const event of ["pointerdown", "keydown", "wheel", "touchstart", "pagehide", "hashchange"]) {
       window.addEventListener(event, cancel, {signal, capture:true, passive:true});
     }
@@ -163,7 +171,7 @@
       target.addEventListener(event, handler, options);
       cleanup(() => target.removeEventListener(event, handler, options));
     }
-    function bindCopy(target, dictionary) {
+    function bindCopy(target, dictionary, after) {
       const apply = () => {
         const words = dictionary[language()] || dictionary.en || dictionary["zh-HK"];
         for (const [selector, attribute] of [["[data-ref-copy]", null], ["[data-ref-alt]", "alt"], ["[data-ref-label]", "aria-label"]]) {
@@ -175,6 +183,7 @@
             else if (node.textContent !== text) node.textContent = text;
           }
         }
+        after?.(words);
       };
       localizers.push(apply); apply();
     }

@@ -187,6 +187,28 @@ async function photoInteractions(page) {
   assert.equal(await root.locator('[data-ref-photo-slide]:visible').count(), 1);
   async function split(value) { await root.locator('#ref-photo-compare').evaluate((node, value) => { node.value = value; node.dispatchEvent(new Event('input', { bubbles: true })); }, String(value)); return root.locator('.ref-photo-cool').evaluate(node => getComputedStyle(node).clipPath); }
   const first = await split(18), second = await split(82); assert.notEqual(first, second, 'comparison changes rendered clip'); assert.equal(await split(18), first, 'comparison reverses precisely');
+  const slider = root.locator('#ref-photo-compare'), picture = root.locator('.ref-photo-comparison');
+  for (const value of ['100','0','50']) {
+    const preset = root.locator('[data-ref-split="' + value + '"]');
+    await preset.click();
+    assert.equal(await slider.inputValue(), value);
+    assert.equal(await preset.getAttribute('aria-pressed'), 'true');
+    assert.equal(await picture.locator('.ref-photo-handle').isVisible(), value === '50');
+  }
+  await picture.evaluate(node => node.scrollIntoView({block:'center',behavior:'instant'}));
+  const rect = await picture.boundingBox();
+  await page.mouse.move(rect.x + rect.width * .25, rect.y + rect.height * .5);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + rect.width * .73, rect.y + rect.height * .6, {steps:8});
+  await page.mouse.up();
+  assert(Math.abs(Number(await slider.inputValue()) - 73) < 2, 'direct dragging and range use the same coordinates');
+  assert.match(await slider.getAttribute('aria-valuetext'), /7[234]%/);
+  await slider.focus();
+  await page.keyboard.press('Home');
+  assert.equal(await slider.inputValue(), '0');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await slider.inputValue(), '1');
+  await split(50);
   assert.equal(await root.locator('svg').count(), 0, 'new photography uses actual images rather than drawn scene');
   await decoded(page);
 }

@@ -254,8 +254,13 @@
           <div class="ref-photo-comparison">
             <img src="${ctx.asset("cosplay-sword-portrait.webp")}" width="982" height="1200" loading="lazy" decoding="async" data-ref-alt="slide1Alt" alt="">
             <img class="ref-photo-cool" src="${ctx.asset("cosplay-sword-portrait.webp")}" width="982" height="1200" loading="lazy" decoding="async" aria-hidden="true" alt="">
+            <span class="ref-photo-handle" aria-hidden="true"></span>
           </div>
-          <div class="ref-photo-compare-labels"><span data-ref-copy="compareSource"></span><span data-ref-copy="compareCool"></span></div>
+          <div class="ref-photo-compare-labels" role="group" aria-labelledby="ref-photo-compare-title">
+            <button type="button" data-ref-split="100" aria-controls="ref-photo-compare" data-ref-copy="compareSource"></button>
+            <button type="button" data-ref-split="50" aria-controls="ref-photo-compare">50 / 50</button>
+            <button type="button" data-ref-split="0" aria-controls="ref-photo-compare" data-ref-copy="compareCool"></button>
+          </div>
           <label class="ref-photo-range-label" for="ref-photo-compare" data-ref-copy="compareLabel"></label>
           <input id="ref-photo-compare" type="range" min="0" max="100" value="50" step="1" aria-describedby="ref-photo-compare-note">
           <figcaption id="ref-photo-compare-note" class="ref-caption" data-ref-copy="compareNote"></figcaption>
@@ -306,11 +311,63 @@
     });
     const range = root.querySelector("#ref-photo-compare");
     const comparison = root.querySelector(".ref-photo-comparison");
-    ctx.on(range, "input", () => {
-      comparison.style.setProperty("--ref-compare", `${Math.max(0, Math.min(100, Number(range.value)))}%`);
+    const presets = root.querySelectorAll("[data-ref-split]");
+    function renderSplit() {
+      const percent = Number(range.value);
+      const lang = document.documentElement.lang;
+      const words = Object.hasOwn(dictionaries, lang) ? dictionaries[lang] : dictionaries.en;
+      comparison.style.setProperty("--ref-compare", percent + "%");
+      comparison.toggleAttribute("data-ref-full", percent === 0 || percent === 100);
+      range.setAttribute("aria-valuetext", words.compareSource + " " + percent + "% · " + words.compareCool + " " + (100 - percent) + "%");
+      for (const button of presets) button.setAttribute("aria-pressed", String(button.dataset.refSplit === range.value));
+    }
+    function setSplit(value) {
+      const previous = range.value;
+      range.value = String(Math.round(value));
+      if (previous !== range.value) range.dispatchEvent(new Event("input", {bubbles:true}));
+    }
+    ctx.on(range, "input", renderSplit);
+    for (const button of presets) {
+      ctx.on(button, "click", () => {
+        setSplit(Number(button.dataset.refSplit));
+        range.dispatchEvent(new Event("change", {bubbles:true}));
+      });
+    }
+    // The photo and the keyboard-accessible range share one source of truth.
+    // Leave vertical touch gestures to the browser so people can read past it.
+    let gesture;
+    function positionAt(event) {
+      const box = comparison.getBoundingClientRect();
+      if (box.width > 0) setSplit((event.clientX - box.left) * 100 / box.width);
+    }
+    ctx.on(comparison, "dragstart", event => event.preventDefault());
+    ctx.on(comparison, "pointerdown", event => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      gesture = {id:event.pointerId, x:event.clientX, y:event.clientY, moving:event.pointerType === "mouse"};
+      comparison.setPointerCapture(event.pointerId);
+      if (gesture.moving) positionAt(event);
     });
+    ctx.on(comparison, "pointermove", event => {
+      if (gesture?.id !== event.pointerId) return;
+      if (!gesture.moving) {
+        const dx = Math.abs(event.clientX - gesture.x), dy = Math.abs(event.clientY - gesture.y);
+        if (Math.max(dx, dy) < 6) return;
+        if (dy > dx) { gesture = null; return; }
+        gesture.moving = true;
+      }
+      positionAt(event);
+    });
+    ctx.on(comparison, "pointerup", event => {
+      if (gesture?.id !== event.pointerId) return;
+      gesture = null;
+      positionAt(event);
+      range.dispatchEvent(new Event("change", {bubbles:true}));
+    });
+    const clear = event => { if (gesture?.id === event.pointerId) gesture = null; };
+    ctx.on(comparison, "pointercancel", clear);
+    ctx.on(comparison, "lostpointercapture", clear);
     root.querySelector("[data-ref-photo-credits]").append(ctx.credits(["photo-gaze", "photo-costume", "photo-prop", "studio-photo", "studio-video"]));
-    ctx.bindCopy(root, dictionaries);
+    ctx.bindCopy(root, dictionaries, renderSplit);
     return root;
   });
 })();

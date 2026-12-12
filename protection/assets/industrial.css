@@ -771,6 +771,8 @@ html body[data-page] #main .ref-credits summary {
     }
   }
 
+  html.portfolio-positioning {overflow-anchor:none}
+
   /* A centred introduction, a wide project spread and two smaller features. */
   html body[data-page="index"] #main.home-page {
     --home-bg:var(--ap-bg);--home-ink:var(--ap-ink);--home-muted:var(--ap-muted);
@@ -1098,9 +1100,40 @@ html body[data-page] #main .ref-credits summary {
       &:hover {border-color:var(--ap-line)}
       &[aria-pressed="true"] {background:var(--ap-bg);border-color:var(--ap-blue);box-shadow:none}
     }
-    & .ref-photo-study {margin-top:2rem}
+    & .ref-photo-study {
+      width:min(100%,clamp(18rem,54svh,30rem));min-width:0;justify-self:center;
+      margin:2rem auto 0;
+    }
+    & .ref-photo-comparison {
+      height:auto;aspect-ratio:982 / 1200;touch-action:pan-y pinch-zoom;cursor:ew-resize;
+      user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+    }
+    & .ref-photo-comparison img {pointer-events:none}
     & .ref-photo-comparison::after {background:#fff;box-shadow:0 0 4px #0005}
+    & .ref-photo-handle {
+      display:flex;align-items:center;justify-content:center;gap:3px;position:absolute;z-index:1;pointer-events:none;
+      top:66%;left:clamp(20px,var(--ref-compare),100% - 20px);transform:translate(-50%,-50%);
+      width:38px;height:38px;color:#161619;background:#fffffff5;border-radius:50%;box-shadow:0 2px 12px #0004;
+      &::before,&::after {content:"";width:7px;height:7px;transform:rotate(45deg);border:solid currentColor}
+      &::before {border-width:0 0 1.5px 1.5px}
+      &::after {border-width:1.5px 1.5px 0 0}
+    }
+    & .ref-photo-comparison[data-ref-full]::after,
+    & .ref-photo-comparison[data-ref-full] .ref-photo-handle {visibility:hidden}
+    & .ref-photo-study:has(input:focus-visible) .ref-photo-handle {outline:3px solid var(--ap-action);outline-offset:2px}
     & :is(.ref-photo-compare-labels,.ref-photo-range-label) {color:var(--ap-muted);font-size:.875rem}
+    & .ref-photo-compare-labels {
+      display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:4px;padding:4px;
+      background:var(--ap-surface);border-radius:16px;
+      & button {
+        min-width:0;min-height:44px;padding:.4rem .5rem;font:550 .8125rem/1.35 var(--ap-font);font-variant-numeric:tabular-nums;
+        color:var(--ap-ink);background:transparent;border:1px solid transparent;border-radius:12px;cursor:pointer;
+        text-wrap:balance;overflow-wrap:anywhere;text-align:center;
+      }
+      & button[aria-pressed="true"] {background:var(--ap-raised);box-shadow:0 1px 5px #0002;border-color:var(--ap-line)}
+      & button:is(:hover,:focus-visible) {color:var(--ap-blue)}
+      & button:focus-visible {outline:2px solid var(--ap-blue);outline-offset:1px}
+    }
     & input[type="range"] {accent-color:var(--ap-blue)}
     & .ref-photo-observations .ref-card {
       border:0;padding:0;
