@@ -123,6 +123,42 @@ test('auth overlay visibility stops media without reading its contents', () => {
   for (const cover of ['coverMain', 'coverLoading']) { const p = gate(); p.playing(); p.soundClick(); p[cover](true); assert.equal(p.video.paused, true); assert.equal(p.video.muted, true);
     p.click(); p.soundClick(); assert.equal(p.plays.length, 1); p[cover](false); assert.equal(p.plays.length, 1); p.click(); assert.equal(p.plays.length, 2); assert.equal(p.video.muted, true); }
 });
+test('release a partially buffered film behind verification and resume only on request', () => {
+  const p = gate();
+  p.playing(); p.soundClick();
+  Object.assign(p.video, {networkState:1, currentTime:12.5, duration:168,
+    buffered:{length:1, start:()=>0, end:()=>19}});
+  p.coverLoading(true);
+  p.coverMain(true);
+  assert.equal(p.video.src, null);
+  assert.equal(p.stage.hasAttribute('data-video-visible'), false);
+  assert.equal(p.video.loadCalls, 1, 'release a partial transfer exactly once');
+  p.video.currentTime = 0;
+  p.coverLoading(false);
+  p.coverMain(false);
+  assert.equal(p.video.src, null, 'no restart on failure or retry');
+  assert.equal(p.video.muted, true);
+  p.click();
+  assert.equal(p.video.currentTime, 12.5);
+  assert.equal(p.video.muted, true);
+  assert.equal(p.plays.length, 2);
+  p.playing();
+  p.click();
+  assert(p.video.src, 'ordinary pauses retain the current frame');
+});
+test('keep a complete local buffer and never load an untouched manual film', () => {
+  const p = gate();
+  Object.assign(p.video, {currentTime:20, duration:168, buffered:{length:1, start:()=>0, end:()=>167.99}});
+  p.playing();
+  p.coverLoading(true);
+  assert(p.video.src);
+  assert.equal(p.video.loadCalls, 0);
+  assert.equal(p.video.paused, true);
+  const manual = gate({manual:true});
+  manual.coverLoading(true);
+  assert.equal(manual.video.loadCalls, 0);
+  assert.equal(manual.video.src, null);
+});
 test('late playing events cannot override a user pause', () => {
   const p = gate(); p.click(); p.playing(); assert.equal(p.video.paused, true); assert.equal(p.video.muted, true); assert.equal(p.toggle.getAttribute('aria-pressed'), 'false');
 });

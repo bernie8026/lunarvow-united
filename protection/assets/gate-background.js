@@ -63,6 +63,7 @@
     }
   };
   let state = "ready", active = true, wantsPlayback = false, attempt = 0;
+  let resumeTime = 0;
   function copy() {
     const lang = document.documentElement.lang;
     return dictionary[Object.hasOwn(dictionary, lang) ? lang : "zh-HK"];
@@ -100,6 +101,12 @@
     state = "loading";
     if (!video.getAttribute("src")) video.src = video.getAttribute("data-src");
     if (video.error) video.load();
+    if (resumeTime) {
+      // Before metadata arrives this sets the default playback position.
+      // A player that cannot seek yet can still start at the beginning.
+      try { video.currentTime = resumeTime; } catch {}
+      resumeTime = 0;
+    }
     render();
     try {
       const request = video.play();
@@ -155,7 +162,19 @@
   window.addEventListener("pagehide", () => { active = false; pause(); });
   window.addEventListener("pageshow", () => { active = true; });
   reduced?.addEventListener?.("change", event => { if (event.matches) pause(); });
-  const visibility = new MutationObserver(() => { if (covered()) pause(); });
+  const visibility = new MutationObserver(() => {
+    if (!covered()) return;
+    pause();
+    // A paused film can still download alongside the encrypted portfolio,
+    // even while WebKit reports NETWORK_IDLE. Leave complete buffers intact.
+    if (!video.getAttribute("src")) return;
+    const buffered = video.buffered;
+    if (buffered?.length === 1 && buffered.start(0) < .05 && buffered.end(0) >= video.duration - .05) return;
+    resumeTime = video.currentTime > 0 && !video.ended ? video.currentTime : 0;
+    stage.removeAttribute("data-video-visible");
+    video.removeAttribute("src");
+    video.load();
+  });
   if (main) visibility.observe(main, { attributes: true, attributeFilter: ["inert"] });
   if (loading) visibility.observe(loading, { attributes: true, attributeFilter: ["hidden"] });
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
