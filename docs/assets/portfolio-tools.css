@@ -694,6 +694,16 @@ body[data-page] dialog.pf-dialog[data-compact] {
 @media (forced-colors: active) {
   .pf-dialog .pf-option[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   body[data-page] .masthead[data-portfolio-find] button { border: 1px solid ButtonText; }
+  /* Keep the chosen locale distinct from the moving focus ring. Only system
+     colours are used for this label, even when the palette is inverted. */
+  html body[data-page] .masthead[data-portfolio-find] .languages button[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    text-decoration: underline;
+    text-underline-offset: .16em;
+    &:focus-visible { outline: 2px solid HighlightText; outline-offset: -4px; }
+  }
   .pf-dialog input:focus { outline: 2px solid Highlight !important; }
 }
 @media print {

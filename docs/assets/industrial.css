@@ -867,6 +867,26 @@ html body[data-page] #main .ref-credits summary {
       & #home-lunar-title {margin:.25em 0;font:650 var(--ap-subhead)/1.12 var(--ap-font);letter-spacing:-.035em}
       & .home-browser {border:1px solid var(--ap-line);border-radius:calc(var(--ap-radius)*.7);margin:14px auto 0;max-width:56rem}
     }
+    /* The compact text-only carousel has no artwork or timeline bars to
+       provide a backdrop for its controls. Keep those labels readable. */
+    & .home-hero[data-carousel] {
+      & .hero-project-link {display:inline-flex;align-items:center;min-height:44px;max-width:100%;overflow-wrap:anywhere}
+      & > .hero-project-link {text-decoration:underline;text-underline-offset:.2em}
+      & .hero-pagination:not(:has(i,svg)) {
+        display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-block:.75rem;
+        & button[data-slide-to] {
+          min-height:44px;min-width:44px;max-width:100%;padding:.5rem .875rem;
+          font:500 .875rem/1.4 var(--ap-font);white-space:normal;overflow-wrap:anywhere;
+          background:#29292c;color:#f5f5f7;border:1px solid #6e6e73;border-radius:14px;
+          &[aria-pressed="true"] {background:#06c;color:#fff;border-color:#06c}
+          & > span:first-child {color:inherit}
+        }
+      }
+      & > button[data-carousel-pause] {
+        min-height:44px;padding:.5rem 1rem;font:500 .875rem/1.4 var(--ap-font);
+        border:1px solid var(--ap-line);border-radius:22px;background:var(--ap-surface);color:var(--ap-ink);
+      }
+    }
     & .home-hero-carousel {
       position:relative;border-radius:var(--ap-radius);overflow:clip;isolation:isolate;background:#000;color:white;
       --home-ink:white;--home-muted:#dedee3;--home-signal:#fff;
@@ -902,6 +922,9 @@ html body[data-page] #main .ref-credits summary {
   html body[data-page="about"] #main.about-apple-page {
     background:var(--ap-bg);
     & .about-apple-hero {background:var(--ap-bg);color:var(--ap-ink);padding-block:var(--ap-space)}
+    & .about-apple-number[aria-hidden="true"] {
+      color:var(--ap-muted);font:500 .875rem/1.4 var(--ap-font);font-variant-numeric:tabular-nums;opacity:1;
+    }
     & .about-apple-hero h1 {font-weight:650;letter-spacing:-.045em;color:inherit}
     & .about-apple-gradient {color:var(--ap-ink);background:none;-webkit-text-fill-color:currentColor}
     & :is(.about-apple-tagline,.about-apple-disciplines,.about-apple-lead,.about-apple-print) {color:var(--ap-muted)}
@@ -1348,5 +1371,23 @@ html body[data-page] #main .ref-credits summary {
         & .flight-lab-start {fill:var(--ap-bg);stroke:var(--ap-blue)}
       }
     }
+  }
+}
+
+/* Borders and text decorations remain visible when contrast themes replace
+   backgrounds and shadows. Keep a separate ring on keyboard focus. */
+@media screen and (forced-colors:active) {
+  html body[data-page]:not([data-page="skills"]) #main
+    :is(button[aria-pressed="true"],button[aria-selected="true"],.ref-stem-marker[data-active="true"]) {
+    outline:2px solid Highlight;
+    outline-offset:-3px;
+    &:is([data-slide-to],[data-ref-split],.showcase-tab,.ref-photo-thumb) {
+      text-decoration:underline;
+      text-underline-offset:.18em;
+    }
+    &:focus-visible {outline:4px double Highlight;outline-offset:1px}
+  }
+  html body[data-page="stem"] #main .ref-stem-marker[data-active="true"] {
+    forced-color-adjust:none;color:HighlightText;background:Highlight;outline-color:HighlightText;
   }
 }

@@ -53,17 +53,36 @@ module.exports = async function verifyHomeLayout(browser, url, locales) {
               rows: buttons[1].bottom > buttons[2].top && buttons[2].bottom > buttons[1].top,
               footer: [...document.querySelectorAll('.footer-directory-group a,.footer-links a,.site-lock')]
                 .every(n => n.getBoundingClientRect().height >= 44),
+              slides: [...document.querySelectorAll('[data-slide-to], [data-carousel-pause], .hero-project-link')]
+                .every(n => n.getBoundingClientRect().height >= 44 && n.scrollWidth <= n.clientWidth + 2),
               imageTop:image.top + scrollY,
             };
           });
           const label = [locale, width, zoom, split].join(' / ');
           assert.equal(shape.language, locale);
-          assert(shape.fits && shape.actions && shape.footer, label + ' ' + JSON.stringify(shape));
+          assert(shape.fits && shape.actions && shape.footer && shape.slides, label + ' ' + JSON.stringify(shape));
           if (width === 320) assert(shape.rows, label + ' secondary links share a row');
           if (split && width === 390 && zoom === 100 && locale === 'zh-HK') {
             assert(shape.imageTop < height - 90, label + ' the first project preview is visible');
           }
         }
+      }
+    }
+    await page.setViewportSize({width:390,height:844});
+    for (const colorScheme of ['light','dark']) {
+      await page.emulateMedia({forcedColors:'active', colorScheme});
+      if (!await page.evaluate(() => matchMedia('(forced-colors:active)').matches)) continue;
+      for (const [lang, slide] of [['en',1],['zh-HK',2]]) {
+        await page.locator('[data-language="' + lang + '"]').tap();
+        await page.locator('[data-slide-to="' + slide + '"]').tap();
+        const visible = await page.evaluate(() =>
+          ['.languages button', '.hero-pagination button'].every(selector => {
+            const selected = document.querySelector(selector + '[aria-pressed="true"]');
+            const other = document.querySelector(selector + '[aria-pressed="false"]');
+            return getComputedStyle(selected).textDecorationLine.includes('underline') &&
+              !getComputedStyle(other).textDecorationLine.includes('underline');
+          }));
+        assert(visible, colorScheme + ' contrast theme keeps the language and slide selection visible');
       }
     }
     assert.deepEqual(errors, []);
