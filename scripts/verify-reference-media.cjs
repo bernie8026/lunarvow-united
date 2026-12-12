@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { chromium } = require('playwright');
+const { viewerInteractions, viewerNavigation } = require('./verify-portfolio-viewer.cjs');
 const root = path.resolve(__dirname, '..');
 const prefix = '/lunarvow-united/';
 const locales = ['zh-HK', 'en', 'zh-CN', 'ja', 'ko', 'th', 'ru'];
@@ -26,7 +27,7 @@ function oldMain(name, svgRoots = false) {
 
 function fixture(name, svgRoots = false) {
   const allMarkup = Object.fromEntries([...pages, 'about'].map(page => [page, oldMain(page, svgRoots)]));
-  return `<!doctype html><html lang="zh-HK"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;background:#07101b;color:#edf6ff;font:16px/1.6 system-ui;--ink:#edf6ff;--muted:#a8bdcc;--signal:#54c8ff;--line:#62778a;--bg:#07101b}body[data-theme=light]{background:#f4f7fa;color:#102133;--ink:#102133;--muted:#456;--bg:#f4f7fa}.masthead,.footer{padding:18px 24px}.main-nav{display:flex;flex-wrap:wrap;gap:8px 14px}.main-nav a{color:inherit}main{max-width:1200px;margin:auto;padding:24px}svg{width:100%;max-height:550px}button{min-height:44px}img{max-width:100%}[hidden]{display:none!important}</style><link rel="stylesheet" href="assets/industrial.css"><script src="assets/protected-media.js?v=reference-test" defer></script></head><body data-page="${name}" data-theme="dark"><header class="masthead"><nav id="main-nav" class="main-nav">${[...pages, 'about'].map((page, i) => `<a href="${page}.html" data-internal><span class="nav-index">0${i + 1}</span><span data-i18n="fixtureNav">${page}</span></a>`).join('')}</nav></header><main id="main" tabindex="-1">${allMarkup[name]}</main><footer class="footer">Shared original footer fixture</footer><form id="fixture-auth" hidden><input id="site-password" type="password"></form><script>
+  return `<!doctype html><html lang="zh-HK"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;background:#07101b;color:#edf6ff;font:16px/1.6 system-ui;--ink:#edf6ff;--muted:#a8bdcc;--signal:#54c8ff;--line:#62778a;--bg:#07101b}body[data-theme=light]{background:#f4f7fa;color:#102133;--ink:#102133;--muted:#456;--bg:#f4f7fa}.masthead,.footer{padding:18px 24px}.main-nav{display:flex;flex-wrap:wrap;gap:8px 14px}.main-nav a{color:inherit}main{max-width:1200px;margin:auto;padding:24px}svg{width:100%;max-height:550px}button{min-height:44px}img{max-width:100%}[hidden]{display:none!important}</style><link rel="stylesheet" href="assets/industrial.css"><link rel="stylesheet" href="assets/portfolio-viewer.css"><script src="assets/portfolio-viewer.js" defer></script><script src="assets/protected-media.js?v=reference-test" defer></script></head><body data-page="${name}" data-theme="dark"><header class="masthead"><nav id="main-nav" class="main-nav">${[...pages, 'about'].map((page, i) => `<a href="${page}.html" data-internal><span class="nav-index">0${i + 1}</span><span data-i18n="fixtureNav">${page}</span></a>`).join('')}</nav></header><main id="main" tabindex="-1">${allMarkup[name]}</main><footer class="footer">Shared original footer fixture</footer><form id="fixture-auth" hidden><input id="site-password" type="password"></form><script>
 window.__fixtureEqOriginal=document.querySelector("[data-eq-stage]")?.outerHTML;window.__fixtureChrome={header:document.querySelector(".masthead").outerHTML,footer:document.querySelector(".footer").outerHTML};window.__fixtureMarkup=${JSON.stringify(allMarkup)};window.__fixtureScopeCleanups=[];window.__fixtureModules=[];window.__sensitiveReads=[];window.__fixtureOldReferences=[...document.querySelector('#main').children];window.PORTFOLIO_TEXT={};
 const trap=name=>{window.__sensitiveReads.push(name);throw new Error('Private API read: '+name)};
 for(const name of ['localStorage','sessionStorage'])Object.defineProperty(window,name,{configurable:true,get(){return trap(name)}});
@@ -404,6 +405,7 @@ async function run() {
       if (name === 'equipment') await equipmentReadingSpace(page);
       if (name === 'photography') await photoInteractions(page);
       if (name === 'stem') await stemInteractions(page);
+      await viewerInteractions(page, name);
       await videoBehavior(page, name);
       if (name !== 'equipment') await screenshot(page, name, false);
       await screenshot(page, name, true);
@@ -422,6 +424,7 @@ async function run() {
     await page.goto(origin + prefix + 'stem.html?svg-roots', { waitUntil: 'load' }); await mount(page, 'stem'); await retained(page, 'stem');
     await cleanupAndNavigate(page, 'photography'); await photoInteractions(page);
     await cleanupAndNavigate(page, 'equipment'); await retained(page, 'equipment');
+    await viewerNavigation(page);
     await cleanupAndNavigate(page, 'about');
     assert.deepEqual(errors, []); assert.deepEqual(blocked, []); assert.deepEqual(missing, []);
     console.log(JSON.stringify({ layoutCases: cases, languages: locales, pages, syntheticCurrentContracts: true, actualEncryptedMarkupTested: false, productionLogin: false }));

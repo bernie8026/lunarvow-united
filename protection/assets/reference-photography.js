@@ -291,10 +291,15 @@
     const gallery = root.querySelector(".ref-photo-gallery");
     let current = 0;
     const show = next => {
+      const focused = slides[current]?.contains(document.activeElement);
       current = (next + slides.length) % slides.length;
       slides.forEach((slide, index) => { slide.hidden = index !== current; });
       thumbnails.forEach((button, index) => { button.setAttribute("aria-pressed", String(index === current)); });
       position.textContent = `${String(current + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}`;
+      if (focused) {
+        const target = slides[current].querySelector('button[aria-haspopup="dialog"]') || gallery;
+        target.focus({preventScroll:true});
+      }
     };
     root.querySelectorAll("[data-ref-photo-direction]").forEach(button => {
       ctx.on(button, "click", () => show(current + Number(button.dataset.refPhotoDirection)));

@@ -196,6 +196,8 @@
       for (const id of [...new Set(ids)]) {
         const source = sources[id]; if (!source) continue;
         const item = el("li");
+        item.dataset.refFile = source.file;
+        item.dataset.refAttribution = source.author + " · " + source.license;
         item.append(el("strong", "", source.author + " — " + source.title), document.createTextNode(" "), link(source.title + " ↗", source.source));
         const rights = el("span", "ref-credit-rights"); rights.append(link(source.license, source.license_url), document.createTextNode(" · " + source.changes));
         item.append(rights); list.append(item);
@@ -253,7 +255,8 @@
     function manageVideos(target) {
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
       const states = new Map();
-      const paused = () => document.visibilityState === "hidden" || body.classList.contains("motion-paused") || !!main.inert;
+      const paused = () => document.visibilityState === "hidden" || body.classList.contains("motion-paused") ||
+        body.classList.contains("portfolio-viewing") || document.documentElement.classList.contains("portfolio-session-checking") || !!main.inert;
       function stop(video, state) {
         video.muted = true;
         if (!video.paused) { state.systemPause = true; video.pause(); }
@@ -293,6 +296,7 @@
       on(document, "visibilitychange", refreshAll); on(window, "pagehide", stopAll);
       const motion = new MutationObserver(refreshAll);
       motion.observe(body, {attributes:true, attributeFilter:["class"]});
+      motion.observe(document.documentElement, {attributes:true, attributeFilter:["class"]});
       motion.observe(main, {attributes:true, attributeFilter:["inert"]});
       const changed = event => { if (event.matches) stopAll(); else refreshAll(); };
       reduced?.addEventListener?.("change", changed);

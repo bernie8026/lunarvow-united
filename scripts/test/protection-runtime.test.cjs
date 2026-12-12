@@ -205,11 +205,14 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       const topLevel = path === 'index.html';
       assert.equal(html.includes('assets/portfolio-tools.css'), topLevel);
       assert.equal(html.includes('assets/portfolio-finder.js'), topLevel);
+      assert.equal(html.includes('assets/portfolio-viewer.js'), topLevel);
+      assert.equal(html.includes('assets/portfolio-viewer.css'), topLevel);
       if (topLevel) assert(html.indexOf(uiScript) < html.indexOf('assets/portfolio-finder.js'));
       const head = await worker.handle({ method: 'HEAD' }, path);
       assert.equal(await head.text(), '');
     }
     const about = await (await worker.handle({ method:'GET' }, 'about.html')).text();
+    assert(!about.includes('portfolio-viewer.'), 'unrelated chapters do not fetch the image viewer');
     const router = about.indexOf('<script defer src="./assets/navigation.js?v=4"');
     assert.equal(about.split(sessionScript).length - 1, 1);
     assert(about.indexOf('<meta charset="utf-8">') < about.indexOf(sessionScript));
@@ -234,6 +237,8 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       'assets/protected-media.js': '/* Synthetic reference media runtime */',
       'assets/portfolio-tools.css': '/* Synthetic shared controls */',
       'assets/portfolio-finder.js': '/* Synthetic finder */',
+      'assets/portfolio-viewer.js': '/* Synthetic photo viewer */',
+      'assets/portfolio-viewer.css': '/* Synthetic photo viewer styles */',
       'assets/reference-media.css': '/* Synthetic reference styles */',
       'assets/reference-photography.js': '/* Synthetic photo module */',
       'assets/reference-equipment.js': '/* Synthetic equipment module */',
@@ -386,7 +391,7 @@ test('protected builds require and copy nested public runtimes without exposing 
   fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.webp'), 'synthetic-poster');
   fs.writeFileSync(path.join(protectionRoot, 'assets/liverpool-liver-bird-red.svg'), '<svg/>');
   assert.throws(() => prepareProtectedSite(options), /Protection runtime is incomplete/, 'reference chapter runtimes must also be present');
-  for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
+  for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','portfolio-viewer.js','portfolio-viewer.css','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
   prepareProtectedSite(options);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/protected-ui.js'), 'utf8'), uiCode);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/gate-video.js'), 'utf8'), videoCode);
