@@ -222,21 +222,29 @@
       const worker = activeWorker();
       if (!worker) return reject(new Error('Unexpected worker'));
       const channel=new MessageChannel();
-      const timeout=setTimeout(() => {channel.port1.close();reject(new Error("Worker unavailable"));},15000);
-      channel.port1.onmessage = event => {
+      const timeout = setTimeout(() => finish(new Error('Worker unavailable')), 15000);
+      function finish(error, result) {
         clearTimeout(timeout);
+        navigator.serviceWorker.removeEventListener('controllerchange', changed);
+        channel.port1.onmessage = null;
         channel.port1.close();
-        if (worker !== activeWorker()) return reject(new Error('Controller changed'));
-        if (event.data?.ok) resolve(event.data);
-        else reject(new Error('Worker rejected archive'));
+        if (error) reject(error);
+        else resolve(result);
+      }
+      function changed() {
+        if (worker !== activeWorker()) finish(new Error('Controller changed'));
+      }
+      navigator.serviceWorker.addEventListener('controllerchange', changed);
+      channel.port1.onmessage = event => {
+        if (worker !== activeWorker()) return changed();
+        if (event.data?.ok) finish(null, event.data);
+        else finish(new Error('Worker rejected request'));
       };
       try {
         worker.postMessage(message, [channel.port2, ...transfer]);
       } catch (error) {
-        clearTimeout(timeout);
-        channel.port1.close();
         channel.port2.close();
-        reject(error);
+        finish(error);
       }
     });
   }
@@ -488,6 +496,10 @@
         }),
       ]);
     } finally { clearTimeout(timeout); }
+    await waitForControl();
+  }
+
+  async function waitForControl() {
     if (!activeWorker()) await new Promise((resolve, reject) => {
       // Firefox may report controllerchange while that controller is still
       // installing. A state transition can make it active with no second
@@ -515,6 +527,21 @@
       registration.addEventListener("updatefound", check);
       check();
     });
+  }
+
+  async function initialState() {
+    await activateWorker();
+    const first = activeWorker();
+    try {
+      return await request({ type: 'STATE' });
+    } catch (error) {
+      // An update can retire the old controller before it answers. Repeat
+      // only this read, once, after checking the replacement's identity.
+      // Never repeat a challenge response or transfer archive files twice.
+      if (first && first === activeWorker()) throw error;
+      await waitForControl();
+      return request({ type: 'STATE' });
+    }
   }
 
   // A fresh page may fetch public artwork immediately. On a returning
@@ -565,8 +592,7 @@
       return fail('unsupported');
     }
     try {
-      await activateWorker();
-      const session = await request({ type: "STATE" });
+      const session = await initialState();
       if (generation !== attempt) return;
       if (session.unlocked) {
         setStatus("opening");

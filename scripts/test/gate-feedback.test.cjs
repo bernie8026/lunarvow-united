@@ -237,6 +237,97 @@ test('an early controllerchange waits for activation of that exact worker', asyn
   assert.equal(view.requests[0].method, 'GET');
 });
 
+test('a new controller can answer a dropped initial state check, never the old reply', async () => {
+  const view = await gate({pendingActivation:true});
+  const workers = view.context.navigator.serviceWorker;
+  const first = workers.controller;
+  const replacement = Object.assign(new EventTarget(), {
+    scriptURL:first.scriptURL,
+    postMessage:first.postMessage,
+  });
+  let late;
+  first.postMessage = (message, [port]) => {
+    assert.equal(message.type, 'STATE');
+    late = port;
+  };
+  view.registration.active = first;
+  view.registration.installing = null;
+  first.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert(late);
+  workers.controller = replacement;
+  view.registration.installing = replacement;
+  workers.dispatchEvent(new Event('controllerchange'));
+  await view.flush();
+  assert.equal(view.messages.length, 0);
+  assert.equal(view.requests.length, 0);
+  view.registration.active = replacement;
+  view.registration.installing = null;
+  replacement.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  late.postMessage({ok:true, unlocked:true});
+  await view.flush();
+  assert.deepEqual(view.messages.map(m => m.type), ['STATE']);
+  assert.deepEqual(view.requests.map(r => r.method), ['GET']);
+  assert.equal(view.widgets.length, 1);
+  assert.equal(view.phase(), 'ready');
+  assert.deepEqual(view.navigations, []);
+});
+
+test('a second controller change leaves a visible retry instead of a loop', async () => {
+  const view = await gate({pendingActivation:true});
+  const workers = view.context.navigator.serviceWorker;
+  const first = workers.controller;
+  const calls = [];
+  const change = (message, [port]) => {
+    calls.push(message.type);
+    const next = Object.assign(new EventTarget(), {
+      scriptURL:first.scriptURL,
+      postMessage:calls.length === 1 ? change : firstReply,
+    });
+    view.registration.active = workers.controller = next;
+    workers.dispatchEvent(new Event('controllerchange'));
+    port.postMessage({ok:true, unlocked:true});
+  };
+  const firstReply = first.postMessage;
+  first.postMessage = change;
+  view.registration.active = first;
+  view.registration.installing = null;
+  first.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert.deepEqual(calls, ['STATE','STATE']);
+  assert(view.error());
+  assert.equal(view.elements['verification-retry'].hidden, false);
+  assert.equal(view.messages.length, 0);
+  assert.equal(view.requests.length, 0);
+  assert.deepEqual(view.navigations, []);
+  view.retry();
+  await view.flush();
+  assert.equal(view.phase(), 'ready');
+  assert.equal(view.widgets.length, 1);
+});
+
+test('controller changes while unlocking cannot replay a proof or send files to another worker', async () => {
+  const view = await gate();
+  const workers = view.context.navigator.serviceWorker;
+  const first = workers.controller;
+  const replacement = Object.assign(new EventTarget(), {
+    scriptURL:first.scriptURL,
+    postMessage:first.postMessage,
+  });
+  first.postMessage = (message, [port]) => {
+    assert.equal(message.type, 'UNLOCK');
+    view.registration.active = workers.controller = replacement;
+    workers.dispatchEvent(new Event('controllerchange'));
+    port.postMessage({ok:true});
+  };
+  view.complete();
+  await until(view.error);
+  assert.deepEqual(view.messages.map(m => m.type), ['STATE']);
+  assert.deepEqual(view.requests.map(r => r.method ?? 'GET'), ['GET','POST','GET']);
+  assert.deepEqual(view.navigations, []);
+});
+
 test('challenge failures, expired checks and loading failures have distinct messages', async () => {
   for (const [code, state] of [
     ['300010', 'rejected'], [600010, 'rejected'], ['110600', 'expired'], [110620, 'expired'],
