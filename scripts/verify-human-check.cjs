@@ -140,10 +140,21 @@ async function runCase(width, requested, expected) {
     const count = calls.length;
     await page.goto(origin + prefix + 'about.html?lang=en');
     await page.locator('main #detail').waitFor();
+    const other = width === 1440 ? await ctx.newPage() : null;
+    if (other) {
+      await other.goto(origin + prefix + 'skills.html?lang=zh-HK');
+      await other.locator('main #detail').waitFor();
+    }
     assert.equal(calls.length,count,'ordinary navigation requires no second challenge');
     await page.locator('.site-lock').click();
     await challenge.waitFor();
+    if (other) await other.locator('#gate-challenge button').waitFor();
+    // Include the worker's delayed navigation fallback for unresponsive tabs.
+    await page.waitForTimeout(250);
+    assert.equal(calls.slice(count).filter(method => method === 'GET').length, other ? 2 : 1,
+      'reverification starts one challenge per open tab');
     assert.equal(await page.locator('main #detail').count(),0);
+    if (other) assert.equal(await other.locator('main #detail').count(),0);
     console.log('PASS ' + width + 'px ' + requested + ' → ' + expected);
   } finally { await ctx.close(); }
 }

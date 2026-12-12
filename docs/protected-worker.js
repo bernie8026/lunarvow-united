@@ -32,14 +32,17 @@ function pathFor(url) {
   return validPath(path) ? path : null;
 }
 
-async function trustedSource(event) {
-  if (!event.source?.id || (event.origin && event.origin !== base.origin)) return false;
-  const client = await self.clients.get(event.source.id);
+function inScope(client) {
   if (!client) return false;
   try {
     const url = new URL(client.url);
     return url.origin === base.origin && url.pathname.startsWith(base.pathname);
   } catch { return false; }
+}
+
+async function trustedSource(event) {
+  if (!event.source?.id || (event.origin && event.origin !== base.origin)) return false;
+  return inScope(await self.clients.get(event.source.id));
 }
 
 function receiveFiles(entries) {
@@ -54,17 +57,22 @@ function receiveFiles(entries) {
   return next;
 }
 
-async function closeClients() {
-  // Let the requesting page receive its acknowledgement before navigation can
-  // destroy its MessagePort. Other tabs clear their old DOM on this broadcast.
-  await new Promise(resolve => setTimeout(resolve, 75));
-  const clients = await self.clients.matchAll({type:"window", includeUncontrolled:true});
-  await Promise.all(clients.map(async client => {
-    let url;
-    try { url = new URL(client.url); } catch { return; }
-    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
-    client.postMessage({type:"LOCKED"});
-    try { await client.navigate(client.url); } catch {}
+async function closeClients(port, requester) {
+  // Capture the old documents before acknowledging the lock. A replacement
+  // page may already be displaying a new challenge by the time we check back.
+  const clients = (await self.clients.matchAll({type:"window", includeUncontrolled:true})).filter(inScope);
+  port.postMessage({ok:true});
+  for (const client of clients) {
+    if (client.id !== requester) client.postMessage({type:"LOCKED"});
+  }
+  // A suspended tab may not react to the broadcast. Navigate only a document
+  // from that snapshot that is still present and in the portfolio's scope.
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await Promise.all(clients.map(async previous => {
+    try {
+      const client = await self.clients.get(previous.id);
+      if (inScope(client)) await client.navigate(client.url);
+    } catch {}
   }));
 }
 
@@ -84,8 +92,7 @@ self.addEventListener("message", event => {
         port.postMessage({ok:true});
       } else if (message?.type === "LOCK") {
         files = null;
-        port.postMessage({ok:true});
-        await closeClients();
+        await closeClients(port, event.source.id);
       } else port.postMessage({ok:false, error:"Unknown message"});
     } catch {
       port.postMessage({ok:false, error:"The site archive could not be loaded"});

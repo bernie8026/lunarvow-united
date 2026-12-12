@@ -32,6 +32,38 @@ function loadWorker(relative) {
 }
 
 for (const relative of ['protection/protected-worker.js', 'docs/protected-worker.js']) {
+  test(`${relative}: reverification does not reload a fresh gate or an unrelated tab`, async () => {
+    const worker = loadWorker(relative);
+    const acknowledgements = [], broadcasts = [], navigated = [];
+    const client = (id, url = origin + basePath) => ({
+      id, url,
+      postMessage(message) { broadcasts.push([id, message.type]); },
+      async navigate() { navigated.push(id); },
+    });
+    const windows = new Map(['requester', 'responsive', 'suspended', 'leaving'].map(id => [id, client(id)]));
+    windows.set('otherSite', client('otherSite', origin + '/lunarvow/'));
+    windows.set('differentOrigin', client('differentOrigin', 'https://other.test' + basePath));
+    worker.self.clients = {
+      matchAll: async () => Array.from(windows.values()),
+      get: async id => windows.get(id),
+    };
+    worker.setTimeout = callback => {
+      windows.delete('responsive');
+      windows.set('leaving', client('leaving', origin + '/lunarvow/'));
+      callback();
+    };
+    await worker.closeClients({
+      postMessage(message) {
+        acknowledgements.push(message.ok);
+        windows.delete('requester');
+        windows.set('freshGate', client('freshGate'));
+      },
+    }, 'requester');
+    assert.deepEqual(acknowledgements, [true]);
+    assert.deepEqual(broadcasts, [['responsive','LOCKED'], ['suspended','LOCKED'], ['leaving','LOCKED']]);
+    assert.deepEqual(navigated, ['suspended']);
+  });
+
   test(`${relative}: only the unlocked legacy Skills renderer gets the fitted projection`, async () => {
     const worker = loadWorker(relative);
     const scene = 'assets/skills-lore-scene.js';
