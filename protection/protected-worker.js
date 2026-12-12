@@ -232,9 +232,16 @@ function fitPortfolioRouter(bytes) {
       !source.includes("function assetURL(value)")) return bytes;
   const reorder = `document.querySelectorAll('link[rel="stylesheet"]').forEach(link => { link.media = keep.has(link) ? "all" : "not all"; });
     styles.forEach(link => document.head.append(link));`;
+  // WebKit can defer link.media changes until the following frame. Activate
+  // an already parsed sheet through its MediaList at the page swap, then use
+  // sheet.disabled on later visits. Never apply a new chapter to the old DOM.
   const stable = `document.querySelectorAll('link[rel="stylesheet"]').forEach(link => {
       const active = keep.has(link);
-      if (active && link.media === "not all") link.media = "all";
+      if (active && link.media === "not all") {
+        const media = link.sheet?.media;
+        if (!media) link.media = "all";
+        else if (media.mediaText !== "all") media.mediaText = "all";
+      }
       if (link.sheet) {
         if (link.sheet.disabled === active) link.sheet.disabled = !active;
       } else if (!active && link.media !== "not all") link.media = "not all";

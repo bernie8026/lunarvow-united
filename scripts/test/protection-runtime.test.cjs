@@ -315,11 +315,17 @@ async function navigate(animate, url) {
     const order = ['base','gallery','equipment','theme','viewer'];
     const project = await router.prepare(order);
     assert.deepEqual(links.filter(link => link.media === 'all').map(link => link.href), ['base','education','theme']);
-    for (const link of project) link.sheet ??= {disabled:false};
+    for (const link of project) link.sheet ??= {disabled:false,media:{mediaText:link.media}};
+    const active = () => links
+      .filter(link => !link.sheet.disabled && (link.sheet.media?.mediaText ?? link.media) === 'all')
+      .map(link => link.href);
+    assert.deepEqual(active(),['base','education','theme'], 'the outgoing page keeps its own rules');
     router.applyHead(null,project);
-    assert.deepEqual(links.filter(link => !link.sheet.disabled).map(link => link.href),order);
+    assert.deepEqual(active(),order,'activate the loaded rules before measuring the new layout');
     router.applyHead(null,first);
-    assert.deepEqual(links.filter(link => !link.sheet.disabled).map(link => link.href),['base','education','theme']);
+    assert.deepEqual(active(),['base','education','theme']);
+    router.applyHead(null,project);
+    assert.deepEqual(active(),order);
     const unrelated = source.replace('styleURLs.map(loadStyle)', 'styleURLs.map(url => loadStyle(url))');
     assert(fit(unrelated).includes('if (!existing) document.head.append(link);'));
   });
