@@ -265,6 +265,8 @@ body[data-protected-gate] {
 .verification-retry:hover:enabled { background: #8b0b21; }
 [data-protected-gate] noscript { max-width: 90%; margin: auto; padding: .8rem 1.2rem; border-radius: 1rem; background: #fff4f5; }
 
+/* Keep a scrolled verification form from anchoring the next document. */
+html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
 /* The width reflects the real transfer. Other stages report activity only. */
 .gate-loading {
   position: fixed;

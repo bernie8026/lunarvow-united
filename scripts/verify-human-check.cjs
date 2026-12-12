@@ -18,7 +18,7 @@ const widgetUrl = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=
 const key = () => randomBytes(32).toString('base64');
 const config = { archiveId: randomUUID(), archiveKeyB64: key(), authOrigin: api };
 const sensitive = [config.archiveKeyB64, 'fixture-token-', 'Local portfolio content'];
-const pages = ['index.html', 'skills.html', 'lunarvow/index.html', 'about.html'];
+const pages = ['index.html', 'skills.html', 'lunarvow/index.html', 'about.html', 'experience.html'];
 const types = {'.html':'text/html; charset=utf-8', '.js':'text/javascript', '.json':'application/json',
   '.css':'text/css', '.mp4':'video/mp4', '.jpg':'image/jpeg'};
 const bindings = {
@@ -46,8 +46,10 @@ async function start() {
     const menu = '<header class="masthead"><nav class="main-nav" id="main-nav">' +
       '<a data-internal href="skills.html?lang=en"><span class="nav-index">04</span><span data-i18n="skills">Skills</span></a>' +
       '</nav></header>';
+    const space = '<div aria-hidden="true" style="height:1800px"></div>';
     fs.writeFileSync(target, '<!doctype html><html lang="en"><head><title>Local content</title>' + router + '</head><body'+page+'>' +
-      menu + '<main id="main"><h1 id="detail">Local portfolio content ' + name + '</h1></main><footer class="footer-links"></footer></body></html>');
+      menu + '<main id="main">' + (nested ? space : '') + '<h1 id="detail">Local portfolio content ' + name + '</h1>' +
+      (nested || name === 'experience.html' ? space : '') + '</main><footer class="footer-links"></footer></body></html>');
   }
   prepareProtectedSite({sourceRoot, outputRoot, accessConfig:config, basePath:prefix});
   server = http.createServer((req,res) => {
@@ -95,8 +97,8 @@ async function contentReady(page) {
     !document.documentElement.classList.contains('portfolio-session-checking'));
   await page.locator('main #detail').waitFor();
 }
-async function runCase(width, requested, expected) {
-  const ctx = await browser.newContext({viewport:{width,height:844},reducedMotion:'reduce',serviceWorkers:'allow'});
+async function runCase(width, requested, expected, height=844) {
+  const ctx = await browser.newContext({viewport:{width,height},reducedMotion:'reduce',serviceWorkers:'allow'});
   const calls = [];
   try {
     await ctx.route('**/*',async interception => {
@@ -143,11 +145,28 @@ async function runCase(width, requested, expected) {
         await Promise.all([ready.update(), change]);
       });
     }
+    if (height < 500) {
+      await challenge.evaluate(button=>{
+        document.documentElement.style.fontSize='200%';
+        button.scrollIntoView({block:'center',behavior:'instant'});
+      });
+      assert(await page.evaluate(()=>scrollY>64),'this challenge requires scrolling');
+    }
     await challenge.click();
     await contentReady(page);
     assert.equal(page.url(),origin + prefix + expected);
     const filename = new URL(page.url()).pathname.slice(prefix.length).replace(/(^|\/)$/, '$1index.html');
     assert.equal(await page.locator('main #detail').innerText(), 'Local portfolio content ' + filename);
+    if (height < 500) {
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(await page.evaluate(()=>scrollY),0,'the entrance scroll position stays on the entrance');
+    }
+    if (filename.includes('/') && expected.includes('#detail')) {
+      await page.waitForFunction(()=>{
+        const rect=document.querySelector('#detail').getBoundingClientRect();
+        return rect.top>=-1 && rect.top<innerHeight-20;
+      });
+    }
     assert.equal(await page.locator('.pf-trigger').count(), filename.includes('/') ? 0 : 1, 'search only mounts on portfolio documents');
     assert.equal(downloads,before+1);
     assert.equal(verifications,attempts + (width === 390 ? 2 : 1));
@@ -189,6 +208,7 @@ async function runCase(width, requested, expected) {
     await runCase(1440,'','');
     await runCase(390,'skills.html?lang=zh-HK#detail','skills.html?lang=zh-HK#detail');
     await runCase(320,'lunarvow/?lang=ja#detail','lunarvow/?lang=ja#detail');
+    await runCase(360,'experience.html?lang=ru','experience.html?lang=ru',480);
     await runCase(768,'unlock.html?lang=en','index.html?lang=en');
     assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
     console.log('PASS encrypted browser and Worker integration, no production login or external requests.');

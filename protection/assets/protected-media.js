@@ -78,12 +78,13 @@
   // Reloading after the check can restore the entrance's scroll offset *after*
   // the chapter has mounted. Wait for both layout and load. Never snap back to
   // a link after the visitor starts reading, or on a history restoration.
-  function followSection(main, page, savedY) {
+  function followSection(main, page, savedY, nestedReload) {
     const hash = location.hash, soft = document.body.dataset.navigation === "soft";
     const returning = soft && Number.isFinite(savedY);
-    const topLevel = location.pathname === new URL(page + ".html", base).pathname ||
-      (page === "index" && location.pathname === base.pathname);
-    if ((!hash && !returning) || !topLevel || !/^(?:index|about|experience|education|skills|projects|photography|equipment|stem|contact|sitemap)$/.test(page) ||
+    const topLevel = /^(?:index|about|experience|education|skills|projects|photography|equipment|stem|contact|sitemap)$/.test(page) &&
+      (location.pathname === new URL(page + ".html", base).pathname ||
+        (page === "index" && location.pathname === base.pathname));
+    if ((!hash && !returning) || !(topLevel || nestedReload) ||
         (!soft && performance.getEntriesByType?.("navigation")[0]?.type === "back_forward") ||
         (soft && !returning && history.state?.scroll?.[1] > 0)) return null;
     let id;
@@ -143,7 +144,11 @@
   }
 
   function mount(scope) {
-    const body = document.body, main = document.querySelector("main#main");
+    // A reload can skip native fragment navigation on the nested pages too.
+    // Limit that fallback to their own main element, with no portfolio tools.
+    const nestedReload = location.hash && location.pathname.startsWith(new URL("lunarvow/", base).pathname) &&
+      performance.getEntriesByType?.("navigation")[0]?.type === "reload";
+    const body = document.body, main = document.querySelector(nestedReload ? "main" : "main#main");
     const page = body?.getAttribute("data-page");
     if (!main || body.hasAttribute("data-protected-gate") || location.origin !== base.origin) return () => {};
     // An already prepared chapter mounts synchronously below. The site's
@@ -153,7 +158,7 @@
     // Rebuilt media can change the scroll anchor after the router restores it.
     // Keep only recent vertical offsets in the existing in-memory page scope.
     const positions = typeof entry === "string" && entry && scope?.memory ? (scope.memory.positions ??= new Map()) : null;
-    const fragment = followSection(main, page, positions?.get(entry));
+    const fragment = followSection(main, page, positions?.get(entry), nestedReload);
     const plain = () => {
       fragment?.ready();
       const dispose = () => fragment?.cancel();

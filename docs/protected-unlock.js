@@ -258,8 +258,13 @@
   function navigate(target) {
     // Replacing a URL containing the same fragment can be a same-document
     // navigation. Reload so the worker actually serves the decrypted HTML.
-    if (target === location.href) location.reload();
-    else location.replace(target);
+    if (target === location.href) {
+      // On short screens the challenge may be several screens down. Keep
+      // that offset out of the destination's history without changing how
+      // the browser restores later visits, or losing a requested fragment.
+      window.scrollTo?.({left:0, top:0, behavior:"instant"});
+      location.reload();
+    } else location.replace(target);
   }
 
   // Fetch only after a successful exchange. Never persist a token or key.
