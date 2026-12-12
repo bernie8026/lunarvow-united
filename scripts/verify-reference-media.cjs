@@ -11,6 +11,7 @@ const root = path.resolve(__dirname, '..');
 const prefix = '/lunarvow-united/';
 const locales = ['zh-HK', 'en', 'zh-CN', 'ja', 'ko', 'th', 'ru'];
 const pages = ['photography', 'equipment', 'stem'];
+const creditSource = require('../protection/assets/references/sources.json');
 const onePixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 const mime = { '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 
@@ -146,6 +147,58 @@ async function retained(page, name) {
     assert(result.old[1].hidden && result.old[1].marked, 'only original light studio is hidden');
     assert.equal(result.eq, await page.evaluate(() => window.__fixtureEqOriginal), 'original product viewer is not modified');
   } else assert(result.old.every(node => node.hidden && node.marked && !node.visible), name + ' old chapter is hidden without deletion');
+}
+
+async function mediaCredits(page, name) {
+  const panel = page.locator('[data-reference-media] details.ref-credits');
+  const originals = Object.values(creditSource);
+  const edits = new Map();
+  const originalLang = await page.evaluate(() => document.documentElement.lang);
+  await page.setViewportSize({width:320,height:568});
+  await panel.evaluate(node => {
+    document.documentElement.style.fontSize = '200%';
+    node.open = true;
+  });
+  for (const lang of locales) {
+    await page.evaluate(lang => window.__fixtureLanguage(lang), lang);
+    await frame(page);
+    const rows = await panel.locator('[data-ref-file]').evaluateAll(items => items.map(item => {
+      const links = [...item.querySelectorAll('a')];
+      return {file:item.dataset.refFile, author:item.querySelector('strong').textContent,
+        changes:item.querySelector('.ref-credit-note').textContent,
+        text:links.map(link => link.textContent), urls:links.map(link => link.href),
+        isolated:links.every(link => link.target === '_blank' &&
+          link.relList.contains('noopener') && link.relList.contains('noreferrer')),
+        usable:links.every(link => {
+          const box = link.getBoundingClientRect();
+          return link.getAttribute('aria-label')?.includes(link.textContent) && box.height >= 44 &&
+            box.width >= 44 && box.left >= -1 && box.right <= innerWidth + 1 &&
+            link.scrollWidth <= link.clientWidth + 2;
+        })};
+    }));
+    assert.equal(rows.length, {photography:5, equipment:2, stem:4}[name]);
+    for (const row of rows) {
+      const original = originals.find(item => item.file === row.file);
+      const label = name + '/' + lang + '/' + row.file;
+      assert(original && row.isolated && row.usable, label + ' accessible source and licence links');
+      assert.equal(row.author, original.author);
+      assert.deepEqual(row.text, [original.title,original.license]);
+      assert.deepEqual(row.urls, [original.source,original.license_url].map(url => new URL(url).href));
+      assert(row.changes.length > 10);
+      if (lang === 'en') {
+        assert(row.changes.includes(original.changes));
+        if (row.file === creditSource.hover.file) assert(row.changes.includes(creditSource['hover-poster'].changes));
+      }
+      if (!edits.has(row.file)) edits.set(row.file, new Set());
+      edits.get(row.file).add(row.changes);
+    }
+  }
+  for (const set of edits.values()) assert.equal(set.size, locales.length);
+  await panel.evaluate((node, lang) => {
+    node.open = false;
+    document.documentElement.style.removeProperty('font-size');
+    window.__fixtureLanguage(lang);
+  }, originalLang);
 }
 
 async function enlargedControls(page, name) {
@@ -542,6 +595,7 @@ async function run() {
       assert.equal(languageContent.size, 7, name + ' has seven distinct translated versions');
       assert.equal(frameLabels.size, 7, name + ' translates the frame controls');
       await enlargedControls(page, name);
+      await mediaCredits(page, name);
       await page.setViewportSize({ width: 1440, height: 1000 });
       if (name === 'equipment') await equipmentReadingSpace(page);
       if (name === 'photography') await photoInteractions(page);

@@ -7,15 +7,86 @@
   const factories = new Map(), waiting = new Set(), requested = new Map();
   const sources = {"photo-gaze": {"file": "cosplay-sword-portrait.webp", "title": "Cosplayer with sword", "author": "taymtaym", "source": "https://commons.wikimedia.org/wiki/File:Cosplayer_with_sword.jpg", "license": "CC BY 2.0", "license_url": "https://creativecommons.org/licenses/by/2.0/", "changes": "Resized and converted from JPEG to WebP; original watermark retained."}, "photo-prop": {"file": "cosplay-keqing-prop.webp", "title": "Cosplay of Keqing with sword (ICIC, 2022)", "author": "Leiem", "source": "https://commons.wikimedia.org/wiki/File:Cosplay_of_Keqing_with_sword_(ICIC,_2022).jpg", "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/", "changes": "Resized and converted from JPEG to WebP. Image adaptation remains CC BY-SA 4.0."}, "photo-costume": {"file": "cosplay-raiden-costume.webp", "title": "Comikaze 2015 - Raiden (22467977698)", "author": "RyC - Behind The Lens", "source": "https://commons.wikimedia.org/wiki/File:Comikaze_2015_-_Raiden_(22467977698).jpg", "license": "CC BY 2.0", "license_url": "https://creativecommons.org/licenses/by/2.0/", "changes": "Resized and converted from JPEG to WebP."}, "studio-photo": {"file": "studio-lighting.webp", "title": "Behind the Scene Production of a Video Content", "author": "MART PRODUCTION", "source": "https://www.pexels.com/photo/behind-the-scene-production-of-a-video-content-7335420/", "license": "Pexels License", "license_url": "https://www.pexels.com/license/", "changes": "Resized and converted from JPEG to WebP."}, "studio-video": {"file": "studio-lighting-demo.mp4", "title": "Professional Portrait Photoshoot Behind the Scenes", "author": "Airam Dato-on", "source": "https://www.pexels.com/video/professional-portrait-photoshoot-behind-the-scenes-31512161/", "license": "Pexels License", "license_url": "https://www.pexels.com/license/", "changes": "Resized to 960x540, encoded H.264, audio omitted, entire 8.51 second footage retained. Poster extracted at 3 seconds."}, "tello": {"file": "tello-reference.jpg", "title": "Ryze Tello", "author": "SimonWaldherr", "source": "https://commons.wikimedia.org/wiki/File:Ryze_Tello.jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "classroom": {"file": "tello-classroom.jpg", "title": "Ryze Tello and Tello EDUs (1-19-2026)", "author": "ZLEA", "source": "https://commons.wikimedia.org/wiki/File:Ryze_Tello_and_Tello_EDUs_(1-19-2026).jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "components": {"file": "drone-components.jpg", "title": "S5go topview", "author": "SKsiddhartthan", "source": "https://commons.wikimedia.org/wiki/File:S5go_topview.jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "programming": {"file": "drone-programming.jpg", "title": "Autonomous Quadcopter Project 01", "author": "Mais Jamal, Youshaa Murhij, Zain Alabiden Ali", "source": "https://commons.wikimedia.org/wiki/File:Autonomous_Quadcopter_Project_01.jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "hover": {"file": "drone-hover.mp4", "title": "Quadcopter 20200202", "author": "Project Kei (Keita.Honda)", "source": "https://commons.wikimedia.org/wiki/File:Quadcopter_20200202.webm", "license": "CC BY-SA 4.0", "changes": "Converted WebM to H.264 MP4 at 960x540; original 10.243s retained; audio removed; no frame synthesis.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "hover-poster": {"file": "drone-hover-poster.jpg", "title": "Quadcopter 20200202 — poster frame", "author": "Project Kei (Keita.Honda)", "source": "https://commons.wikimedia.org/wiki/File:Quadcopter_20200202.webm", "license": "CC BY-SA 4.0", "changes": "Still frame extracted at 3s; resized 1280x720.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}};
   const labels = {
-    "zh-HK": ["素材來源與授權", "網上參考素材；作者、來源及修改說明列於下方。", "原圖／原片", "授權", "影片暫時未能播放，可由來源連結查看。"],
-    en: ["Media sources & licences", "External reference media. Authors, sources and adaptations are listed below.", "Original media", "Licence", "Video is unavailable. Open the source link to view it."],
-    "zh-CN": ["素材来源与授权", "网络参考素材；作者、来源及修改说明列于下方。", "原图／原视频", "授权", "视频暂时无法播放，可通过来源链接查看。"],
-    ja: ["素材の出典とライセンス", "外部の参考素材です。作者、出典、変更内容は以下に記載しています。", "元の素材", "ライセンス", "動画を再生できません。出典のリンクからご覧ください。"],
-    ko: ["미디어 출처 및 라이선스", "외부 참고 자료입니다. 제작자, 출처 및 변경 사항은 아래에 표시됩니다.", "원본 자료", "라이선스", "영상을 재생할 수 없습니다. 출처 링크에서 확인하세요."],
-    th: ["แหล่งที่มาและสัญญาอนุญาต", "สื่ออ้างอิงภายนอก รายชื่อผู้สร้าง แหล่งที่มา และการปรับแก้อยู่ด้านล่าง", "สื่อต้นฉบับ", "สัญญาอนุญาต", "เล่นวิดีโอไม่ได้ โปรดเปิดลิงก์แหล่งที่มา"],
-    ru: ["Источники и лицензии", "Внешние справочные материалы. Авторы, источники и изменения указаны ниже.", "Оригинал", "Лицензия", "Видео недоступно. Откройте ссылку на источник."]
+    "zh-HK": ["素材來源與授權", "以下為網上參考素材。按作品名稱或授權連結，可在新分頁查看原作或授權條款。", "原圖／原片", "授權", "影片暫時未能播放，可由來源連結查看。"],
+    en: ["Media sources & licences", "Select a title or licence to view the original reference or its terms in a new tab.", "Original media", "Licence", "Video is unavailable. Open the source link to view it."],
+    "zh-CN": ["素材来源与授权", "以下是网络参考素材。点击作品名称或许可链接，可在新标签页查看原作或许可条款。", "原图／原视频", "许可", "视频暂时无法播放，可通过来源链接查看。"],
+    ja: ["素材の出典とライセンス", "タイトルまたはライセンスを選ぶと、参考素材の原本または利用条件が新しいタブで開きます。", "元の素材", "ライセンス", "動画を再生できません。出典のリンクからご覧ください。"],
+    ko: ["미디어 출처 및 라이선스", "제목이나 라이선스를 선택하면 참고 자료의 원본이나 이용 조건이 새 탭에서 열립니다.", "원본 자료", "라이선스", "영상을 재생할 수 없습니다. 출처 링크에서 확인하세요."],
+    th: ["แหล่งที่มาและสัญญาอนุญาต", "เลือกชื่อผลงานหรือสัญญาอนุญาตเพื่อเปิดสื่อต้นฉบับหรือเงื่อนไขการใช้ในแท็บใหม่", "สื่อต้นฉบับ", "สัญญาอนุญาต", "เล่นวิดีโอไม่ได้ โปรดเปิดลิงก์แหล่งที่มา"],
+    ru: ["Источники и лицензии", "Выберите название работы или лицензию, чтобы открыть оригинал или условия использования в новой вкладке.", "Оригинал", "Лицензия", "Видео недоступно. Откройте ссылку на источник."]
   };
   const language = () => Object.hasOwn(labels, document.documentElement.lang) ? document.documentElement.lang : "en";
+  // Artwork titles, creator names, licence names and URLs always come from
+  // the original records. Only describe the edits in the reader's language.
+  const adaptations = {
+    "zh-HK": {
+      webp: "調整尺寸後由 JPEG 轉為 WebP。",
+      watermark: "保留原有浮水印。",
+      share: "修改後的圖片沿用 CC BY-SA 4.0 授權。",
+      studio: "調整至 960 × 540，以 H.264 編碼並移除聲音。保留完整 8.51 秒畫面，封面取自第 3 秒。",
+      thumbnail: "採用維基共享資源的 1,280 像素縮圖，未作其他修改。",
+      hover: "由 WebM 轉為 960 × 540 的 H.264 MP4。保留完整 10.243 秒畫面，移除聲音，沒有合成影格。",
+      poster: "封面取自第 3 秒，調整至 1,280 × 720。"
+    },
+    "zh-CN": {
+      webp: "调整尺寸后将 JPEG 转换为 WebP。",
+      watermark: "保留原有水印。",
+      share: "修改后的图片沿用 CC BY-SA 4.0 许可。",
+      studio: "调整至 960 × 540，采用 H.264 编码并移除音频。保留完整的 8.51 秒画面，封面取自第 3 秒。",
+      thumbnail: "使用维基共享资源提供的 1,280 像素缩略图，未作其他修改。",
+      hover: "从 WebM 转换为 960 × 540 的 H.264 MP4。保留完整的 10.243 秒画面，移除音频，未合成视频帧。",
+      poster: "封面取自第 3 秒，调整至 1,280 × 720。"
+    },
+    ja: {
+      webp: "サイズを変更し、JPEG から WebP に変換しました。",
+      watermark: "元の透かしを残しています。",
+      share: "変更後の画像にも CC BY-SA 4.0 が適用されます。",
+      studio: "960 × 540 に縮小し、H.264 でエンコードして音声を除きました。映像は全 8.51 秒を収録し、3 秒時点のフレームを表紙に使用しています。",
+      thumbnail: "ウィキメディアの 1,280 ピクセルのサムネイルを使用し、その他の変更は加えていません。",
+      hover: "WebM から 960 × 540 の H.264 MP4 に変換し、音声を除きました。全 10.243 秒の映像を残し、フレームの合成は行っていません。",
+      poster: "表紙は 3 秒時点のフレームを 1,280 × 720 にリサイズしたものです。"
+    },
+    ko: {
+      webp: "크기를 조정하고 JPEG를 WebP로 변환했습니다.",
+      watermark: "원본 워터마크를 유지했습니다.",
+      share: "수정한 이미지에도 CC BY-SA 4.0 라이선스가 적용됩니다.",
+      studio: "960 × 540으로 조정하고 H.264로 인코딩한 뒤 소리를 제거했습니다. 8.51초의 전체 영상을 유지하고 3초 지점의 프레임을 표지로 사용했습니다.",
+      thumbnail: "위키미디어의 1,280픽셀 미리보기 이미지를 사용했으며 다른 수정은 하지 않았습니다.",
+      hover: "WebM을 960 × 540 H.264 MP4로 변환하고 소리를 제거했습니다. 10.243초의 전체 영상을 유지했으며 프레임을 합성하지 않았습니다.",
+      poster: "표지는 3초 지점에서 추출한 프레임을 1,280 × 720으로 조정한 이미지입니다."
+    },
+    th: {
+      webp: "ปรับขนาดและแปลงจาก JPEG เป็น WebP",
+      watermark: "คงลายน้ำเดิมไว้",
+      share: "ภาพที่ปรับแก้ยังคงใช้สัญญาอนุญาต CC BY-SA 4.0",
+      studio: "ปรับขนาดเป็น 960 × 540 เข้ารหัสด้วย H.264 และตัดเสียงออก คงภาพทั้งหมดไว้ครบ 8.51 วินาที ใช้เฟรมที่วินาทีที่ 3 เป็นภาพปก",
+      thumbnail: "ใช้ภาพย่อขนาด 1,280 พิกเซลจากวิกิมีเดียโดยไม่ได้ปรับแก้ส่วนอื่น",
+      hover: "แปลง WebM เป็น MP4 แบบ H.264 ขนาด 960 × 540 และตัดเสียงออก คงภาพทั้งหมดไว้ครบ 10.243 วินาทีโดยไม่สร้างเฟรมเพิ่ม",
+      poster: "ดึงเฟรมที่วินาทีที่ 3 มาปรับขนาดเป็น 1,280 × 720 เพื่อใช้เป็นภาพปก"
+    },
+    ru: {
+      webp: "Размер изменён, формат преобразован из JPEG в WebP.",
+      watermark: "Сохранён исходный водяной знак.",
+      share: "Изменённое изображение сохраняет лицензию CC BY-SA 4.0.",
+      studio: "Видео уменьшено до 960 × 540 и закодировано в H.264 без звука. Сохранены все 8,51 секунды. Для обложки взят кадр на отметке 3 секунды.",
+      thumbnail: "Использована миниатюра Викимедиа размером 1 280 пикселей без других изменений.",
+      hover: "WebM преобразован в MP4 с кодеком H.264 и разрешением 960 × 540. Сохранены все 10,243 секунды. Звук удалён, новые кадры не создавались.",
+      poster: "Кадр для обложки взят на отметке 3 секунды и приведён к размеру 1 280 × 720."
+    }
+  };
+  function changesFor(id, locale) {
+    const notes = adaptations[locale];
+    if (notes) switch (id) {
+      case "photo-gaze": return notes.webp + " " + notes.watermark;
+      case "photo-prop": return notes.webp + " " + notes.share;
+      case "photo-costume": case "studio-photo": return notes.webp;
+      case "studio-video": return notes.studio;
+      case "tello": case "classroom": case "components": case "programming": return notes.thumbnail;
+      case "hover": return notes.hover + " " + notes.poster;
+    }
+    const original = sources[id].changes;
+    return id === "hover" ? original + " " + sources["hover-poster"].changes : original;
+  }
   function el(tag, className, text) {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -25,6 +96,17 @@
   function link(title, href) {
     const node = el("a", "", title);
     node.href = href; node.target = "_blank"; node.rel = "noopener noreferrer";
+    const ns = "http://www.w3.org/2000/svg";
+    const arrow = document.createElementNS(ns, "svg");
+    arrow.setAttribute("viewBox", "0 0 16 16");
+    arrow.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M3 13 13 3M4 3h9v9");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.5");
+    path.setAttribute("fill", "none");
+    arrow.append(path);
+    node.append(arrow);
     return node;
   }
   let cssPromise, chapterStyle;
@@ -194,23 +276,41 @@
     }
     function credits(ids) {
       const details = el("details", "ref-credits");
+      const rows = [];
+      details.classList.add("ref-sources");
       const summary = el("summary"); summary.setAttribute("data-ref-copy", "credits");
       const intro = el("p"); intro.setAttribute("data-ref-copy", "notice");
       details.append(summary, intro);
       const list = el("ul");
+      list.setAttribute("role", "list");
       for (const id of [...new Set(ids)]) {
         const source = sources[id]; if (!source) continue;
         const item = el("li");
         item.dataset.refFile = source.file;
         item.dataset.refAttribution = source.author + " · " + source.license;
-        item.append(el("strong", "", source.author + " — " + source.title), document.createTextNode(" "), link(source.title + " ↗", source.source));
-        const rights = el("span", "ref-credit-rights"); rights.append(link(source.license, source.license_url), document.createTextNode(" · " + source.changes));
-        item.append(rights); list.append(item);
+        const title = link(source.title, source.source);
+        const author = el("strong", "", source.author);
+        const rights = el("span", "ref-credit-rights");
+        const license = link(source.license, source.license_url);
+        const changes = el("span", "ref-credit-note");
+        title.translate = author.translate = license.translate = false;
+        rights.append(author, license);
+        item.append(title, rights, changes);
+        list.append(item);
+        rows.push({id, source, title, license, changes});
       }
       details.append(list);
       const dictionary = {};
       for (const [locale, copy] of Object.entries(labels)) dictionary[locale] = { credits:copy[0], notice:copy[1] };
-      bindCopy(details, dictionary);
+      bindCopy(details, dictionary, () => {
+        const locale = language();
+        const [, , original, licence] = labels[locale];
+        for (const {id, source, title, license, changes} of rows) {
+          title.setAttribute("aria-label", source.title + " · " + original);
+          license.setAttribute("aria-label", source.license + " · " + licence + " · " + source.title);
+          changes.textContent = changesFor(id, locale);
+        }
+      });
       return details;
     }
     const context = {

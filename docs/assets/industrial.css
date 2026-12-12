@@ -1176,6 +1176,31 @@ html body[data-page] #main .ref-credits summary {
     & :is(.ref-caption,.ref-credits) {color:var(--ap-muted);font-size:.875rem;line-height:1.55}
     & .ref-credits summary {font-size:1rem;font-weight:550}
     & .ref-credits a {color:var(--ap-blue)}
+    & .ref-sources {
+      container:credits / inline-size;
+      & ul {list-style:none;margin:0;padding:0;gap:0}
+      & li {
+        display:grid;grid-template-columns:minmax(0,1fr);align-items:baseline;
+        padding-block:1rem;gap:0 1.5rem;border-top:1px solid var(--ap-line);
+      }
+      & a {
+        display:inline-flex;align-items:center;gap:.4rem;min-height:44px;width:fit-content;
+        max-width:100%;overflow-wrap:anywhere;line-height:1.45;text-decoration:underline;text-underline-offset:.22em;
+        & svg {width:1em;height:1em;flex:none;color:inherit}
+        &:focus-visible {outline:2px solid var(--ap-blue);outline-offset:2px;border-radius:4px}
+      }
+      & li > a {font:560 1rem/1.45 var(--ap-font)}
+      & .ref-credit-rights {
+        min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:0 1rem;
+        & strong {color:var(--ap-ink);font-weight:550}
+      }
+      & .ref-credit-note {margin-top:.25rem;max-width:78ch}
+      @container credits (min-width:44rem) {
+        & li {grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+        & .ref-credit-rights {justify-content:space-between}
+        & .ref-credit-note {grid-column:1/-1}
+      }
+    }
     & video {background:#000;border-radius:var(--ap-radius)}
   }
 

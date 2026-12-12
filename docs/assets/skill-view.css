@@ -379,7 +379,10 @@
     }
     & .lore-help { grid-area: hint; }
     & .lore-credit { grid-area: credit; text-align: end; }
-    & .lore-credit a { color: var(--sv-ink); text-underline-offset: 4px; }
+    & .lore-credit a {
+      display: inline-flex; align-items: center; min-height: 24px; max-width: 100%;
+      color: var(--sv-ink); text-underline-offset: 4px; overflow-wrap: anywhere;
+    }
     @media (min-width: 761px) and (max-width: 1000px) {
       min-height: calc(100svh - 70px);
       grid-template-columns: minmax(0, 1.4fr) minmax(260px, 1fr);
