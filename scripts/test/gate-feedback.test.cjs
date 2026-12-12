@@ -62,6 +62,7 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
       port.postMessage({ ok: true, unlocked });
     },
   };
+  const registration = { scope: base, active: controller };
   class MessageChannel {
     constructor() {
       this.port1 = { close() {} };
@@ -78,7 +79,7 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
       head: { append(script) { scripts.push(script.src); queueMicrotask(() => loadError ? script.onerror() : script.onload()); } },
     },
     navigator: {
-      serviceWorker: { controller, register: async () => stallRegistration ? new Promise(() => {}) : {} },
+      serviceWorker: { controller, register: async () => stallRegistration ? new Promise(() => {}) : registration },
       get credentials() { throw new Error('Unexpected credential API access'); },
     },
     window: { DecompressionStream, turnstile: {
@@ -102,7 +103,7 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
   const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(setImmediate); };
   await flush();
   return {
-    elements, copies, buttons, stages, context, flush, storage, scripts, messages, widgets, requests, navigations,
+    elements, copies, buttons, stages, context, flush, storage, scripts, messages, widgets, requests, navigations, registration,
     status: () => elements['gate-status'].textContent,
     phase: () => elements['gate-loading'].dataset.phase,
     retry: () => elements['verification-retry'].handlers.click(),
@@ -147,6 +148,21 @@ test('verification alone opens the requested encrypted page, preserving query st
     assert.deepEqual(view.messages.map(m => m.type), ['STATE', 'UNLOCK']);
     assert.equal(new TextDecoder().decode(view.messages[1].files[1].data), 'Synthetic skills.html');
     assert.equal(view.storage.size, 0);
+  }
+});
+
+test('a different script, scope or inactive controller cannot receive a verification or the archive', async () => {
+  for (const change of ['script', 'scope', 'inactive', 'lost']) {
+    const view = await gate();
+    const sw = view.context.navigator.serviceWorker;
+    if (change === 'script') sw.controller.scriptURL = origin + '/unrelated.js';
+    if (change === 'scope') view.registration.scope = origin + '/';
+    if (change === 'inactive') sw.controller = { ...sw.controller };
+    if (change === 'lost') sw.controller = null;
+    view.complete();
+    await until(view.error);
+    assert.equal(view.requests.length, 1);
+    assert.deepEqual(view.messages.map(m => m.type), ['STATE']);
   }
 });
 

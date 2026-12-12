@@ -1,6 +1,7 @@
 "use strict";
 (() => {
   const base = new URL("./", document.currentScript.src);
+  const workerUrl = new URL("protected-worker.js", base);
   const authOrigin = document.querySelector('meta[name="portfolio-auth-origin"]')?.content;
   const route = '/v1/portfolio/verification';
   const panel = document.getElementById("verification-panel");
@@ -104,7 +105,7 @@
   let language = new URL(location.href).searchParams.get("lang");
   if (!Object.hasOwn(dictionary,language)) { try { language=localStorage.getItem('bernie-portfolio-language'); } catch {} }
   if (!Object.hasOwn(dictionary,language)) language = "zh-HK";
-  let state = "preparing", kind = "", busy = false, worker, previousFocus;
+  let state = "preparing", kind = "", busy = false, registration, previousFocus;
   let download={loaded:0,total:0};
   let lastTrack = '';
   let widget, config, widgetSize, apiPromise;
@@ -175,13 +176,27 @@
     render();
     if (widget !== undefined) showChallenge();
   }));
+  // On a return visit a freshly installed worker can take over while the
+  // visitor is verifying. Only trust the active worker of this registration.
+  function activeWorker() {
+    const worker = navigator.serviceWorker.controller;
+    return worker?.scriptURL === workerUrl.href && registration?.scope === base.href &&
+      registration.active === worker ? worker : null;
+  }
   function request(message, transfer=[]) {
     return new Promise((resolve,reject) => {
+      const worker = activeWorker();
+      if (!worker) return reject(new Error('Unexpected worker'));
       const channel=new MessageChannel();
       const timeout=setTimeout(() => {channel.port1.close();reject(new Error("Worker unavailable"));},15000);
-      channel.port1.onmessage=event => {clearTimeout(timeout);channel.port1.close();event.data?.ok?resolve(event.data):reject(new Error("Worker rejected archive"));};
+      channel.port1.onmessage = event => {
+        clearTimeout(timeout);
+        channel.port1.close();
+        if (worker !== activeWorker()) return reject(new Error('Controller changed'));
+        if (event.data?.ok) resolve(event.data);
+        else reject(new Error('Worker rejected archive'));
+      };
       try {
-        if (worker !== navigator.serviceWorker.controller) throw new Error('Controller changed');
         worker.postMessage(message, [channel.port2, ...transfer]);
       } catch (error) {
         clearTimeout(timeout);
@@ -272,6 +287,7 @@
     setStatus('authenticating');
     setBusy(true);
     try {
+      if (!activeWorker()) throw new Error('Unexpected worker');
       const access = await accessRequest({ token, archiveId });
       if (access.archiveId !== archiveId) throw new Error('Archive mismatch');
       const raw = bytes(access.key);
@@ -417,25 +433,23 @@
     }).observe(challenge);
   }
   async function activateWorker() {
-    const url = new URL("protected-worker.js", base);
     // A stalled registration must leave the visitor a way to try again.
     let timeout;
     try {
-      await Promise.race([
-        navigator.serviceWorker.register(url, { scope: base.pathname, updateViaCache: "none" }),
+      registration = await Promise.race([
+        navigator.serviceWorker.register(workerUrl, { scope: base.pathname, updateViaCache: "none" }),
         new Promise((_, reject) => {
           timeout = setTimeout(() => reject(new Error("Registration timed out")), 15000);
         }),
       ]);
     } finally { clearTimeout(timeout); }
-    const correct = () => navigator.serviceWorker.controller?.scriptURL === url.href;
-    if (!correct()) await new Promise((resolve, reject) => {
+    if (!activeWorker()) await new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         navigator.serviceWorker.removeEventListener("controllerchange", check);
         reject(new Error("Control unavailable"));
       }, 10000);
       function check() {
-        if (!correct()) return;
+        if (!activeWorker()) return;
         clearTimeout(timer);
         navigator.serviceWorker.removeEventListener("controllerchange", check);
         resolve();
@@ -443,7 +457,6 @@
       navigator.serviceWorker.addEventListener("controllerchange", check);
       check();
     });
-    return navigator.serviceWorker.controller;
   }
 
   async function initialise() {
@@ -455,7 +468,7 @@
       return fail('unsupported');
     }
     try {
-      worker = await activateWorker();
+      await activateWorker();
       const session = await request({ type: "STATE" });
       if (generation !== attempt) return;
       if (session.unlocked) {

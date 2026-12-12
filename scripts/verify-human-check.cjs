@@ -27,7 +27,7 @@ const bindings = {
   PORTFOLIO_TURNSTILE_SITEKEY: randomBytes(18).toString('base64url'),
   PORTFOLIO_TURNSTILE_SECRET: randomBytes(24).toString('base64url'),
 };
-let folder, server, browser, mf, origin, downloads = 0, verifications = 0;
+let folder, server, browser, mf, origin, downloads = 0, verifications = 0, revision = 1;
 const unexpected = [], errors = [];
 async function start() {
   const priv = path.join(root, '.private');
@@ -51,7 +51,9 @@ async function start() {
       return res.writeHead(404).end();
     }
     if (relative === 'protected-site.json') downloads++;
-    const bytes = fs.readFileSync(file);
+    const bytes = relative === 'protected-worker.js'
+      ? Buffer.from(fs.readFileSync(file, 'utf8') + '\n// Fixture release ' + revision + '\n')
+      : fs.readFileSync(file);
     res.writeHead(200, {'Cache-Control':'no-store', 'Content-Length':bytes.length,
       'Content-Type':types[path.extname(relative)] || 'application/octet-stream'});
     res.end(req.method === 'HEAD' ? undefined : bytes);
@@ -109,6 +111,20 @@ async function runCase(width, requested, expected) {
       assert.equal(await page.locator('main #detail').count(),0);
       await page.locator('#verification-retry').click();
       await challenge.waitFor();
+    }
+    if (width === 768) {
+      // A returning visitor may still be controlled by the previous release
+      // while the challenge is visible. Simulate a real same-scope update.
+      revision++;
+      await page.evaluate(async () => {
+        const sw = navigator.serviceWorker;
+        const ready = await sw.ready;
+        const change = new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('No worker change')), 10000);
+          sw.addEventListener('controllerchange', () => { clearTimeout(timer); resolve(); }, {once:true});
+        });
+        await Promise.all([ready.update(), change]);
+      });
     }
     await challenge.click();
     await page.locator('main #detail').waitFor();
