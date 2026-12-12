@@ -137,6 +137,34 @@ function applyHead(parsed, styles) {
     }
     const otherEdition = fixture.replace('function applyHead(', 'function applyDifferentHead(');
     assert.equal(await serve(otherEdition), otherEdition);
+    const animation = `
+async function navigate(animate, url) {
+  const parsed = parsePage(await getPage(url), url);
+  let activeTransition, routeAnimation;
+  const commit = () => {};
+  if (!animate) return 'still';
+  else if (animate && typeof document.startViewTransition === "function") {
+    activeTransition = document.startViewTransition(commit);
+    return 'snapshot';
+  } else {
+    routeAnimation = document.querySelector("main")?.animate([]);
+    return 'fade';
+  }
+}`;
+    const transition = vm.createContext({
+      window:{}, document:{startViewTransition() {},querySelector:() => null},
+      getPage: target => target, parsePage: target => target
+    });
+    vm.runInContext(await serve(fixture + animation),transition);
+    const scene = selector => selector === '.skills-console [data-lore-canvas]' ? {} : null;
+    const plain = {querySelector:() => null};
+    assert.equal(await transition.navigate(true,plain),'snapshot');
+    assert.equal(await transition.navigate(true,{querySelector:scene}),'fade');
+    transition.document.querySelector = scene;
+    assert.equal(await transition.navigate(true,plain),'fade');
+    assert.equal(await transition.navigate(false,plain),'still');
+    assert((await serve(fixture + animation.replace('?.animate(', '?.otherAnimation(')))
+      .includes('else if (animate && typeof document.startViewTransition === "function") {'));
     const source = await serve(fixture);
     assert.equal(await (await worker.handle(request,'assets/other.js')).text(), fixture);
     const root = new URL(origin + basePath);

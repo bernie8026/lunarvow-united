@@ -197,7 +197,7 @@ async function gate(request, head) {
 
 // The earlier page router moves every stylesheet on every visit. WebKit
 // unloads and refetches those sheets, briefly exposing the default layout.
-// Adapt only its two known statements, leaving other editions untouched.
+// Match individual statements and leave other editions untouched.
 function fitPortfolioRouter(bytes) {
   const source = new TextDecoder().decode(bytes);
   if (!source.includes("function applyHead(parsed, styles)") ||
@@ -224,6 +224,18 @@ function fitPortfolioRouter(bytes) {
       }
     }`;
   let result = source.replace(reorder, stable);
+
+  // Some WebKit versions can terminate the tab while taking a transition
+  // snapshot on either side of the live particle canvases. In that case use
+  // the router's existing fade and slide, including its reduced-motion path.
+  const capture = 'else if (animate && typeof document.startViewTransition === "function") {';
+  if (source.includes("const parsed = parsePage(await getPage(url), url);") &&
+      source.includes("activeTransition = document.startViewTransition(commit);") &&
+      source.includes('routeAnimation = document.querySelector("main")?.animate(')) {
+    result = result.replace(capture, `else if (animate && typeof document.startViewTransition === "function" &&
+          !document.querySelector(".skills-console [data-lore-canvas]") &&
+          !parsed.querySelector(".skills-console [data-lore-canvas]")) {`);
+  }
 
   // The first router predates the document-level session module. It needs
   // the existing registration to attach the lock button to a replaced footer.
