@@ -7,6 +7,7 @@ const bootstrap = new Set([
   "protected-worker.js", "protected-unlock.js", "protected-session.js", "assets/protected-ui.js", "assets/industrial.css", "assets/transition-loading.css",
   "assets/portfolio-finder.js", "assets/portfolio-tools.css",
   "assets/portfolio-viewer.js", "assets/portfolio-viewer.css",
+  "assets/skill-view.js", "assets/skill-view.css",
   "assets/flight-lab.css", "assets/flight-engine.js", "assets/flight-lab.js", "assets/stem-plate.svg", "assets/gate-video.js", "assets/gate-background.js", "assets/anfield-anthem.mp4", "assets/anfield-anthem.jpg", "assets/anfield-anthem.webp",
   "assets/liverpool-liver-bird-red.svg", "protected-site.json", ".nojekyll", "robots.txt",
   "assets/protected-media.js", "assets/reference-media.css", "assets/reference-photography.js", "assets/reference-equipment.js", "assets/reference-stem.js", "assets/references/sources.json", "assets/references/studio-lighting-demo.mp4", "assets/references/drone-hover-poster.jpg", "assets/references/tello-reference.jpg", "assets/references/studio-lighting-demo-poster.jpg", "assets/references/drone-hover.mp4", "assets/references/cosplay-sword-portrait.webp", "assets/references/cosplay-keqing-prop.webp", "assets/references/studio-lighting.webp", "assets/references/drone-programming.jpg", "assets/references/tello-classroom.jpg", "assets/references/cosplay-raiden-costume.webp", "assets/references/drone-components.jpg"
@@ -257,6 +258,7 @@ async function handle(request, path) {
       // The router prepares the destination's head before swapping content.
       // Other chapters never download the simulator just to display a loader.
       const workshop = path === "stem.html";
+      const skills = path === "skills.html";
       const portfolio = shells.has(path) && path !== "404.html" && path !== "unlock.html";
       const pictures = ["index.html","photography.html","equipment.html","stem.html"].includes(path);
       const session = `<script src="${new URL("protected-session.js", base).pathname}?v=human-1" defer></script>`;
@@ -270,11 +272,13 @@ async function handle(request, path) {
       const additions = style("industrial.css") + style("transition-loading.css") +
         (portfolio ? style("portfolio-tools.css") : "") +
         (pictures ? style("portfolio-viewer.css") : "") +
+        (skills ? style("skill-view.css") : "") +
         (workshop ? style("flight-lab.css") : "") +
         (router < 0 ? session : "") +
         `<script src="${new URL("assets/protected-ui.js", base).pathname}?v=clarity-1" defer></script>` +
         (portfolio ? script("assets/portfolio-finder.js") : "") +
         (pictures ? script("assets/portfolio-viewer.js") : "") +
+        (skills ? script("assets/skill-view.js") : "") +
         (workshop ? script("assets/flight-engine.js") + script("assets/flight-lab.js") : "") +
         `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>`;
       const headWithGuard = router < 0 ? source.slice(0, end) : source.slice(0, router) + session + source.slice(router, end);

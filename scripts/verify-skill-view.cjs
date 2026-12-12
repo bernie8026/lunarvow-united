@@ -1,0 +1,190 @@
+'use strict';
+// Model controls in isolation with the same page lifetime as the router.
+// Use the public binary models and test titles. No publication is unlocked.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const assets = path.resolve(__dirname, '../protection/assets');
+const styles = ['industrial.css', 'skill-view.css'];
+const scripts = ['skill-particles.js', 'skill-view.js'];
+
+function fixture() {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    ${styles.map(file => '<link rel="stylesheet" href="assets/' + file + '">').join('')}
+    <style>
+      html,body { margin:0; font-family:system-ui }
+      [hidden] { display:none!important }
+      .skills-console {position:relative}
+      .lore-reticle {aspect-ratio:1}
+      .skill-roster {display:flex}
+      .skill-roster button {border:none;background:none}
+      .skill-item > a {display:flex;align-items:center}
+    </style></head><body data-page="skills" data-theme="dark">
+    <main id="main"><section class="skills-console skills-enhanced skills-fitted">
+    <div class="page-heading"><h1>Skills</h1></div>
+    <svg class="lore-reticle" aria-hidden="true" viewBox="0 0 100 100"></svg>
+    <p class="lore-object-caption"><span data-skill-object>Test model</span></p>
+    <details class="lore-directory"><summary><span data-skills-text="category"></span><span></span></summary>
+      <div class="directory-controls"><div class="filters"><button>Test set</button></div></div>
+    </details>
+    <div class="skill-workspace"><div class="skill-stage">
+      <div class="skill-visual" aria-hidden="true"><canvas data-lore-canvas></canvas></div>
+      <div class="skill-grid"></div>
+    </div></div>
+    <div class="lore-navigation"><div class="skill-roster" role="tablist"></div><div class="skill-pager">
+      <span class="lore-pagination"><strong data-skill-current>01</strong> / <span>08</span></span>
+      <button data-skill-step="-1"></button><button data-skill-step="1"></button>
+    </div></div><p class="lore-help"></p><p class="lore-credit">Test credit</p>
+    </section></main></body></html>`;
+}
+
+function prepare() {
+  const cleanup = [];
+  const scope = {
+    src: location.origin + '/assets/skills-lore-scene.js',
+    cleanup(fn) { cleanup.push(fn); },
+    on(target,type,fn,options) {
+      target.addEventListener(type,fn,options);
+      cleanup.push(() => target.removeEventListener(type,fn,options));
+    },
+    requestAnimationFrame: window.requestAnimationFrame.bind(window),
+    cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+    setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
+    MutationObserver, ResizeObserver, IntersectionObserver
+  };
+  window.PORTFOLIO_PAGES = {register(name, src, mount) { mount(scope); }};
+  window.unmount = () => cleanup.splice(0).reverse().forEach(close => close());
+  const find = selector => document.querySelector(selector);
+  const tabs = [];
+  let index;
+  const canvas = find('canvas');
+  const themes = Array.from({length:8}, (_,i) => 'object-' + i);
+  for (const [i, title] of themes.entries()) {
+    const tab = document.createElement('button'), card = document.createElement('article');
+    tab.id = 'tab-' + i;
+    tab.className = 'skill-index-entry';
+    tab.setAttribute('role','tab');
+    tab.setAttribute('aria-label',title);
+    card.id = 'card-' + i;
+    card.className = 'skill-item';
+    card.setAttribute('role','tabpanel');
+    card.tabIndex = 0;
+    tab.setAttribute('aria-controls',card.id);
+    card.innerHTML = '<h2>' + title + '</h2><p>Example copy for this model.</p><a href="#main">Example</a>';
+    tabs.push(tab);
+    find('.skill-roster').append(tab);
+    find('.skill-grid').append(card);
+    scope.on(tab, 'click', () => select(i));
+  }
+  function select(i) {
+    index = (i + tabs.length) % tabs.length;
+    tabs.forEach((tab,i) => tab.setAttribute('aria-selected',String(index === i)));
+    const name = themes[index];
+    find('[data-skill-current]').textContent = '0' + (index+1);
+    find('[data-skill-object]').textContent = name;
+    find('.skills-console').dataset.skillIndex = String(index);
+    window.SkillLoreScene?.select(index);
+    document.dispatchEvent(new CustomEvent('portfolio:skill',{detail:{index}}));
+  }
+  for (const button of document.querySelectorAll('[data-skill-step]')) {
+    scope.on(button, 'click', () => select(index + Number(button.dataset.skillStep)));
+  }
+  select(0);
+  return installSkillParticles(scope,canvas,canvas.getContext('2d'),themes,
+    () => { throw Error('unexpected model fallback'); });
+}
+
+module.exports = async function checkSkillView(browser) {
+  const page = await browser.newPage({viewport:{width:390,height:844}, reducedMotion:'reduce', hasTouch:true});
+  const errors = [], unexpected = [];
+  page.setDefaultTimeout(8000);
+  page.on('pageerror',error => errors.push(error.message));
+  const origin = 'http://127.0.0.1';
+  try {
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      const name = url.pathname.slice('/assets/'.length);
+      if (url.origin === origin && url.pathname === '/skills.html') return route.fulfill({body:fixture(),contentType:'text/html'});
+      if (url.pathname === '/favicon.ico') return route.fulfill({status:204,body:''});
+      if (url.origin !== origin || !url.pathname.startsWith('/assets/') ||
+          ![...styles,...scripts].includes(name) && !/^skills-0[1-8]\.bin$/.test(name)) {
+        unexpected.push(url.href);
+        return route.abort();
+      }
+      return route.fulfill({path:path.join(assets,name)});
+    });
+    await page.goto(origin + '/skills.html');
+    await page.addScriptTag({url:origin + '/assets/skill-particles.js'});
+    assert(await page.evaluate(prepare));
+    await page.addScriptTag({url:origin + '/assets/skill-view.js'});
+    const model = page.locator('[data-lore-canvas]');
+    const loaded = i => page.waitForFunction(i => {
+      const data = document.querySelector('[data-lore-canvas]').dataset;
+      return data.model === 'cloud' && data.phase === 'orbit' && data.scene === String(i);
+    }, i);
+    await loaded(0);
+    const dialog = page.locator('dialog.skill-view-dialog[open]');
+    const control = (name, root = page.locator('.skill-model')) => root.locator('[data-sv="' + name + '"]');
+    const toolbar = control('open');
+    assert.equal(await page.locator('article[role=tabpanel]').count(),0);
+    assert.equal(await page.locator('[role=tabpanel]:visible').count(),1);
+    assert.equal(await control('pause').isVisible(),false);
+    assert.equal(await model.getAttribute('data-running'),'false');
+    await control('right').tap();
+    assert.equal(Number(await model.getAttribute('data-yaw')),15);
+    await page.locator('#tab-5').click();
+    await loaded(5);
+    assert.equal(await page.locator('[role=tabpanel]:visible').getAttribute('aria-labelledby'),'tab-5');
+    await toolbar.tap();
+    await dialog.waitFor();
+    assert.equal(await page.locator('[data-lore-canvas]').count(),1,'the dialog reuses the active model');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(Number(await model.getAttribute('data-elevation')),-15);
+    await control('plus',dialog).tap();
+    assert.equal(await model.getAttribute('data-zoom'),'125');
+    await page.keyboard.press('Shift+ArrowRight');
+    assert.equal(Number(await model.getAttribute('data-yaw')),0,'shift and arrow pans instead of rotating');
+    await page.keyboard.press('0');
+    assert.equal(await model.getAttribute('data-zoom'),'100');
+    assert.equal(Number(await model.getAttribute('data-elevation')),0);
+    await control('next',dialog).tap();
+    await loaded(6);
+    assert.equal(await dialog.locator('#skill-view-name').textContent(),'object-6');
+    const titles = new Set();
+    for (const lang of ['zh-HK','en','zh-CN','ko','ja','th','ru']) {
+      await page.evaluate(lang => {
+        document.documentElement.lang = lang;
+        document.dispatchEvent(new Event('portfolio:language'));
+      },lang);
+      // The two Chinese variants share some words, including 放大模型.
+      titles.add(await control('left').getAttribute('aria-label'));
+    }
+    assert.equal(titles.size,7);
+    for (const [width,height,zoom] of [[667,375,100],[320,568,200],[1366,900,100]]) {
+      await page.evaluate(value => { document.documentElement.style.fontSize = value + '%'; },zoom);
+      await page.setViewportSize({width,height});
+      const fits = await dialog.locator('button:visible').evaluateAll(buttons => buttons.every(b => {
+        const r = b.getBoundingClientRect();
+        return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.top >= 0 &&
+          r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 &&
+          b.contains(document.elementFromPoint(r.left + r.width/2, r.top + r.height/2));
+      }));
+      assert(fits,'Controls fit at ' + width + 'px');
+    }
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'detached'});
+    assert(await toolbar.evaluate(n => document.activeElement === n));
+    assert.equal(await page.locator('.skill-model-slot [data-lore-canvas]').count(),1);
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await control('pause').click();
+    assert.equal(await model.getAttribute('data-running'),'false');
+    await toolbar.click();
+    await page.evaluate(() => document.documentElement.classList.add('portfolio-session-checking'));
+    await dialog.waitFor({state:'detached'});
+    await page.evaluate(() => unmount());
+    assert.equal(await page.locator('.skill-view-dialog, .skill-view-open, .skill-model, [data-skill-view]').count(),0);
+    assert.equal(await page.locator('.skill-stage .skill-visual [data-lore-canvas]').count(),1);
+    assert.equal(await page.locator('article[role=tabpanel]').count(),8);
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(unexpected,[]);
+  } finally { await page.close(); }
+};

@@ -29,6 +29,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   let paused = false, visible = true, stopped = false, held = false, expanded = false;
   let phase = 'waiting', progress = 0, drag, rotation = 0, wait = 0;
   let elevation = 0, magnification = 1, warmup = 0;
+  let offsetX = 0, offsetY = 0;
   let pointer = 0, tilt = 0, light, requestId = 0;
   zone.classList.add('skills-fitted');
   canvas.style.touchAction = 'pan-y pinch-zoom';
@@ -235,7 +236,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     updateTransforms();
     const moving = phase === 'morph' || phase === 'assemble';
     const entry = phase === 'assemble';
-    const centre = side * .5;
+    const centreX = side * (.5 + offsetX), centreY = side * (.5 + offsetY);
     const m = matrices;
     const total = count * 4;
     const projection = scale * magnification;
@@ -269,7 +270,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
         }
       }
       live[j] = x; live[j+1] = y; live[j+2] = z; live[j+3] = level;
-      const px = centre + x*projection, py = centre + y*projection;
+      const px = centreX + x*projection, py = centreY + y*projection;
       if (px < 0 || py < 0 || px >= side || py >= side) continue;
       const key = (py >> 2)*stride + (px >> 2);
       if (z > depthGrid[key]) depthGrid[key] = z;
@@ -277,7 +278,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     // A coarse near-surface pass keeps detail on the front without losing
     // translucent edges. Rasterise each point at its subpixel location.
     for (let j = 0; j < total; j += 4) {
-      const px = centre + live[j]*projection, py = centre + live[j+1]*projection;
+      const px = centreX + live[j]*projection, py = centreY + live[j+1]*projection;
       if (px < 0 || py < 0 || px >= side - 1 || py >= side - 1) continue;
       const k = (py | 0) * side + (px | 0), dx = px - (px | 0), dy = py - (py | 0);
       const z = live[j+2], gap = depthGrid[(py >> 2)*stride + (px >> 2)] - z;
@@ -302,7 +303,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     return held || paused || reduced.matches || document.body.classList.contains('motion-paused');
   }
   function enabled() {
-    return !!image && !stopped && visible && !still() && !covered();
+    return !!image && !stopped && (expanded || visible) && !still() && !covered();
   }
   function tick(now) {
     frame = 0;
@@ -333,7 +334,10 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   function resize() {
     if (stopped) return;
     const rect = canvas.getBoundingClientRect(), ring = dial.getBoundingClientRect();
-    if (!rect.width || !ring.width) return;
+    // When a chapter returns in WebKit the canvas can briefly report its
+    // intrinsic size while the SVG is already as wide as the viewport. Let
+    // the observer deliver the fitted boxes before allocating the raster.
+    if (!rect.width || !ring.width || ring.width > rect.width + 1 || ring.height > rect.height + 1) return;
     diameter = ring.width;
     // Limit the backing store on high-DPI and ultra-wide displays. Only the
     // dial's square region is rasterised or transferred on each frame.
@@ -359,10 +363,23 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     sync();
   }
   function interactive() {
-    return !stopped && visible && !!diameter && !covered();
+    return !stopped && (expanded || visible) && !!diameter && !covered();
   }
-  function setZoom(value) {
+  function anchor(x, y) {
+    const box = dial.getBoundingClientRect();
+    return {x:(x - box.left - box.width / 2) / (diameter * 1.04),
+      y:(y - box.top - box.height / 2) / (diameter * 1.04)};
+  }
+  function position(x, y) {
+    const edge = (magnification - 1) / 2;
+    offsetX = Math.min(edge, Math.max(-edge, x));
+    offsetY = Math.min(edge, Math.max(-edge, y));
+  }
+  function setZoom(value, point = {x:0,y:0}, start = {point, offsetX, offsetY, zoom:magnification}) {
     magnification = expanded ? Math.min(2, Math.max(1, value)) : 1;
+    const ratio = magnification / start.zoom;
+    // Project around the point between the fingers, in dial coordinates.
+    position(point.x - (start.point.x - start.offsetX) * ratio, point.y - (start.point.y - start.offsetY) * ratio);
     canvas.dataset.zoom = String(Math.round(magnification * 100));
   }
   function turn(yaw, pitch) {
@@ -397,6 +414,9 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       drag.second = {id:e.pointerId, x:e.clientX, y:e.clientY};
       drag.distance = Math.max(1, Math.hypot(drag.x - e.clientX, drag.y - e.clientY));
       drag.zoom = magnification;
+      drag.point = anchor((drag.x + e.clientX) / 2, (drag.y + e.clientY) / 2);
+      drag.offsetX = offsetX;
+      drag.offsetY = offsetY;
       return;
     }
     if (drag || !e.isPrimary) return;
@@ -421,7 +441,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       finger.x = e.clientX;
       finger.y = e.clientY;
       const distance = Math.hypot(drag.x - drag.second.x, drag.y - drag.second.y);
-      setZoom(drag.zoom * distance / drag.distance);
+      setZoom(drag.zoom * distance / drag.distance, anchor((drag.x + drag.second.x) / 2, (drag.y + drag.second.y) / 2), drag);
       if (!enabled()) draw();
       return;
     }
@@ -435,6 +455,11 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     // Three quarters of the visible dial is one complete revolution.
     drag.x = e.clientX;
     drag.y = e.clientY;
+    if (e.shiftKey && expanded && magnification > 1) {
+      position(offsetX + dx / (diameter * 1.04), offsetY + dy / (diameter * 1.04));
+      if (!enabled()) draw();
+      return;
+    }
     turn(dx * 360 / (.75 * diameter), expanded || e.pointerType !== 'touch' ? dy * 160 / diameter : 0);
   }, { passive:true });
   on(canvas, 'pointerleave', () => { pointer = 0; });
@@ -447,7 +472,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     if (!interactive() || !expanded || e.ctrlKey || e.metaKey || !e.deltaY) return;
     e.preventDefault();
     const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? diameter : 1);
-    setZoom(magnification * Math.exp(-Math.max(-150, Math.min(150, delta)) / 400));
+    setZoom(magnification * Math.exp(-Math.max(-150, Math.min(150, delta)) / 400), anchor(e.clientX, e.clientY));
     if (!enabled()) draw();
   }, { passive:false });
   on(window, 'blur', () => finish(true));
@@ -461,7 +486,9 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   ro?.observe(canvas);
   ro?.observe(dial);
   const io = scope.IntersectionObserver && new scope.IntersectionObserver(entries => {
-    visible = entries[0].isIntersecting;
+    // Moving the canvas between its inline slot and the dialog can queue a
+    // departure and arrival before one delivery of the observer.
+    visible = entries[entries.length - 1].isIntersecting;
     sync();
   });
   io?.observe(canvas);
@@ -479,6 +506,11 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     zoom(step) {
       if (!expanded || stopped || covered() || !Number.isFinite(step)) return;
       setZoom(magnification + step);
+      if (!enabled()) draw();
+    },
+    pan(x, y) {
+      if (!expanded || stopped || covered() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      position(offsetX + x, offsetY + y);
       if (!enabled()) draw();
     },
     reset() {

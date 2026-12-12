@@ -186,6 +186,7 @@ async function featureCards(page) {
   let cases=0;
   try{
     await require('./verify-skill-particles.cjs')(browser);
+    await require('./verify-skill-view.cjs')(browser);
     await require('./verify-portfolio-finder.cjs')(browser,base+'/index.html');
     await require('./verify-home-layout.cjs')(browser,base+'/index.html',locales);
     await page.goto(base+'/index.html',{waitUntil:'load'});
