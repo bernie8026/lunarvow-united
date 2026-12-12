@@ -372,6 +372,7 @@ async function navigate(animate, url) {
       entry('about.html', 'text/html', '<!doctype html><html><head><meta charset="utf-8"><script defer src="./assets/navigation.js?v=4"></script></head><body><main>About</main></body></html>'),
       entry('projects.html', 'text/html', '<!doctype html><html><head><script src="assets/navigation.js.map" defer></script></head><body><main>Projects</main></body></html>'),
       entry('skills.html', 'text/html', '<!doctype html><html><head><script src="assets/skills-console.js" defer></script></head><body><main>Skills</main></body></html>'),
+      ...['photography','equipment','stem'].map(name => entry(name+'.html','text/html','<html><head></head></html>')),
       entry('lunarvow/index.html', 'text/html', '<!doctype html><head></head><main>Synthetic nested page</main>'),
       entry('assets/example.css', 'text/css', '.synthetic-example{color:blue}'),
     ];
@@ -392,6 +393,7 @@ async function navigate(animate, url) {
       assert.equal(html.includes('assets/portfolio-finder.js'), topLevel);
       assert.equal(html.includes('assets/portfolio-viewer.js'), topLevel);
       assert.equal(html.includes('assets/portfolio-viewer.css'), topLevel);
+      assert(!html.includes('assets/reference-film.js'));
       if (topLevel) assert(html.indexOf(uiScript) < html.indexOf('assets/portfolio-finder.js'));
       const head = await worker.handle({ method: 'HEAD' }, path);
       assert.equal(await head.text(), '');
@@ -399,6 +401,12 @@ async function navigate(animate, url) {
     const about = await (await worker.handle({ method:'GET' }, 'about.html')).text();
     assert(!about.includes('portfolio-viewer.'), 'unrelated chapters do not fetch the image viewer');
     assert(!about.includes('skill-view.'), 'model controls load only for Skills');
+    assert(!about.includes('reference-film.'), 'unrelated chapters do not load the film controls');
+    for (const chapter of ['photography','equipment','stem']) {
+      const article=await (await worker.handle({method:'GET'},chapter+'.html')).text();
+      assert.equal(article.split('assets/reference-film.js').length,2);
+      assert(article.indexOf('assets/reference-film.js')<article.indexOf('assets/protected-media.js'));
+    }
     const skills = await (await worker.handle({ method: 'GET' }, 'skills.html')).text();
     assert(skills.includes('assets/skill-view.css') && skills.includes('assets/skill-view.js'));
     assert(skills.indexOf('assets/skills-console.js') < skills.indexOf('assets/skill-view.js'));
@@ -431,6 +439,7 @@ async function navigate(animate, url) {
       'assets/portfolio-viewer.css': '/* Synthetic photo viewer styles */',
       'assets/skill-view.css': '/* Synthetic skills controls */',
       'assets/skill-view.js': '/* Synthetic skills interface */',
+      'assets/reference-film.js': '/* Synthetic film controls */',
       'assets/reference-media.css': '/* Synthetic reference styles */',
       'assets/reference-photography.js': '/* Synthetic photo module */',
       'assets/reference-equipment.js': '/* Synthetic equipment module */',
@@ -583,7 +592,7 @@ test('protected builds require and copy nested public runtimes without exposing 
   fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.webp'), 'synthetic-poster');
   fs.writeFileSync(path.join(protectionRoot, 'assets/liverpool-liver-bird-red.svg'), '<svg/>');
   assert.throws(() => prepareProtectedSite(options), /Protection runtime is incomplete/, 'reference chapter runtimes must also be present');
-  for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','portfolio-viewer.js','portfolio-viewer.css','skill-view.css','skill-view.js','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
+  for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','portfolio-viewer.js','portfolio-viewer.css','skill-view.css','skill-view.js','reference-film.js','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
   prepareProtectedSite(options);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/protected-ui.js'), 'utf8'), uiCode);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/gate-video.js'), 'utf8'), videoCode);

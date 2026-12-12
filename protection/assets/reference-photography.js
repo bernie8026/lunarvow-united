@@ -279,7 +279,7 @@
         <p class="ref-eyebrow" data-ref-copy="workflowTag"></p>
         <h2 id="ref-photo-workflow-title" class="ref-section-title" data-ref-copy="workflowTitle"></h2>
         <div class="ref-grid">
-          <figure class="ref-figure"><video data-ref-video data-ref-autoplay controls muted playsinline loop preload="metadata" width="960" height="540" poster="${ctx.asset("studio-lighting-demo-poster.jpg")}" aria-describedby="ref-photo-video-caption"><source src="${ctx.asset("studio-lighting-demo.mp4")}" type="video/mp4"></video><figcaption id="ref-photo-video-caption" class="ref-caption" data-ref-copy="videoCaption"></figcaption></figure>
+          <figure class="ref-figure"><video data-ref-video data-ref-frames="204" data-ref-autoplay controls muted playsinline loop preload="none" width="960" height="540" data-ref-poster="${ctx.asset("studio-lighting-demo-poster.jpg")}" aria-describedby="ref-photo-video-caption" src="${ctx.asset("studio-lighting-demo.mp4")}"></video><figcaption id="ref-photo-video-caption" class="ref-caption" data-ref-copy="videoCaption"></figcaption></figure>
           <div><p class="ref-lead" data-ref-copy="workflowIntro"></p><ol><li data-ref-copy="step1"></li><li data-ref-copy="step2"></li><li data-ref-copy="step3"></li></ol></div>
         </div>
       </section>

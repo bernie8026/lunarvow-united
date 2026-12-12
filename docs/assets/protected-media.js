@@ -254,16 +254,19 @@
     }
     function manageVideos(target) {
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+      const connection = navigator.connection;
+      const conserve = () => connection?.saveData || ["slow-2g","2g","3g"].includes(connection?.effectiveType);
       const states = new Map();
       const paused = () => document.visibilityState === "hidden" || body.classList.contains("motion-paused") ||
-        body.classList.contains("portfolio-viewing") || document.documentElement.classList.contains("portfolio-session-checking") || !!main.inert;
+        body.classList.contains("portfolio-viewing") || document.documentElement.classList.contains("portfolio-finder-open") ||
+        document.documentElement.classList.contains("portfolio-session-checking") || !!main.inert;
       function stop(video, state) {
         video.muted = true;
         if (!video.paused) { state.systemPause = true; video.pause(); }
       }
       function refresh(video, state) {
         if (!alive || !state.visible || paused()) { stop(video, state); return; }
-        if (video.hasAttribute("data-ref-autoplay") && !reduced?.matches && !state.userPaused && video.paused) {
+        if (video.hasAttribute("data-ref-autoplay") && !reduced?.matches && !conserve() && !state.userPaused && video.paused) {
           video.muted = true;
           video.play()?.catch?.(() => {});
         }
@@ -275,20 +278,50 @@
           refresh(entry.target, state);
         }
       }, {threshold:[0,.1,.5]}) : null;
+      // A movie many screens down should not compete with the first photo.
+      // Each video reserves its final aspect ratio even before its poster.
+      const poster = video => {
+        if (video.dataset.refPoster && !video.poster && !video.readyState) video.poster = video.dataset.refPoster;
+      };
+      const previews = observer ? new IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) {
+          previews.unobserve(entry.target);
+          if (alive) poster(entry.target);
+        }
+      }, {rootMargin:"460px 0px"}) : null;
       for (const video of target.querySelectorAll("video[data-ref-video]")) {
         video.defaultMuted = video.muted = true; video.playsInline = true;
         const state = {visible:!observer, userPaused:false, systemPause:false}; states.set(video, state);
-        on(video, "pause", () => { if (state.systemPause) state.systemPause = false; else state.userPaused = true; });
-        on(video, "play", () => { state.userPaused = false; if (paused()) stop(video, state); });
-        on(video, "error", () => {
-          if (video.nextElementSibling?.hasAttribute("data-ref-media-error")) return;
-          const notice = el("p", "ref-caption"); notice.setAttribute("data-ref-media-error", "");
+        on(video, "pause", () => {
+          if (state.systemPause) state.systemPause = false;
+          else if (video.paused) state.userPaused = true;
+        });
+        on(video, "play", () => {
+          video.muted = true;
+          state.userPaused = false;
+          if (paused()) stop(video, state);
+        });
+        let notice;
+        function unavailable() {
+          if (!alive) return;
+          state.userPaused = true;
+          if (notice) { notice.hidden = false; return; }
+          notice = el("p", "ref-caption");
+          notice.setAttribute("data-ref-media-error", "");
+          notice.setAttribute("role", "status");
           video.after(notice);
-          const words = {}; for (const [locale, copy] of Object.entries(labels)) words[locale] = {error:copy[4]};
-          notice.setAttribute("data-ref-copy", "error");
           const apply = () => { notice.textContent = labels[language()][4]; };
           localizers.push(apply); apply();
+        }
+        on(video, "error", unavailable);
+        on(video, "loadeddata", () => { if (notice) notice.hidden = true; });
+        const study = window.PORTFOLIO_FILM_STUDY?.mount(video, {
+          on, cleanup, language, blocked:() => !alive || paused(),
+          pause() { state.userPaused = true; video.pause(); }
         });
+        if (study) localizers.push(study);
+        if (video.error) unavailable();
+        if (previews) previews.observe(video); else poster(video);
         observer?.observe(video); refresh(video, state);
       }
       const refreshAll = () => { for (const [video, state] of states) refresh(video, state); };
@@ -300,7 +333,13 @@
       motion.observe(main, {attributes:true, attributeFilter:["inert"]});
       const changed = event => { if (event.matches) stopAll(); else refreshAll(); };
       reduced?.addEventListener?.("change", changed);
-      cleanup(() => { stopAll(); observer?.disconnect(); motion.disconnect(); reduced?.removeEventListener?.("change", changed); });
+      const networkChanged = () => { if (conserve()) stopAll(); else refreshAll(); };
+      connection?.addEventListener?.("change", networkChanged);
+      cleanup(() => {
+        stopAll(); observer?.disconnect(); previews?.disconnect(); motion.disconnect();
+        reduced?.removeEventListener?.("change", changed);
+        connection?.removeEventListener?.("change", networkChanged);
+      });
     }
     function localize() { for (const apply of localizers) apply(); }
     on(document, "portfolio:language", localize);

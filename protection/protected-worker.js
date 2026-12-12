@@ -12,7 +12,7 @@ const bootstrap = new Set([
   "assets/skill-view.js", "assets/skill-view.css",
   "assets/flight-lab.css", "assets/flight-engine.js", "assets/flight-lab.js", "assets/stem-plate.svg", "assets/gate-video.js", "assets/gate-background.js", "assets/anfield-anthem.mp4", "assets/anfield-anthem.jpg", "assets/anfield-anthem.webp",
   "assets/liverpool-liver-bird-red.svg", "protected-site.json", ".nojekyll", "robots.txt",
-  "assets/protected-media.js", "assets/reference-media.css", "assets/reference-photography.js", "assets/reference-equipment.js", "assets/reference-stem.js", "assets/references/sources.json", "assets/references/studio-lighting-demo.mp4", "assets/references/drone-hover-poster.jpg", "assets/references/tello-reference.jpg", "assets/references/studio-lighting-demo-poster.jpg", "assets/references/drone-hover.mp4", "assets/references/cosplay-sword-portrait.webp", "assets/references/cosplay-keqing-prop.webp", "assets/references/studio-lighting.webp", "assets/references/drone-programming.jpg", "assets/references/tello-classroom.jpg", "assets/references/cosplay-raiden-costume.webp", "assets/references/drone-components.jpg"
+  "assets/protected-media.js", "assets/reference-film.js", "assets/reference-media.css", "assets/reference-photography.js", "assets/reference-equipment.js", "assets/reference-stem.js", "assets/references/sources.json", "assets/references/studio-lighting-demo.mp4", "assets/references/drone-hover-poster.jpg", "assets/references/tello-reference.jpg", "assets/references/studio-lighting-demo-poster.jpg", "assets/references/drone-hover.mp4", "assets/references/cosplay-sword-portrait.webp", "assets/references/cosplay-keqing-prop.webp", "assets/references/studio-lighting.webp", "assets/references/drone-programming.jpg", "assets/references/tello-classroom.jpg", "assets/references/cosplay-raiden-costume.webp", "assets/references/drone-components.jpg"
 ]);
 const shells = new Set([
   "index.html", "about.html", "experience.html", "education.html",
@@ -350,7 +350,8 @@ async function handle(request, path) {
       const workshop = path === "stem.html";
       const skills = path === "skills.html";
       const portfolio = shells.has(path) && path !== "404.html" && path !== "unlock.html";
-      const pictures = ["index.html","photography.html","equipment.html","stem.html"].includes(path);
+      const film = ["photography.html","equipment.html","stem.html"].includes(path);
+      const pictures = film || path === "index.html";
       const session = `<script src="${sessionAsset.pathname + sessionAsset.search}" defer></script>`;
       // Install the history guard before the deferred router. Window-level
       // popstate listeners can otherwise process the same traversal twice.
@@ -368,6 +369,7 @@ async function handle(request, path) {
         `<script src="${new URL("assets/protected-ui.js", base).pathname}?v=clarity-1" defer></script>` +
         (portfolio ? script("assets/portfolio-finder.js") : "") +
         (pictures ? script("assets/portfolio-viewer.js") : "") +
+        (film ? script("assets/reference-film.js") : "") +
         (skills ? script("assets/skill-view.js") : "") +
         (workshop ? script("assets/flight-engine.js") + script("assets/flight-lab.js") : "") +
         `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>`;

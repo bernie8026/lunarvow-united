@@ -18,10 +18,10 @@ async function runtimePages() {
   });
   vm.runInContext(fs.readFileSync(path.join(docs,'protected-worker.js'),'utf8'),worker);
   worker.fixtures = ['index','stem','about'].map(name => {
-    // The reference fixture normally preloads its two helpers. Remove those
+    // The reference fixture normally preloads its helpers. Remove those
     // fixture-only additions so the runtime is responsible for dependencies.
     const html = fixture(name).replace('<link rel="stylesheet" href="assets/industrial.css">','')
-      .replace(/<script src="assets\/protected-media\.js[^"]*" defer><\/script>/,'');
+      .replace(/<script src="assets\/(?:portfolio-viewer|reference-film|protected-media)\.js[^"]*" defer><\/script>/g,'');
     return {path:name+'.html',type:'text/html; charset=utf-8',data:new TextEncoder().encode(html).buffer};
   });
   vm.runInContext('files = receiveFiles(fixtures)', worker);
