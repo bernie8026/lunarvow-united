@@ -21,7 +21,7 @@ const files = new Map([
 // here (and, when public, in the worker) before it can become part of the site.
 const runtimes = [
   'portfolio-viewer.css', 'portfolio-viewer.js',
-  'gate-background.js', 'gate-video.js', 'protected-ui.js', 'portfolio-tools.css', 'portfolio-finder.js', 'industrial.css', 'transition-loading.css',
+  'gate-background.js', 'gate-video.js', 'protected-ui.js', 'portfolio-tools.css', 'portfolio-finder.js', 'chapter-tools.js', 'industrial.css', 'transition-loading.css',
   'flight-engine.js', 'flight-lab.js', 'flight-lab.css', 'skill-particles.js', 'skill-view.css', 'skill-view.js',
   'protected-media.js', 'reference-film.js', 'reference-media.css', 'reference-photography.js', 'reference-equipment.js', 'reference-stem.js',
   'anfield-anthem.mp4', 'anfield-anthem.jpg', 'anfield-anthem.webp',

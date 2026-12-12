@@ -159,6 +159,7 @@ async function featureCards(page) {
   const files=new Map([
     ['/index.html',['scripts/test/fixtures/portfolio-ui.html','text/html; charset=utf-8']],
     ['/assets/protected-ui.js',['protection/assets/protected-ui.js','text/javascript; charset=utf-8']],
+    ['/assets/chapter-tools.js',['protection/assets/chapter-tools.js','text/javascript; charset=utf-8']],
     ['/assets/portfolio-finder.js',['protection/assets/portfolio-finder.js','text/javascript; charset=utf-8']],
     ['/assets/industrial.css',['protection/assets/industrial.css','text/css; charset=utf-8']],
     ['/assets/portfolio-tools.css',['protection/assets/portfolio-tools.css','text/css; charset=utf-8']],
@@ -188,6 +189,7 @@ async function featureCards(page) {
     await require('./verify-skill-particles.cjs')(browser);
     await require('./verify-skill-view.cjs')(browser);
     await require('./verify-portfolio-finder.cjs')(browser,base+'/index.html');
+    await require('./verify-chapter-tools.cjs')(browser,base,locales);
     await require('./verify-home-layout.cjs')(browser,base+'/index.html',locales);
     await page.goto(base+'/index.html',{waitUntil:'load'});
     await page.locator('[data-portfolio-identity]').waitFor();

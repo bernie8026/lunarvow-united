@@ -7,7 +7,7 @@ const sessionAsset = new URL("protected-session.js?v=human-1", base);
 const packedModel = /^assets\/skills-0[1-8]\.bin$/;
 const bootstrap = new Set([
   "protected-worker.js", "protected-unlock.js", "protected-session.js", "assets/protected-ui.js", "assets/industrial.css", "assets/transition-loading.css",
-  "assets/portfolio-finder.js", "assets/portfolio-tools.css",
+  "assets/portfolio-finder.js", "assets/portfolio-tools.css", "assets/chapter-tools.js",
   "assets/portfolio-viewer.js", "assets/portfolio-viewer.css",
   "assets/skill-view.js", "assets/skill-view.css",
   "assets/flight-lab.css", "assets/flight-engine.js", "assets/flight-lab.js", "assets/stem-plate.svg", "assets/gate-video.js", "assets/gate-background.js", "assets/anfield-anthem.mp4", "assets/anfield-anthem.jpg", "assets/anfield-anthem.webp",
@@ -251,14 +251,16 @@ function fitPortfolioRouter(bytes) {
     }`;
   let result = source.replace(reorder, stable);
 
-  // Some WebKit versions can terminate the tab while taking a transition
-  // snapshot on either side of the live particle canvases. In that case use
-  // the router's existing fade and slide, including its reduced-motion path.
+  // WebKit can terminate this older router's tab while swapping a sequence
+  // of full-page snapshots, even between two text chapters. Use the router's
+  // own fade/slide on WebKit and for live canvases. This only affects the
+  // matched snapshot branch. The page loader and reduced motion stay intact.
   const capture = 'else if (animate && typeof document.startViewTransition === "function") {';
   if (source.includes("const parsed = parsePage(await getPage(url), url);") &&
       source.includes("activeTransition = document.startViewTransition(commit);") &&
       source.includes('routeAnimation = document.querySelector("main")?.animate(')) {
     result = result.replace(capture, `else if (animate && typeof document.startViewTransition === "function" &&
+          window.navigator?.vendor !== "Apple Computer, Inc." &&
           !document.querySelector(".skills-console [data-lore-canvas]") &&
           !parsed.querySelector(".skills-console [data-lore-canvas]")) {`);
   }
@@ -350,6 +352,7 @@ async function handle(request, path) {
       const workshop = path === "stem.html";
       const skills = path === "skills.html";
       const portfolio = shells.has(path) && path !== "404.html" && path !== "unlock.html";
+      const chapters = ["education.html","projects.html","contact.html"].includes(path);
       const film = ["photography.html","equipment.html","stem.html"].includes(path);
       const pictures = film || path === "index.html";
       const session = `<script src="${sessionAsset.pathname + sessionAsset.search}" defer></script>`;
@@ -368,6 +371,7 @@ async function handle(request, path) {
         (router < 0 ? session : "") +
         `<script src="${new URL("assets/protected-ui.js", base).pathname}?v=clarity-1" defer></script>` +
         (portfolio ? script("assets/portfolio-finder.js") : "") +
+        (chapters ? script("assets/chapter-tools.js") : "") +
         (pictures ? script("assets/portfolio-viewer.js") : "") +
         (film ? script("assets/reference-film.js") : "") +
         (skills ? script("assets/skill-view.js") : "") +

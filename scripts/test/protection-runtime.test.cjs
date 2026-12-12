@@ -216,6 +216,11 @@ async function navigate(animate, url) {
     const scene = selector => selector === '.skills-console [data-lore-canvas]' ? {} : null;
     const plain = {querySelector:() => null};
     assert.equal(await transition.navigate(true,plain),'snapshot');
+    transition.window.navigator = {vendor:'Apple Computer, Inc.'};
+    assert.equal(await transition.navigate(true,plain),'fade');
+    assert.equal(await transition.navigate(false,plain),'still');
+    transition.window.navigator = {vendor:'Google Inc.'};
+    assert.equal(await transition.navigate(true,plain),'snapshot');
     assert.equal(await transition.navigate(true,{querySelector:scene}),'fade');
     transition.document.querySelector = scene;
     assert.equal(await transition.navigate(true,plain),'fade');
@@ -372,7 +377,7 @@ async function navigate(animate, url) {
       entry('about.html', 'text/html', '<!doctype html><html><head><meta charset="utf-8"><script defer src="./assets/navigation.js?v=4"></script></head><body><main>About</main></body></html>'),
       entry('projects.html', 'text/html', '<!doctype html><html><head><script src="assets/navigation.js.map" defer></script></head><body><main>Projects</main></body></html>'),
       entry('skills.html', 'text/html', '<!doctype html><html><head><script src="assets/skills-console.js" defer></script></head><body><main>Skills</main></body></html>'),
-      ...['photography','equipment','stem'].map(name => entry(name+'.html','text/html','<html><head></head></html>')),
+      ...['photography','equipment','stem','education','contact'].map(name => entry(name+'.html','text/html','<html><head></head></html>')),
       entry('lunarvow/index.html', 'text/html', '<!doctype html><head></head><main>Synthetic nested page</main>'),
       entry('assets/example.css', 'text/css', '.synthetic-example{color:blue}'),
     ];
@@ -401,6 +406,11 @@ async function navigate(animate, url) {
     const about = await (await worker.handle({ method:'GET' }, 'about.html')).text();
     assert(!about.includes('portfolio-viewer.'), 'unrelated chapters do not fetch the image viewer');
     assert(!about.includes('skill-view.'), 'model controls load only for Skills');
+    assert(!about.includes('chapter-tools.'), 'page-specific tools are not global');
+    for (const chapter of ['education','projects','contact']) {
+      const page=await (await worker.handle({method:'GET'},chapter+'.html')).text();
+      assert.equal(page.split('assets/chapter-tools.js').length,2);
+    }
     assert(!about.includes('reference-film.'), 'unrelated chapters do not load the film controls');
     for (const chapter of ['photography','equipment','stem']) {
       const article=await (await worker.handle({method:'GET'},chapter+'.html')).text();
@@ -435,6 +445,7 @@ async function navigate(animate, url) {
       'assets/protected-media.js': '/* Synthetic reference media runtime */',
       'assets/portfolio-tools.css': '/* Synthetic shared controls */',
       'assets/portfolio-finder.js': '/* Synthetic finder */',
+      'assets/chapter-tools.js': '/* Synthetic chapter helpers */',
       'assets/portfolio-viewer.js': '/* Synthetic photo viewer */',
       'assets/portfolio-viewer.css': '/* Synthetic photo viewer styles */',
       'assets/skill-view.css': '/* Synthetic skills controls */',
@@ -592,7 +603,7 @@ test('protected builds require and copy nested public runtimes without exposing 
   fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.webp'), 'synthetic-poster');
   fs.writeFileSync(path.join(protectionRoot, 'assets/liverpool-liver-bird-red.svg'), '<svg/>');
   assert.throws(() => prepareProtectedSite(options), /Protection runtime is incomplete/, 'reference chapter runtimes must also be present');
-  for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','portfolio-viewer.js','portfolio-viewer.css','skill-view.css','skill-view.js','reference-film.js','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
+  for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','chapter-tools.js','portfolio-viewer.js','portfolio-viewer.css','skill-view.css','skill-view.js','reference-film.js','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
   prepareProtectedSite(options);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/protected-ui.js'), 'utf8'), uiCode);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/gate-video.js'), 'utf8'), videoCode);

@@ -145,12 +145,14 @@
     header.querySelectorAll("a.brand[href]").forEach(addPage);
     document.querySelectorAll("footer a[data-internal][href]").forEach(addPage);
 
-    for (const heading of main.querySelectorAll("h1, h2, h3")) {
+    for (const heading of main.querySelectorAll("h1, h2, h3, .edu-course-ledger details > summary")) {
       if (heading.closest("[hidden], [inert], [aria-hidden=true], dialog, [data-carousel]") ||
           !heading.getClientRects().length || getComputedStyle(heading).visibility !== "visible") continue;
-      const target = heading.closest("section[id], article[id]") || heading;
+      const course = heading.matches("summary") ? heading.parentElement : null;
+      const target = course || heading.closest("section[id], article[id]") || heading;
       if (seen.has(target) || (target.id && document.getElementById(target.id) !== target)) continue;
-      const label = compact(heading.textContent).slice(0, 140);
+      const label = compact(course ? [...heading.childNodes].map(child => child.textContent).join(" ") :
+        heading.textContent).slice(0, 140);
       if (!label) continue;
       seen.add(target);
       sections.push({label, target, heading, text: normalize(label), tokens: normalize(target.id)});
@@ -427,9 +429,10 @@
         // router. Never follow a stale, foreign or rewritten destination.
         if (item.link.isConnected && item.link.href === item.href && allowed(item.link) === item.name) item.link.click();
       } else if (item.target.isConnected && item.heading.isConnected && item.heading.getClientRects().length) {
+        if (item.heading.matches("summary") && item.target.matches("details")) item.target.open = true;
         const id = encodeURIComponent(item.target.id);
         if (id && location.hash !== "#" + id) location.hash = id;
-        const temporary = !item.heading.hasAttribute("tabindex");
+        const temporary = !item.heading.hasAttribute("tabindex") && !item.heading.matches("summary");
         if (temporary) item.heading.tabIndex = -1;
         item.heading.focus({preventScroll:true});
         if (temporary) item.heading.addEventListener("blur", () => item.heading.removeAttribute("tabindex"), {once:true});

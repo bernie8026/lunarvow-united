@@ -953,6 +953,25 @@ html body[data-page] #main .ref-credits summary {
     }
   }
 
+  html body:is([data-page="education"],[data-page="projects"],[data-page="experience"],[data-page="contact"],[data-page="sitemap"]) #main {
+    & :is(.text-link,.gear-sources a,.contact-handle,.edu-source-links a,.edu-campus-photo figcaption a) {
+      display:inline-flex;align-items:center;min-height:44px;max-width:100%;overflow-wrap:anywhere;
+    }
+    & :is(.chapter-courses,.chapter-results button) {
+      display:inline-flex;justify-content:center;align-items:center;
+      font:520 .9375rem/1.4 var(--ap-font);text-transform:none;letter-spacing:0;
+      min-height:44px;max-width:100%;padding:8px 15px;cursor:pointer;overflow-wrap:anywhere;
+      color:var(--ap-blue);background:transparent;border:1px solid var(--ap-line);border-radius:999px;
+    }
+    & :is(.chapter-courses,.chapter-results button):hover {background:var(--ap-tint)}
+    & :is(.chapter-courses,.chapter-results button,.dialog-close):focus-visible {outline:2px solid var(--ap-blue);outline-offset:3px}
+    & .chapter-results button[hidden] {display:none}
+  }
+  html body[data-page="experience"] #main:not(.experience-neon-page) {
+    & summary {min-height:44px}
+    & .closing {color:var(--ap-ink);background:var(--ap-surface)}
+    & .closing .file-label {color:var(--ap-muted)}
+  }
   html body[data-page="education"] #main {
     & :is(.edu-study-intro,.edu-campus-copy,.edu-program,.edu-course-ledger,.edu-learning-sequence) {
       font-family:var(--ap-font);border-color:var(--ap-line);color:var(--ap-ink);
@@ -965,10 +984,14 @@ html body[data-page] #main .ref-credits summary {
     & .edu-status {color:var(--ap-blue);background:var(--ap-tint);border-radius:999px;padding:8px 16px;border:0}
     & :is(.edu-address,.edu-program-note,.edu-program-facts dt,.edu-milestones time,.edu-campus-summary) {color:var(--ap-muted);font-family:var(--ap-font)}
     & .edu-source-links a {color:var(--ap-blue)}
+    & :is(.edu-program-facts,.edu-milestones) :is(dt,dd) {min-width:0;white-space:normal;overflow-wrap:anywhere}
+    & .edu-learning-sequence .row-number {color:var(--ap-muted);opacity:1}
+    & .chapter-courses {margin-block:0 1rem}
     & .edu-course-ledger {border-block:1px solid var(--ap-line)}
+    & .edu-course-ledger details {scroll-margin-block-start:12px}
     & .edu-course-ledger details {padding-block:18px;border-color:var(--ap-line)}
     & .edu-course-ledger details[open] {padding-inline:0;background:transparent;box-shadow:none}
-    & .edu-course-ledger summary {font:550 1.125rem/1.5 var(--ap-font);color:var(--ap-ink)}
+    & .edu-course-ledger summary {font:550 1.125rem/1.5 var(--ap-font);color:var(--ap-ink);min-height:44px;overflow-wrap:anywhere}
     & .edu-course-ledger details[open] summary {color:var(--ap-blue)}
     & .edu-course-content {background:var(--ap-surface);padding:clamp(16px,2vw,32px);border-radius:18px}
   }
@@ -995,11 +1018,25 @@ html body[data-page] #main .ref-credits summary {
     & .showcase-arrow:hover {background:#ffffff38}
     & .showcase-tab-picture {border-radius:10px;overflow:hidden}
     & .showcase-tab[aria-pressed="true"] {border-color:white}
-    & .project-entry {border-color:var(--ap-line);border-width:1px}
+    & .chapter-results {
+      display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;align-items:center;
+      min-height:44px;margin-block:8px 28px;
+    }
+    & .chapter-results [data-result] {font:400 .9375rem/1.45 var(--ap-font);color:var(--ap-muted);margin:0;min-height:0}
+    & .directory-controls :is(.filters button,input[data-search]) {min-height:44px;max-width:100%;overflow-wrap:anywhere}
+    & .directory-controls .filters button {font-size:.9375rem;line-height:1.35;white-space:normal}
+    & .directory-controls :is(.search,.filters) {min-width:0;max-width:100%}
+    & .directory-controls .search {min-height:52px;height:auto}
+    & .directory-controls input[data-search] {font-size:1rem;min-width:0}
+    & .directory-controls .search:focus-within {outline:2px solid var(--ap-blue);outline-offset:3px}
+    & .directory-controls .search:focus-within input[data-search] {outline:0}
+    & :is(.project-list,.project-entry,.project-image,.project-copy,.gear-panel,.gear-spec-grid>div) {min-width:0}
+    & .project-entry {border-color:var(--ap-line);border-width:1px;overflow-wrap:anywhere}
     & .project-copy>.file-label {padding:0;border:0}
     & :is(.project-image, .project-image img,.flash-picture) {border-radius:var(--ap-radius);box-shadow:none}
     & .project-image img {background:var(--ap-surface)}
-    & .project-image figcaption {font:400 .8125rem/1.5 var(--ap-font);color:var(--ap-muted);letter-spacing:0}
+    & .project-image figcaption {font:400 .8125rem/1.5 var(--ap-font);color:var(--ap-muted);letter-spacing:0;flex-wrap:wrap;gap:.25rem .75rem}
+    & .project-image figcaption>* {max-width:100%;white-space:normal}
     & :is(.gear-panel,.gear-overview,.gear-flash) {background:transparent;border-color:var(--ap-line);color:var(--ap-ink)}
     & :is(.gear-heading h3,.gear-flash-copy h3) {font:620 clamp(1.7rem,3vw,3.25rem)/1.16 var(--ap-font)}
     & :is(.gear-spec-grid,.gear-spec-grid>div) {border-color:var(--ap-line)}
@@ -1007,7 +1044,15 @@ html body[data-page] #main .ref-credits summary {
     & .gear-sources a {color:var(--ap-blue)}
     & dialog {color:var(--ap-ink);background:var(--ap-surface);border:0;border-radius:var(--ap-radius)}
     & dialog::backdrop {background:#0006;backdrop-filter:blur(12px)}
-    & .dialog-close {border-radius:50%;background:var(--ap-raised)}
+    & dialog:has(.dialog-top) {padding-block-start:0;overscroll-behavior:contain;max-height:90dvh}
+    & dialog .dialog-top {
+      position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;
+      background:var(--ap-surface);border-bottom:1px solid var(--ap-line);padding-block:12px;
+    }
+    & .dialog-close {
+      flex:none;display:grid;place-items:center;min-width:48px;min-height:48px;
+      padding:6px;border-radius:50%;background:var(--ap-raised);color:var(--ap-ink);font-size:1.125rem;line-height:1.2;
+    }
   }
 
   html body[data-page="contact"] #main {
@@ -1021,6 +1066,19 @@ html body[data-page] #main .ref-credits summary {
       &:focus-visible {outline:2px solid var(--ap-blue);outline-offset:2px}
     }
     & .contact-panel :is(input,textarea)::placeholder {color:var(--ap-muted)}
+    & .contact-panel :is(label,.form-grid,select,input,textarea) {min-width:0;max-width:100%}
+    & .contact-panel .button {white-space:normal;overflow-wrap:anywhere;max-width:100%;min-height:44px}
+    & .chapter-message-count {
+      display:block;text-align:end;font:400 .8125rem/1.5 var(--ap-font);
+      color:var(--ap-muted);font-variant-numeric:tabular-nums;letter-spacing:0;
+    }
+    & .chapter-draft-note {color:var(--ap-ink);font:450 .9375rem/1.5 var(--ap-font);margin:0}
+    & .chapter-draft-note:empty {display:none}
+    & #message-result[hidden] {display:none}
+    & #message-preview {
+      font:400 1rem/1.6 var(--ap-font);white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;
+      color:var(--ap-ink);scroll-margin-block-start:12px;max-height:min(26rem,55dvh);overflow:auto;
+    }
     & .availability {color:var(--ap-muted);font-family:var(--ap-font)}
   }
 
