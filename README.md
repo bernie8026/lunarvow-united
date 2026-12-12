@@ -123,15 +123,18 @@ Chapter 04 (Skills) keeps its Endfield interface. Its heading sits directly
 on the scene, without the shared heading background or label strip. The
 worker extends the recognised original `assets/skills-lore-scene.js` only after
 unlock. The existing dial frames eight particle models. Each model assembles
-on entry, turns gently and supports drag rotation. Selection scatters the
-current points before reassembly. Reduced motion shows the selected model
-immediately. The renderer pauses when hidden and releases resources on exit.
+on entry and turns 360° every 24 seconds. A horizontal drag across three
+quarters of the dial gives one turn. Each change flows from the current
+points into the next shape over 640 ms, even when interrupted. The propellers,
+clock hands (12× display time) and other moving parts use local pivots.
+Reduced motion keeps manual rotation and skips automatic movement. The
+renderer pauses when hidden and releases resources on exit.
 
 The public artwork in `assets/skills-01.bin` through `skills-08.bin` contains
-only geometry and intensity. Each gzip payload starts with LVP1, a little-endian
-point count, then six byte planes for delta-coded XYZ and a brightness plane
-with a rear-surface flag. The renderer selects up to 102,400 points on desktop
-or 51,200 on phones and loads the next model at low priority unless data saving
+geometry, intensity and component IDs. Each gzip payload starts with LVP2,
+a little-endian point count, then six byte planes for delta-coded XYZ, a
+brightness plane and a component plane. The renderer selects up to 102,400 points on desktop
+or 51,200 on phones and preloads adjacent models at low priority unless data saving
 is enabled. Keep these files and `assets/skill-particles.js` identical under
 `protection/` and `docs/`. The fitted procedural renderer remains available if
 a resource fails. An unrecognised renderer keeps its own geometry. When rebuilding with a new

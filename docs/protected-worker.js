@@ -171,12 +171,12 @@ async function skillsRenderer(bytes) {
       !fitted.includes("function makeScene(index, total)") ||
       !fitted.includes('register("skills-lore-scene"') || !fitted.includes("const themes =")) return fitted;
   try {
-    const response = await fetch(new URL("assets/skill-particles.js?v=1", base), {
+    const response = await fetch(new URL("assets/skill-particles.js?v=2", base), {
       cache:"no-cache", signal:AbortSignal.timeout(2500)
     });
     if (!response.ok) return fitted;
     const code = await response.text();
-    if (!code.startsWith("// LVP1 ") || !code.includes("function installSkillParticles(")) return fitted;
+    if (!code.startsWith("// LVP2 ") || !code.includes("function installSkillParticles(")) return fitted;
     return fitted.replace(hook, () => code +
       "\n  if (installSkillParticles(scope, canvas, ctx, themes, makeScene)) return;\n  " + hook);
   } catch {

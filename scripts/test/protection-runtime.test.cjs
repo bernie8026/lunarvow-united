@@ -397,9 +397,12 @@ test('Skills runtime mirrors and eight packed 3D models are complete', () => {
     assert.deepEqual(fs.readFileSync(path.join(root,'docs/assets',name)),data);
     if (name.endsWith('.bin')) {
       const raw = zlib.gunzipSync(data);
-      assert.equal(raw.toString('ascii',0,4),'LVP1');
+      assert.equal(raw.toString('ascii',0,4),'LVP2');
       assert.equal(raw.readUInt32LE(4),102400);
-      assert.equal(raw.length,8+7*102400);
+      assert.equal(raw.length,8+8*102400);
+      const groups = new Set(raw.subarray(8+7*102400));
+      const expected = [3,3,2,1,3,4,1,3][Number(name[8])-1];
+      assert.deepEqual([...groups].sort(), Array.from({length:expected+1}, (_,i)=>i), name);
     }
   }
 });

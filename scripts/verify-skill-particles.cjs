@@ -59,7 +59,19 @@ module.exports = async function checkSkillParticles(browser) {
     assert(await visible() > 1500);
     await page.evaluate(() => { for (const i of [1,4,7,5,0,6]) SkillLoreScene.select(i); });
     await settled(6);
-    assert(await page.evaluate(() => ['assemble','scatter','orbit'].every(name => phases.has(name))));
+    assert(await page.evaluate(() => ['assemble','morph','orbit'].every(name => phases.has(name))));
+    assert(await visible() > 1500);
+    const box = await canvas.boundingBox();
+    const x = box.x + box.width / 8, y = box.y + box.height / 2;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    const before = Number(await canvas.getAttribute('data-yaw'));
+    await page.mouse.move(x + .75*box.width, y, {steps:8});
+    await page.waitForFunction(start => {
+      const d = document.querySelector('canvas').dataset;
+      return d.dragging === 'true' && Math.abs(Number(d.yaw) - start - 360) < 2;
+    }, before, {timeout:3000});
+    await page.mouse.up();
     assert(await visible() > 1500);
     await page.setViewportSize({width:390,height:844});
     await page.emulateMedia({reducedMotion:'reduce'});
@@ -73,6 +85,6 @@ module.exports = async function checkSkillParticles(browser) {
     await page.evaluate(() => unmount());
     assert.equal(await page.evaluate(() => typeof window.SkillLoreScene), 'undefined');
     assert.deepEqual(errors, []);
-    console.log('Skills: entrance, dispersion, rapid reselection, 8 models, reduced motion and cleanup passed.');
+    console.log('Skills: entrance, seamless morph, 360-degree drag, rapid reselection, 8 models, reduced motion and cleanup passed.');
   } finally { await page.close(); }
 };

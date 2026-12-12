@@ -1,4 +1,4 @@
-// LVP1 • standalone renderer for the Skills console. Uses the page scope's
+// LVP2 • standalone renderer for the Skills console. Uses the page scope's
 // lifecycle. The archive's procedural models remain available if a load fails.
 function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   const zone = canvas.closest('.skills-console');
@@ -19,19 +19,20 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   const originalTouch = canvas.style.touchAction;
   const originalCursor = canvas.style.cursor;
   let active = Number(zone.dataset.skillIndex) || 0;
-  const gains = [1, .88, 1, .98, 1.03, .6, .84, .89];
-  let brightness = 1;
-  let points, target, frame = 0, last = 0, time = 0;
-  let width, side, cx, cy, scale, count, flux, pixels, image;
+  const gains = [1, 1, 1.2, 1.32, 1.05, 1, 1.17, 1.35];
+  const elevations = [13, 9, 30, 17, 13, 30, 25, 10];
+  const headings = [21, -9, 0, 0, 14, -14, 0, 0];
+  const degree = Math.PI / 180;
+  let model = 0, data, groups, frame = 0, last = 0, time = 0;
+  let diameter, side, cx, cy, scale, count, flux, pixels, image, depthGrid, stride;
   let paused = false, visible = true, stopped = false, started = false;
-  let phase = 'waiting', progress = 0, drag, bearing = 0, spin = 0, rotation = 0;
+  let phase = 'waiting', progress = 0, drag, rotation = 0, wait = 0;
   let pointer = 0, tilt = 0, light, requestId = 0;
   zone.classList.add('skills-fitted');
-  canvas.style.touchAction = 'pan-y';
+  canvas.style.touchAction = 'pan-y pinch-zoom';
   canvas.dataset.pointSource = 'skill';
 
-  // Each point has a persistent waypoint on a diffuse, slightly oblate shell.
-  // The same point travels both legs, even after an interrupted selection.
+  // A distinct path per point, shared by entrance and uninterrupted switches.
   let seed = 374811;
   function random01() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -47,30 +48,32 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     dust[i + 3] = random01();
     sparks[i / 4] = .016 + dust[i + 3] ** 8 * .74;
   }
-  // Packed, delta-coded X/Y/Z streams and an intensity byte with a rear-shell
-  // bit. Shuffle with a coprime step to give every point budget full coverage.
+  // Signed XYZ delta streams, brightness and a rigid component ID.
+  // A coprime stride retains spatial coverage with smaller drawing budgets.
   function decode(buffer) {
     const bytes = new Uint8Array(buffer);
-    if (bytes.length !== 8 + 7 * size || new DataView(buffer).getUint32(0) !== 0x4c565031 ||
+    if (bytes.length !== 8 + 8 * size || new DataView(buffer).getUint32(0) !== 0x4c565032 ||
         new DataView(buffer).getUint32(4, true) !== size) throw Error('Invalid particle model');
-    const data = new Float32Array(size * 4);
-    let x = -627, y = -627, z = 0, out = 0;
+    const xyz = new Float32Array(size * 4), parts = new Uint8Array(size);
+    let x = 0, y = 0, z = 0, out = 0;
     for (let i = 8; i < size + 8; i++) {
       x += (bytes[i] | bytes[i + size] << 8) << 16 >> 16;
       y += (bytes[i + 2*size] | bytes[i + 3*size] << 8) << 16 >> 16;
       z += (bytes[i + 4*size] | bytes[i + 5*size] << 8) << 16 >> 16;
-      const level = bytes[i + 6*size];
-      data[out] = x;
-      data[out + 1] = y;
-      data[out + 2] = z;
-      data[out + 3] = (level & 127) * (level & 128 ? -1 : 1) / 127;
-      out = (out + 63317 * 4) % data.length;
+      xyz[out] = x;
+      xyz[out+1] = y;
+      xyz[out+2] = z;
+      xyz[out+3] = bytes[i + 6*size] / 255;
+      const group = bytes[i + 7*size];
+      if (group > 4) throw Error('Invalid component');
+      parts[out >> 2] = group;
+      out = (out + 63317 * 4) % xyz.length;
     }
-    return data;
+    return {xyz, parts};
   }
   function loadModel(index, priority) {
     if (loads.has(index)) return loads.get(index);
-    const url = new URL('skills-0' + (index + 1) + '.bin?v=1', scope.src);
+    const url = new URL('skills-0' + (index + 1) + '.bin?v=2', scope.src);
     const task = (async () => {
       const response = await fetch(url, { signal: controller.signal, priority });
       if (!response.ok) throw Error('Particle model unavailable');
@@ -86,26 +89,12 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     for (let j = 0; j < data.length; j += 4) {
       data[j] *= 278; data[j + 1] *= 278; data[j + 2] *= 278;
     }
-    return data;
+    return {xyz:data, parts:new Uint8Array(size)};
   }
   function label(name) {
     phase = name;
     canvas.dataset.phase = name;
     progress = 0;
-  }
-  function settle() {
-    if (!target) return;
-    brightness = gains[active];
-    live.set(target);
-    points = target;
-    label('orbit');
-  }
-  function assemble() {
-    if (target) {
-      brightness = gains[active];
-      label('assemble');
-      points = null;
-    } else label('waiting');
   }
   function select(index, initial = false) {
     const next = ((Math.trunc(Number(index) || 0) % 8) + 8) % 8;
@@ -115,44 +104,35 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     canvas.dataset.scene = String(next);
     canvas.dataset.theme = themes[next];
     canvas.dataset.model = 'loading';
-    target = null;
-    if (phase === 'orbit' || phase === 'assemble') {
-      from.set(points || live);
-      label('scatter');
-    }
-    // Multiple taps during dispersion share the same outgoing wave.
-    spin = 0;
-    bearing = rotation % tau;
-    if (bearing > Math.PI) bearing -= tau;
-    if (bearing < -Math.PI) bearing += tau;
-    rotation = bearing;
-    bearing = 0;
+    // Keep the last model moving until its successor is available. Start each
+    // change at the current projected points, including an interrupted morph.
     let loaded = false;
-    function show(data, kind) {
+    function show(cloud, kind) {
       if (id !== requestId || stopped) return;
       loaded = true;
-      target = data;
+      if (data) {
+        from.set(live);
+        label('morph');
+      } else label('assemble');
+      data = cloud.xyz;
+      groups = cloud.parts;
+      model = next;
+      rotation = wait = 0;
       canvas.dataset.model = kind;
-      if (phase === 'waiting') assemble();
-      else if (phase === 'orbit' || phase === 'assemble') {
-        from.set(points || live);
-        label('scatter');
-      }
       sync();
     }
     function recover() {
       if (!loaded && !stopped && id === requestId) show(fallback(next), 'procedural');
     }
-    const timer = scope.setTimeout(recover, 3000);
-    loadModel(next, 'high').then(data => {
-      show(data, 'cloud');
+    const timer = scope.setTimeout(recover, 2200);
+    loadModel(next, 'high').then(cloud => {
+      show(cloud, 'cloud');
       if (!stopped && id === requestId && !navigator.connection?.saveData) {
-        loadModel((next + 1) % 8, 'low').catch(() => {});
+        for (const relative of [1,7]) loadModel((next + relative) % 8, 'low').catch(() => {});
       }
     }, recover).finally(() => scope.clearTimeout(timer));
     sync();
   }
-
   // Monotone tone curves keep glints white, interiors teal, and the space
   // between individual particles transparent in both site themes.
   function setPalette() {
@@ -168,61 +148,128 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       rgba[j+3] = 255 * a;
     }
   }
+  // Each component gets one rigid 3x4 transform. Local action is applied
+  // first, then an unrestricted turn around world up, then camera elevation.
+  const matrices = new Float32Array(5 * 12);
+  function updateTransforms() {
+    const yaw = rotation + headings[model] * degree;
+    const pitch = elevations[model] * degree + tilt * .11;
+    const C = Math.cos(yaw), S = Math.sin(yaw), c = Math.cos(pitch), s = Math.sin(pitch);
+    const camera = [C,0,S, -s*S,c,s*C, -c*S,-s,c*C];
+    function part(id, pivot, axis, angle, lift = 0, slide = 0, forward = 0) {
+      const [u,v,w] = axis, [x,y,z] = pivot;
+      const a = Math.cos(angle), b = Math.sin(angle), k = 1 - a;
+      const local = [
+        a+u*u*k, u*v*k-w*b, u*w*k+v*b,
+        v*u*k+w*b, a+v*v*k, v*w*k-u*b,
+        w*u*k-v*b, w*v*k+u*b, a+w*w*k
+      ];
+      for (let i = 0; i < 3; i++) {
+        const p = camera[i*3], q = camera[i*3+1], r = camera[i*3+2];
+        const row = 12*id + i*4;
+        for (let j = 0; j < 3; j++) matrices[row+j] = p*local[j]+q*local[3+j]+r*local[6+j];
+        matrices[row+3] = p*(x+slide)+q*(y+lift)+r*(z+forward)
+          - matrices[row]*x - matrices[row+1]*y - matrices[row+2]*z;
+      }
+    }
+    const centre = [0,0,0], up = [0,1,0], normal = [0,0,1];
+    const wave = Math.sin(time * 1.7);
+    part(0, centre, up, 0);
+    if (model === 0 || model === 4) {
+      part(1, centre, up, 0, 0, 0, -10*wave);
+      part(2, centre, up, 0, 0, 0, -20*wave);
+      part(3, centre, up, 0, model === 0 ? -12*wave : 0);
+    } else if (model === 1) {
+      const press = Math.max(0, Math.cos(time*2.1)) ** 5;
+      part(1, centre, up, 0, 0, 0, -11*press);
+      part(2, centre, up, 0, -4*press, -8*press, -47*press);
+      part(3, centre, up, 0, -6*wave);
+    } else if (model === 2) {
+      part(1, centre, up, 0, -17*wave);
+      part(2, centre, up, 0, -7*wave);
+    } else if (model === 3) {
+      part(1, [57.392,36,30.516], [-.469472,0,.882948], wave*.56);
+    } else if (model === 5) {
+      // Diagonal propellers run together, neighbours turn in opposition.
+      for (let n = 0; n < 4; n++) {
+        const pivot = [n % 2 ? 296 : -296, -80, n < 2 ? -288 : 288];
+        part(n+1, pivot, up, time * (n === 0 || n === 3 ? 10 : -10));
+      }
+    } else if (model === 6) {
+      part(1, centre, up, time*.82, 8*wave);
+    } else if (model === 7) {
+      // All three hands share the same accelerated time and physical pivot.
+      const seconds = 10*3600 + 10*60 + 32 + time*12;
+      const pivot = [181,82,0];
+      part(1,pivot,normal,tau * seconds / 43200);
+      part(2,pivot,normal,tau * seconds / 3600);
+      part(3,pivot,normal,tau * seconds / 60);
+    }
+  }
   function advance(dt) {
     time += dt;
-    if (!drag?.held) bearing += spin * dt;
-    spin *= Math.exp(-5 * dt);
-    rotation += (bearing - rotation) * (1 - Math.exp(-12 * dt));
+    if (!drag && phase === 'orbit') {
+      if (wait > 0) wait = Math.max(0, wait - dt);
+      else rotation += tau * dt / 24;
+    }
     tilt += (pointer - tilt) * (1 - Math.exp(-4 * dt));
     if (phase === 'orbit' || phase === 'waiting') return;
-    const out = phase === 'scatter';
-    progress += dt / (out ? .43 : .84);
-    if (progress >= 1) {
-      if (out) assemble();
-      else settle();
-    }
+    progress += dt / (phase === 'morph' ? .64 : .74);
+    if (progress >= 1) label('orbit');
   }
   function draw() {
     if (!image || stopped) return;
-    const moving = phase === 'scatter' || phase === 'assemble';
-    const loose = phase === 'waiting';
-    const out = phase === 'scatter';
-    const shape = out ? from : target;
-    const wave = out ? progress : 1 - progress;
-    const p = loose ? 1 : moving ? wave : 0;
-    const yaw = rotation + .225 * Math.sin(time * .37) + .55 * p;
-    const pitch = .042 * Math.sin(time * .42) + .09 * tilt;
-    const cos = Math.cos(yaw), sin = Math.sin(yaw), c = Math.cos(pitch), s = Math.sin(pitch);
-    const shell = .11 + .89 * (1 - cos) * .5;
-    const front = 1 - .8 * (1 - cos) * .5;
-    const exposure = scale * scale * (size / count) * (brightness + (1 - brightness) * p) * (light ? 1150 : 1040);
+    canvas.dataset.yaw = (rotation / degree).toFixed(3);
+    updateTransforms();
+    const moving = phase === 'morph' || phase === 'assemble';
+    const entry = phase === 'assemble';
     const centre = side * .5;
-
+    const m = matrices;
+    const total = count * 4;
+    const exposure = scale * scale * (size / count) * (light ? 1280 : 1150);
+    const gain = gains[model];
     flux.fill(0);
-    for (let j = 0; j < count * 4; j += 4) {
-      if (moving) {
-        const delay = dust[j+3];
-        let u = wave * 1.28 - .28 * delay;
-        u = u < 0 ? 0 : u > 1 ? 1 : u;
-        u = u * u * (3 - 2 * u);
-        const v = 1 - u;
-        const twist = u * v * (delay - .5) * 2.5;
-        live[j] = shape[j] * v + dust[j] * u - dust[j+1] * twist;
-        live[j+1] = shape[j+1] * v + dust[j+1] * u + dust[j] * twist;
-        live[j+2] = shape[j+2] * v + dust[j+2] * u;
-        live[j+3] = shape[j+3] * v + u * sparks[j >> 2];
+    depthGrid.fill(-900);
+    for (let j = 0; j < total; j += 4) {
+      const i = j >> 2;
+      let x, y, z, level;
+      if (!data) {
+        x=dust[j]; y=dust[j+1]; z=dust[j+2]; level=sparks[i];
+      } else {
+        const a = data[j], b = data[j+1], d = data[j+2], k = groups[i] * 12;
+        x = a*m[k]+b*m[k+1]+d*m[k+2]+m[k+3];
+        y = a*m[k+4]+b*m[k+5]+d*m[k+6]+m[k+7];
+        z = a*m[k+8]+b*m[k+9]+d*m[k+10]+m[k+11];
+        level = data[j+3] * gain;
+        if (moving) {
+          // No empty halfway state. The two forms overlap while a short
+          // tangential displacement gives each particle its own curved path.
+          let u = progress * 1.26 - .26 * dust[j+3];
+          u = u < 0 ? 0 : u > 1 ? 1 : u;
+          u = u * u * (3 - 2 * u);
+          const v = 1 - u, bend = u*v*(entry ? .95 : .38);
+          const start = entry ? dust : from;
+          x = start[j]*v + x*u - dust[j+1]*bend;
+          y = start[j+1]*v + y*u + dust[j]*bend;
+          z = start[j+2]*v + z*u + dust[j+2]*bend;
+          level = (entry ? sparks[i] : from[j+3])*v + level*u;
+        }
       }
-      const x = loose ? dust[j] : live[j], y = loose ? dust[j+1] : live[j+1];
-      const z = loose ? dust[j+2] : live[j+2];
-      const level = loose ? sparks[j >> 2] : live[j+3];
-      const depth = z * cos - x * sin;
-      const px = centre + (cos * x + sin * z) * scale;
-      const py = centre + (c * y - s * depth) * scale;
+      live[j] = x; live[j+1] = y; live[j+2] = z; live[j+3] = level;
+      const px = centre + x*scale, py = centre + y*scale;
+      const key = (py >> 2)*stride + (px >> 2);
+      if (z > depthGrid[key]) depthGrid[key] = z;
+    }
+    // A coarse near-surface pass keeps detail on the front without losing
+    // translucent edges. Rasterise each point at its subpixel location.
+    for (let j = 0; j < total; j += 4) {
+      const px = centre + live[j]*scale, py = centre + live[j+1]*scale;
       if (px < 0 || py < 0 || px >= side - 1 || py >= side - 1) continue;
       const k = (py | 0) * side + (px | 0), dx = px - (px | 0), dy = py - (py | 0);
-      const glow = level * exposure * (level < 0 ? -shell : front) * (1 + depth * .00032);
+      const z = live[j+2], gap = depthGrid[(py >> 2)*stride + (px >> 2)] - z;
+      const shade = gap < 22 ? 1 : gap > 115 ? .13 : 1 - (gap-22)*.00935;
+      const glow = live[j+3] * exposure * (1 + z*.00023) * shade;
       const top = (1 - dy) * glow, bottom = dy * glow;
-      // Subpixel splats prevent shimmer as a particle crosses a pixel boundary.
       flux[k] += top * (1 - dx); flux[k+1] += top * dx;
       flux[k+side] += bottom * (1 - dx); flux[k+side+1] += bottom * dx;
     }
@@ -254,12 +301,12 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       finish(true);
       if (frame) cancelAnimationFrame(frame);
       frame = last = 0;
-      if (target && (started || reduced.matches || document.body.classList.contains('motion-paused'))) settle();
+      if (data && (started || reduced.matches || document.body.classList.contains('motion-paused'))) label('orbit');
     } else {
       started = true;
       if (!frame) frame = requestAnimationFrame(tick);
     }
-    canvas.style.cursor = run ? drag?.held ? 'grabbing' : 'grab' : 'default';
+    canvas.style.cursor = interactive() ? drag?.held ? 'grabbing' : 'grab' : 'default';
     canvas.dataset.running = String(run);
     draw();
   }
@@ -267,11 +314,11 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     if (stopped) return;
     const rect = canvas.getBoundingClientRect(), ring = dial.getBoundingClientRect();
     if (!rect.width || !ring.width) return;
-    width = rect.width;
+    diameter = ring.width;
     // Limit the backing store on high-DPI and ultra-wide displays. Only the
     // dial's square region is rasterised or transferred on each frame.
     const ratio = Math.min(devicePixelRatio || 1, 2, 900 / ring.width);
-    canvas.width = Math.round(width * ratio);
+    canvas.width = Math.round(rect.width * ratio);
     canvas.height = Math.round(rect.height * ratio);
     side = Math.ceil(ring.width * ratio * 1.04);
     cx = Math.round((ring.left + ring.width * .5 - rect.left) * ratio - side / 2);
@@ -283,17 +330,22 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       image = ctx.createImageData(side, side);
       pixels = new Uint32Array(image.data.buffer);
       flux = new Float32Array(pixels.length);
+      stride = Math.ceil(side / 4);
+      depthGrid = new Float32Array(stride * stride);
     }
     sync();
+  }
+  function interactive() {
+    return !stopped && visible && !!diameter && !document.hidden && !document.body.classList.contains('is-booting');
   }
   function finish(cancel) {
     if (!drag) return;
     const id = drag.id;
     drag = null;
-    if (cancel) spin = 0;
+    wait = cancel ? 0 : .85;
     if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
     canvas.dataset.dragging = 'false';
-    canvas.style.cursor = enabled() ? 'grab' : 'default';
+    canvas.style.cursor = interactive() ? 'grab' : 'default';
   }
   function grab() {
     canvas.setPointerCapture?.(drag.id);
@@ -302,13 +354,12 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     drag.held = true;
   }
   on(canvas, 'pointerdown', e => {
-    if (!enabled() || drag || !e.isPrimary || e.button !== 0) return;
-    spin = 0;
-    drag = { id:e.pointerId, x:e.clientX, y:e.clientY, t:performance.now(), held:false };
+    if (!interactive() || drag || !e.isPrimary || e.button !== 0) return;
+    drag = { id:e.pointerId, x:e.clientX, y:e.clientY, held:false };
     if (e.pointerType !== 'touch') { grab(); e.preventDefault(); }
   });
   on(canvas, 'pointermove', e => {
-    if (!enabled()) return;
+    if (!interactive()) return;
     if (!drag) {
       if (e.pointerType !== 'touch') {
         const bounds = canvas.getBoundingClientRect();
@@ -323,11 +374,10 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       if (Math.abs(dx) < 7 || Math.abs(dx) < Math.abs(dy) * 1.15) return;
       grab();
     }
-    const now = performance.now(), change = dx * tau * 1.25 / Math.max(1, width);
-    bearing += change;
-    spin = Math.max(-3, Math.min(3, 1000 * change / Math.max(16, now - drag.t)));
+    // Three quarters of the visible dial is one complete revolution.
+    rotation += dx * tau / (.75 * diameter);
     drag.x = e.clientX;
-    drag.t = now;
+    if (!enabled()) draw();
   }, { passive:true });
   on(canvas, 'pointerleave', () => { pointer = 0; });
   for (const type of ['pointerup','pointercancel','lostpointercapture']) {
