@@ -649,6 +649,7 @@ body[data-page] .pf-dialog button.pf-filter[aria-pressed="true"] {
 .pf-dialog .pf-empty p { margin: 0; font-size: .92rem; color: var(--pf-muted); text-wrap: balance; }
 .pf-dialog .pf-empty strong { font-size: 1.15rem; }
 .pf-dialog .pf-foot {
+  container: finder-foot / inline-size;
   flex: none;
   justify-content: space-between;
   padding: .85rem 1.45rem;
@@ -657,7 +658,13 @@ body[data-page] .pf-dialog button.pf-filter[aria-pressed="true"] {
   font-size: .82rem;
   color: var(--pf-muted);
 }
-.pf-dialog .pf-hints { gap: .45rem; }
+/* Size the optional shortcuts against the remaining space at the user's
+   chosen text size. The result count always takes precedence. */
+.pf-dialog .pf-count { min-width: 0; overflow-wrap: anywhere; }
+.pf-dialog .pf-hints { display: none; gap: .45rem; }
+@container finder-foot (min-width: 38em) {
+  .pf-dialog .pf-hints { display: flex; }
+}
 .pf-dialog .pf-keys:not(:first-child) { margin-inline-start: .6rem; }
 @media (max-width: 620px), (max-height: 520px) {
   body[data-page] dialog.pf-dialog {

@@ -163,9 +163,39 @@ async function verifyFinder(browser, url) {
       assert.equal(await result.count(), 0);
     }
     assert.equal(titles.size, 7);
+    // Keep the final result in view as large text reflows. The Russian
+    // shortcuts used to spill out of the footer on a tablet at 200%.
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await page.setViewportSize({width:1366,height:900});
+    await tapSearch();
+    const finalId = await result.last().getAttribute('id');
+    await input.press('ArrowUp');
+    for (const [width, height] of [[320,568], [820,612], [621,521], [667,246], [1366,900]]) {
+      await page.setViewportSize({width,height});
+      await page.waitForFunction(() => {
+        const panel = document.querySelector('.pf-dialog');
+        return parseFloat(panel.style.getPropertyValue('--pf-height')) === window.visualViewport.height;
+      });
+      assert.equal(await input.getAttribute('aria-activedescendant'), finalId);
+      assert(await chosen.evaluate(row => {
+        const panel = row.closest('dialog'), list = row.parentElement.getBoundingClientRect();
+        const item = row.getBoundingClientRect();
+        return panel.scrollWidth <= panel.clientWidth + 1 &&
+          Math.min(list.bottom, item.bottom) - Math.max(list.top, item.top) >= Math.min(list.height, item.height) - 1;
+      }), 'selected result and search footer fit after resizing to ' + width);
+    }
+    assert(await dialog.locator('.pf-hints').isVisible(), 'wide layouts keep the keyboard guide');
+    const list = dialog.locator('.pf-list');
+    await list.dispatchEvent('wheel', {deltaY:-180});
+    await list.evaluate(node => { node.scrollTop = 0; });
+    await page.setViewportSize({width:820,height:612});
+    await page.waitForFunction(() => document.querySelector('.pf-dialog').style.getPropertyValue('--pf-height') === '612px');
+    assert.equal(await list.evaluate(node => node.scrollTop), 0, 'resizing respects a manual scroll');
+    await input.press('Escape');
+    assert(await focus(page, '.pf-trigger'));
+
     // A short landscape screen at 200% text used to leave a 32px scroll
     // port for links taller than 90px. Exercise both ends of the menu.
-    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
     for (const [width, height] of [[320,568], [480,320], [568,320], [624,320], [741,390]]) {
       await page.setViewportSize({width,height});
       const toggle = page.locator('.menu-toggle');
