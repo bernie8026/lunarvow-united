@@ -548,6 +548,7 @@
   // visit, ask the existing worker first. Older versions only pass the JPEG
   // through and would reject the new paths until the next navigation.
   const poster = document.getElementById('gate-poster');
+  const preferredPoster = new URL('assets/anfield-anthem.webp', base).href;
   function displayArtwork(current) {
     if (!poster) return;
     const fallback = new URL('assets/anfield-anthem.jpg', base).href;
@@ -555,7 +556,7 @@
       poster.addEventListener('error', () => {
         if (poster.src !== fallback) poster.src = fallback;
       }, { once: true });
-      poster.src = current ? new URL('assets/anfield-anthem.webp', base).href : fallback;
+      poster.src = current ? preferredPoster : fallback;
     }
     if (!current) return;
     const mark = new URL('assets/liverpool-liver-bird-red.svg', base).href;
@@ -576,7 +577,15 @@
     if (!previous || !registration.update || session.unlocked) return;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       const replacement = navigator.serviceWorker.controller;
-      if (replacement && replacement !== previous && replacement.scriptURL === workerUrl.href) displayArtwork(true);
+      if (!replacement || replacement === previous || replacement.scriptURL !== workerUrl.href) return;
+      // The retiring worker can drop its JPEG request. Use the smaller
+      // poster once on failure, never interrupt a pending or successful load.
+      if (!poster.naturalWidth) {
+        const recover = () => { poster.src = preferredPoster; };
+        if (poster.complete) recover();
+        else poster.addEventListener('error', recover, { once:true });
+      }
+      displayArtwork(true);
     }, { once: true });
     registration.update().catch(() => {});
   }

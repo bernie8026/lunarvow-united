@@ -31,7 +31,7 @@ async function until(pred) {
 // are synthetic. AES-GCM, gzip decompression and path selection are real.
 async function gate({ language = 'en', page = 'skills.html', hash = '#detail', sessionMarker, unlocked = false,
   getSettings, verify, archive, loadError = false, supported = true, width = 320,
-  stallRegistration = false, pendingActivation = false } = {}) {
+  stallRegistration = false, pendingActivation = false, artwork } = {}) {
   function element(extra = {}) {
     return {
       hidden: true, textContent: '', dataset: {}, attributes: {}, handlers: {}, clientWidth: width,
@@ -45,6 +45,10 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
   const names = ['verification-panel', 'verification-retry', 'gate-challenge', 'gate-status',
     'gate-loading', 'gate-loading-title', 'gate-loading-status', 'gate-loading-amount', 'gate-loading-progress', 'gate-loading-steps'];
   const elements = Object.fromEntries(names.map(name => [name, element()]));
+  if (artwork) elements['gate-poster'] = Object.assign(new EventTarget(), {
+    src:'', naturalWidth:0, complete:false,
+    hasAttribute(name) { return name === 'src' && !!this.src; },
+  });
   const copies = ['title', 'heading', 'intro', 'footer', 'retry'].map(gateCopy => element({ dataset: { gateCopy } }));
   const buttons = Object.keys(languages).map(gateLanguage => element({ dataset: { gateLanguage } }));
   const stages = Array.from({ length: 5 }, () => element());
@@ -60,12 +64,13 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
     scriptURL: base + 'protected-worker.js',
     postMessage(message, [port]) {
       messages.push(message);
-      port.postMessage({ ok: true, unlocked });
+      port.postMessage({ ok: true, unlocked, gateArtwork:artwork === 'current' });
     },
   });
   const registration = Object.assign(new EventTarget(), {
     scope: base, active: pendingActivation ? null : controller,
     installing: pendingActivation ? controller : null,
+    update: async () => {},
   });
   class MessageChannel {
     constructor() {
@@ -235,6 +240,38 @@ test('an early controllerchange waits for activation of that exact worker', asyn
   assert.equal(view.widgets.length, 1);
   assert.equal(view.requests.length, 1);
   assert.equal(view.requests[0].method, 'GET');
+});
+
+test('an interrupted legacy poster recovers on takeover without replacing a loaded poster', async () => {
+  const jpg = base + 'assets/anfield-anthem.jpg';
+  const webp = base + 'assets/anfield-anthem.webp';
+  for (const timing of ['before','during','loaded']) {
+    const view = await gate({artwork:'legacy'});
+    const poster = view.elements['gate-poster'];
+    assert.equal(poster.src, jpg);
+    if (timing === 'before') { poster.complete = true; poster.dispatchEvent(new Event('error')); }
+    if (timing === 'loaded') { poster.complete = true; poster.naturalWidth = 910; }
+    const workers = view.context.navigator.serviceWorker;
+    view.registration.active = workers.controller = Object.assign(new EventTarget(), {
+      scriptURL:workers.controller.scriptURL,
+    });
+    workers.dispatchEvent(new Event('controllerchange'));
+    if (timing === 'during') {
+      assert.equal(poster.src, jpg, 'no second download while the first is pending');
+      poster.dispatchEvent(new Event('error'));
+    }
+    assert.equal(poster.src, timing === 'loaded' ? jpg : webp);
+    poster.dispatchEvent(new Event('error'));
+    assert.equal(poster.src, timing === 'loaded' ? jpg : webp);
+    assert.equal(view.widgets.length, 1);
+    assert.deepEqual(view.navigations, []);
+  }
+  const current = await gate({artwork:'current'});
+  const poster = current.elements['gate-poster'];
+  assert.equal(poster.src, webp);
+  poster.dispatchEvent(new Event('error'));
+  poster.dispatchEvent(new Event('error'));
+  assert.equal(poster.src, jpg);
 });
 
 test('a new controller can answer a dropped initial state check, never the old reply', async () => {
