@@ -251,6 +251,22 @@ function fitPortfolioRouter(bytes) {
     }`;
   let result = source.replace(reorder, stable);
 
+  // A newly encountered chapter sheet also needs to stay connected. Load it
+  // in cascade order while its media is still inactive. Moving it after load
+  // briefly removes its rules in WebKit, changing the height of the new page.
+  const loader = 'function loadStyle(href) {';
+  const append = 'if (!existing) document.head.append(link);';
+  if (result !== source && source.includes(loader) && source.includes(append) &&
+      source.includes('link.href = href; link.media = "not all";') &&
+      source.includes('const styles = await Promise.all(styleURLs.map(loadStyle));')) {
+    result = result.replace(loader, 'function loadStyle(href, index, order) {')
+      .replace(append, `if (!existing) {
+          const later = new Set(order?.slice(index + 1));
+          const next = [...document.head.querySelectorAll('link[rel="stylesheet"]')].find(item => later.has(item.href));
+          document.head.insertBefore(link, next || null);
+        }`);
+  }
+
   // WebKit can terminate this older router's tab while swapping a sequence
   // of full-page snapshots, even between two text chapters. Use the router's
   // own fade/slide on WebKit and for live canvases. This only affects the

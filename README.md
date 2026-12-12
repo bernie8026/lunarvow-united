@@ -172,8 +172,9 @@ uses the visible group of images, restores focus on close and clears its
 contents when the session is locked.
 
 The service worker recognises a specific version of `assets/navigation.js`.
-For that version, it keeps loaded styles in place on route changes, reuses
-the registered session guard, and uses the router's existing fade or slide
+For that version, it inserts new styles in cascade order before activation,
+keeps loaded styles in place on route changes, reuses the registered
+session guard, and uses the router's existing fade or slide
 on WebKit and during live canvas transitions. When changing the private
 router, carry these behaviours into its source and recheck Back, Forward
 and direct links before retiring the adapter.
