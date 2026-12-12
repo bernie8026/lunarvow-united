@@ -78,6 +78,23 @@ async function run() {
     assert(!(await page.locator('script[src*="flight-lab.js"]').count()),'unrelated routes do not download simulator code');
     await page.goto(new URL('stem.html',site).href);
     await lab.waitFor();assert.equal(await lab.count(),1);
+    // Older chapters apply this form rule globally, including the speed menu.
+    await page.addStyleTag({content:'input,select,textarea {width:100%;max-width:100%}'});
+    const dragTimeline = async () => {
+      await timeline.evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
+      const box=await timeline.boundingBox();
+      assert(box && box.width>=116 && box.height>=43, 'keep a usable track beside or above the speed menu');
+      const y=box.y+box.height/2, left=box.x+8, right=box.x+box.width-8;
+      await page.mouse.move(left,y);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(right,y,{steps:8});
+        assert.equal(await timeline.inputValue(),await timeline.getAttribute('max'));
+        await page.mouse.move(left,y,{steps:8});
+        assert.equal(await timeline.inputValue(),'0');
+      } finally { await page.mouse.up(); }
+    };
+    await dragTimeline();
     assert.deepEqual(await props.evaluateAll(nodes=>nodes.map(n=>n.dataset.spin).sort()),['ccw','ccw','cw','cw'],
       'the aircraft has four propellers, with two counter-rotating pairs');
     assert(await action('undo').isDisabled()&&await action('redo').isDisabled());
@@ -197,6 +214,11 @@ async function run() {
     await page.evaluate(()=>document.documentElement.style.fontSize='200%');
     assert(await op.first().evaluate(n=>n.getBoundingClientRect().width>=44));
     assert(await lab.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    await dragTimeline();
+    await page.setViewportSize({width:280,height:540});
+    assert(await lab.locator('.flight-lab-head').evaluate(header=>header.scrollWidth<=header.clientWidth+1),
+      'long Russian words wrap inside the flight lab at 200%');
+    await page.setViewportSize({width:320,height:780});
     await page.evaluate(()=>document.documentElement.style.removeProperty('font-size'));
     await speed.selectOption('0.5');
     await action('run').click();await state('playing');
