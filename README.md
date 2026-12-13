@@ -198,7 +198,11 @@ points into the next shape over 640 ms, even when interrupted. The propellers,
 clock hands (12× display time) and other moving parts use local pivots.
 Reduced motion keeps manual rotation and skips automatic movement. The
 expanded viewer reuses the original canvas and the active model. The renderer
-pauses behind foreground overlays and releases resources on exit.
+pauses behind foreground overlays and releases resources on exit. While
+paused or in reduced motion, continuous drags and zoom gestures update the
+model once per display frame. Repeated resize events reuse the current
+image until the dial geometry or display resolution changes. Restoring the
+canvas context always redraws the scene.
 
 The public artwork in `assets/skills-01.bin` through `skills-08.bin` contains
 geometry, intensity and component IDs. Each gzip payload starts with LVP2,

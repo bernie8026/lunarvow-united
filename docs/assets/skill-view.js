@@ -147,9 +147,12 @@
     }
     function syncZoom() {
       const percent = Number(canvas.dataset.zoom) || 100;
-      find(".skill-view-ratio").textContent = percent + "%";
-      find('[data-sv="minus"]').setAttribute("aria-disabled",String(percent <= 100));
-      find('[data-sv="plus"]').setAttribute("aria-disabled",String(percent >= 200));
+      const label = find(".skill-view-ratio");
+      if (label.textContent !== percent + "%") label.textContent = percent + "%";
+      for (const [name, limit] of [["minus",percent <= 100],["plus",percent >= 200]]) {
+        const control = find('[data-sv="' + name + '"]'), value = String(limit);
+        if (control.getAttribute("aria-disabled") !== value) control.setAttribute("aria-disabled",value);
+      }
     }
     function syncImage() {
       const busy = canvas.dataset.model === "loading";

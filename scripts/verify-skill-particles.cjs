@@ -104,6 +104,34 @@ module.exports = async function checkSkillParticles(browser) {
       assert(await visible() > 1000, 'visible mobile model ' + i);
     }
     assert(Number(await canvas.getAttribute('data-active-points')) <= 51200);
+    const still = await canvas.evaluate(async cv => {
+      const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      SkillLoreScene.expand(true);
+      await paint();
+      const ctx = cv.getContext('2d'), put = ctx.putImageData;
+      let draws = 0;
+      ctx.putImageData = function (...args) { draws++; return put.apply(this, args); };
+      const wheel = () => cv.dispatchEvent(new WheelEvent('wheel', {deltaY:-10, bubbles:true, cancelable:true}));
+      try {
+        for (let i=0; i<24; i++) wheel();
+        await paint();
+        const burst = [draws, cv.dataset.zoom, cv.dataset.running];
+        wheel();
+        SkillLoreScene.reset();
+        await paint();
+        const reset = [draws, cv.dataset.zoom];
+        for (let i=0; i<12; i++) window.dispatchEvent(new Event('resize'));
+        await paint();
+        const unchanged = draws;
+        cv.dispatchEvent(new Event('contextrestored'));
+        return [...burst, ...reset, unchanged, draws];
+      } finally {
+        ctx.putImageData = put;
+        SkillLoreScene.expand(false);
+      }
+    });
+    assert.deepEqual(still, [1, '182', 'false', 2, '100', 2, 3],
+      'batch input, honour reset, skip identical layouts and repaint a restored context');
     await page.evaluate(() => SkillLoreScene.turn(30));
     assert.equal(Number(await canvas.getAttribute('data-yaw')), 30, 'manual input works with reduced motion');
     await page.evaluate(() => unmount());
