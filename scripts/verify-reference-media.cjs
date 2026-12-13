@@ -556,6 +556,80 @@ async function sectionsAfterLoad(page, base) {
   await page.setViewportSize({width:1440, height:1000});
 }
 
+async function recoveryNotices(page, base) {
+  await page.setViewportSize({ width: 320, height: 480 });
+  const attempts = [];
+  const target = base + 'assets/reference-photography.js?*';
+  const interrupted = async route => {
+    const url = new URL(route.request().url());
+    attempts.push(url.searchParams.get('retry'));
+    if (attempts.length < 3) return route.fulfill({ status: 503, body: '' });
+    return route.fallback();
+  };
+  await page.route(target, interrupted);
+  try {
+    await page.goto(base + 'photography.html', { waitUntil: 'load' });
+    await page.addStyleTag({ url: base + 'assets/transition-loading.css' });
+    const media = page.locator('[data-portfolio-recovery="media"]');
+    await media.waitFor();
+    assert(await page.locator('[data-fixture-old="photo"]').isVisible());
+    const route = page.locator('[data-portfolio-recovery="route"]');
+    await page.evaluate(() => {
+      const panel = document.createElement('div');
+      panel.className = 'route-notice';
+      panel.setAttribute('role', 'status');
+      panel.append(document.createElement('span'), document.createElement('button'));
+      document.body.append(panel);
+      // The original router supplies default text after the event.
+      document.dispatchEvent(new CustomEvent('portfolio:navigation-error'));
+      panel.firstChild.textContent = 'Router default';
+    });
+    await route.waitFor();
+    assert(!await media.isVisible(), 'do not stack two notices');
+    for (const notice of [route, media]) {
+      const messages = new Set();
+      for (const lang of locales) {
+        await page.evaluate(lang => {
+          document.documentElement.style.fontSize = '200%';
+          window.__fixtureLanguage(lang);
+        }, lang);
+        await frame(page);
+        const state = await notice.evaluate(node => ({
+          text: node.querySelector('span').textContent,
+          fits: node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().right <= innerWidth,
+          buttons: [...node.querySelectorAll('button')].map(button => {
+            const box = button.getBoundingClientRect();
+            return box.width >= 44 && box.height >= 44 && !!(button.textContent || button.getAttribute('aria-label'));
+          }),
+        }));
+        assert(state.fits, lang + ' enlarged retry notice stays inside the viewport');
+        assert.deepEqual(state.buttons, [true, true]);
+        messages.add(state.text);
+      }
+      assert.equal(messages.size, locales.length);
+      if (notice === route) {
+        await notice.locator('.pr-close').press('Escape');
+        assert(!await notice.isVisible());
+        assert(await media.isVisible());
+      }
+    }
+    const retry = media.locator('.pr-again');
+    await retry.click();
+    await media.locator('.pr-again:not([aria-disabled])').waitFor();
+    assert(await page.locator('[data-fixture-old="photo"]').isVisible());
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await mount(page, 'photography');
+    assert.deepEqual(attempts, [null, '1', '1']);
+    assert.equal(await media.count(), 0);
+    assert(await page.locator('main#main:focus').count());
+    assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
+  } finally {
+    await page.unroute(target, interrupted);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+}
+
 async function run() {
   let browser, server; const errors = [], blocked = [], missing = []; let cases = 0;
   server = http.createServer((request, response) => {
@@ -583,6 +657,7 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });
     await context.route('**/*', route => { const url = new URL(route.request().url()); if (url.origin === origin) return route.continue(); blocked.push(route.request().method() + ' ' + url.href); return route.abort('blockedbyclient'); });
     const page = await context.newPage(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
+    await recoveryNotices(page, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
     await interruptedFilm(page, origin + prefix);
     for (const name of pages) {

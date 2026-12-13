@@ -100,15 +100,26 @@
     return node;
   }
   let cssPromise, chapterStyle;
+  const failedHints = new Set();
+  // WebKit can reuse a failed <link rel=preload> for the life of a document,
+  // even after removing the link. Use a non-preloaded URL after a failure.
+  function referenceURL(name) {
+    const url = new URL("assets/reference-" + name + "?v=references-1", base);
+    if (failedHints.has(name)) url.searchParams.set("retry", "1");
+    return url.href;
+  }
   function stylesheet() {
     if (cssPromise) return cssPromise;
     cssPromise = new Promise((resolve, reject) => {
       const node = document.createElement("link");
       node.rel = "stylesheet";
-      node.href = new URL("assets/reference-media.css?v=references-1", base).href;
+      node.href = referenceURL("media.css");
       node.setAttribute("data-reference-styles", "");
       node.onload = () => { chapterStyle = node; resolve(node); };
-      node.onerror = () => { node.remove(); cssPromise = null; reject(new Error("Reference styles unavailable")); };
+      node.onerror = () => {
+        node.remove(); cssPromise = null; failedHints.add("media.css");
+        reject(new Error("Reference styles unavailable"));
+      };
       document.head.append(node);
     });
     return cssPromise;
@@ -118,9 +129,12 @@
     if (requested.has(page)) return requested.get(page);
     const promise = new Promise((resolve, reject) => {
       const node = document.createElement("script");
-      node.src = new URL("assets/reference-" + page + ".js?v=references-1", base).href;
+      node.src = referenceURL(page + ".js");
       node.async = true;
-      const fail = () => { node.remove(); requested.delete(page); reject(new Error("Reference module unavailable")); };
+      const fail = () => {
+        node.remove(); requested.delete(page); failedHints.add(page + ".js");
+        reject(new Error("Reference module unavailable"));
+      };
       node.onload = () => factories.has(page) ? resolve() : fail();
       node.onerror = fail;
       document.head.append(node);
@@ -167,13 +181,67 @@
     if (path && !path.endsWith(".html")) return;
     const name = path ? path.slice(0, -5) : "index";
     if (!Object.hasOwn(controllers, name)) return;
-    for (const controller of controllers[name]) prepareController(controller);
+    // The original router must retry its exact controller URLs. On WebKit
+    // leave those requests to the router so a failed preload cannot block it.
+    if (window.navigator?.vendor !== "Apple Computer, Inc.") {
+      for (const controller of controllers[name]) prepareController(controller);
+    }
     if (chapters.has(name)) {
       // Each module only registers a factory. Mount owns all DOM changes,
       // including on a cancelled navigation or a retry after a load failure.
       Promise.all([stylesheet(), load(name)]).catch(() => {});
     }
   });
+
+  const recoveryCopy = {
+    "zh-HK": ["暫時未能開啟下一頁。", "暫時未能載入互動內容。", "再試一次", "正在重試…", "關閉提示"],
+    en: ["Couldn’t load the next page.", "Interactive content couldn’t load.", "Try again", "Trying again…", "Dismiss message"],
+    "zh-CN": ["暂时无法打开下一页。", "暂时无法加载互动内容。", "重试", "正在重试…", "关闭提示"],
+    ja: ["次のページを開けませんでした。", "インタラクティブな要素を読み込めませんでした。", "再試行", "再試行中…", "メッセージを閉じる"],
+    ko: ["다음 페이지를 열 수 없습니다.", "대화형 콘텐츠를 불러올 수 없습니다.", "다시 시도", "다시 시도 중…", "메시지 닫기"],
+    th: ["เปิดหน้าถัดไปไม่ได้", "โหลดเนื้อหาแบบโต้ตอบไม่ได้", "ลองอีกครั้ง", "กำลังลองอีกครั้ง…", "ปิดข้อความ"],
+    ru: ["Не удалось открыть страницу.", "Не удалось загрузить интерактивные материалы.", "Повторить", "Повторяем…", "Закрыть сообщение"]
+  };
+  function recoveryControls(panel, message, retry, kind) {
+    const close = el("button", "pr-close");
+    close.type = "button";
+    panel.dataset.portfolioRecovery = kind;
+    retry.classList.add("pr-again");
+    panel.append(close);
+    function releaseFocus() {
+      if (panel.contains(document.activeElement)) document.querySelector("main#main")?.focus({preventScroll:true});
+    }
+    function dismiss() { releaseFocus(); panel.hidden = true; }
+    close.addEventListener("click", dismiss);
+    panel.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault(); event.stopPropagation(); dismiss();
+      }
+    });
+    function refresh() {
+      const [route, media, again, pending, label] = recoveryCopy[language()];
+      message.textContent = kind === "route" ? route : media;
+      retry.textContent = retry.getAttribute("aria-disabled") === "true" ? pending : again;
+      close.setAttribute("aria-label", label);
+    }
+    return { panel, retry, refresh, releaseFocus };
+  }
+
+  // The router retains its notice and its own retry listener across swaps.
+  // It writes its defaults just after dispatching the error, in the same task.
+  const notices = new WeakMap();
+  function routeNotice() {
+    const panel = document.querySelector('body[data-page] > .route-notice[role="status"]:not([hidden])');
+    if (!panel || location.pathname.slice(base.pathname.length).includes("/")) return;
+    if (!notices.has(panel)) {
+      const message = panel.querySelector("span"), button = panel.querySelector("button");
+      if (!message || !button) return;
+      notices.set(panel, recoveryControls(panel, message, button, "route"));
+    }
+    notices.get(panel).refresh();
+  }
+  document.addEventListener("portfolio:navigation-error", () => queueMicrotask(routeNotice));
+  document.addEventListener("portfolio:language", () => queueMicrotask(routeNotice));
 
   function lightingArea(main) {
     const handle = main.querySelector("[data-light-handle]");
@@ -497,8 +565,43 @@
       stylesReady = true;
       install();
     }
+    let recovery;
+    function unavailable() {
+      if (!alive || installed || !main.isConnected) return;
+      fragment?.ready();
+      if (!recovery) {
+        const panel = el("div"), message = el("span"), retry = el("button");
+        panel.setAttribute("role", "status");
+        retry.type = "button";
+        panel.append(message, retry);
+        recovery = recoveryControls(panel, message, retry, "media");
+        on(retry, "click", () => {
+          if (retry.getAttribute("aria-disabled") === "true") return;
+          retry.setAttribute("aria-disabled", "true");
+          recovery.refresh();
+          requestChapter();
+        });
+        localizers.push(recovery.refresh);
+        body.append(panel);
+        cleanup(() => panel.remove());
+      }
+      recovery.retry.removeAttribute("aria-disabled");
+      recovery.refresh();
+    }
+    function requestChapter() {
+      Promise.all([stylesheet(), load(page)]).then(([style]) => {
+        if (!alive || !main.isConnected) return;
+        const y = scrollY;
+        show(style);
+        if (installed && recovery) {
+          recovery.releaseFocus();
+          recovery.panel.remove();
+          if (Math.abs(scrollY - y) > 2) window.scrollTo({top:y, behavior:"instant"});
+        }
+      }, unavailable);
+    }
     if (prepared) show(chapterStyle);
-    else Promise.all([stylesheet(), load(page)]).then(([style]) => show(style)).catch(() => fragment?.ready());
+    else requestChapter();
     const dispose = () => {
       if (!alive) return;
       if (positions && main.isConnected) {

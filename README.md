@@ -435,6 +435,13 @@ and each reference layout is attached only to its active chapter. Direct visits
 to Photography, Equipment and STEM also hint their two reference files.
 Hovering over links does not start these downloads.
 
+Failed transitions keep the current page available. A seven-language notice
+offers the router's original retry action and can be dismissed with Escape
+while focused. If just a reference module or its stylesheet fails, visitors
+can retry it on the same page without repeating the human check. WebKit
+loads route controllers through the router alone to keep retries functional
+after a failed preload.
+
 Public reference files are self-hosted in `protection/assets/references/` and mirrored
 in `docs/assets/references/`. Each chapter includes author, source, licence and
 adaptation credits. `sources.json` records the original metadata. The source and

@@ -33,7 +33,7 @@ function loadWorker(relative) {
   return context;
 }
 
-function observePreparation(workerFile, loaded = []) {
+function observePreparation(workerFile, loaded = [], vendor = '') {
   const nodes = [], listeners = new Map();
   const base = origin + basePath + 'assets/';
   const document = {
@@ -45,7 +45,7 @@ function observePreparation(workerFile, loaded = []) {
     },
     addEventListener(type, listener) { listeners.set(type, listener); },
   };
-  const window = { PORTFOLIO_PAGES: { register() {} } };
+  const window = { navigator: { vendor }, PORTFOLIO_PAGES: { register() {} } };
   const filename = path.join(root, path.dirname(workerFile), 'assets/protected-media.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { URL, document, window }, { filename });
   const to = url => listeners.get('portfolio:navigation-start')({ detail: { to: url } });
@@ -98,13 +98,19 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     }
     assert.deepEqual(urls(), []);
     to('photography.html');
-    assert.deepEqual(urls(), first);
+    assert.deepEqual(urls(), first.map(url => url.includes('references-1') ? url + '&retry=1' : url));
     register('photography', () => assert.fail('preparation may not mount anything'));
     for (const node of nodes) node.onload?.();
     to('equipment.html');
     to('photography.html');
     assert.equal(nodes.length, 4);
     assert.equal(nodes.filter(node => node.rel === 'stylesheet').length, 1);
+    const webkit = observePreparation(relative, [], 'Apple Computer, Inc.');
+    webkit.to('stem.html');
+    assert.deepEqual(webkit.urls(), [
+      origin + basePath + 'assets/reference-media.css?v=references-1',
+      origin + basePath + 'assets/reference-stem.js?v=references-1',
+    ]);
   });
 
   test(`${relative}: only ordinary image requests for known public artwork can use the browser cache`, async () => {
