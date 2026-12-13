@@ -365,6 +365,42 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     assert(!(await reload.isVisible()));
     assert.equal(stalled.url(), destination);
     assert.deepEqual(statusRequests, Array(5).fill('GET /v1/portfolio/verification'), 'one fresh request after the manual restart');
+    let denied = 0;
+    await stalled.route(authOrigin + '/v1/portfolio/verification', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      denied++;
+      await route.fulfill({status:429, contentType:'application/json',
+        headers:{'Access-Control-Allow-Origin':origin,'Retry-After':'17'},
+        body:JSON.stringify({ok:false, code:'rate_limited', retryAfterSeconds:17})});
+    });
+    await stalled.setViewportSize({width:320,height:568});
+    await stalled.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await stalled.waitForFunction(() => window.fixtureChallenges.at(-1).size === 'compact');
+    await check.click();
+    const retry = stalled.locator('#verification-retry');
+    await retry.waitFor();
+    assert.equal(await retry.getAttribute('aria-disabled'), 'true');
+    assert(await retry.evaluate(node => document.activeElement === node));
+    await stalled.keyboard.press('Enter');
+    await stalled.locator('[data-gate-language="ja"]').evaluate(button => button.click());
+    await stalled.clock.fastForward(3000);
+    const waitingBox = await retry.boundingBox();
+    assert.match(await retry.textContent(), /0:1\d$/);
+    assert.equal(await retry.getAttribute('aria-label'), 'もう一度試す');
+    await stalled.clock.fastForward(15000);
+    assert.equal(await retry.getAttribute('aria-disabled'), null);
+    assert.equal(await retry.textContent(), 'もう一度試す');
+    const readyBox = await retry.boundingBox();
+    for (const edge of ['x','y','width','height']) {
+      assert(Math.abs(readyBox[edge] - waitingBox[edge]) <= 1, 'the ready button keeps its ' + edge);
+    }
+    assert.equal(denied, 1);
+    assert.equal(statusRequests.length, 5, 'the timer never requests a new verification');
+    await retry.click();
+    await check.waitFor();
+    assert.equal(statusRequests.length, 6);
+    assert.equal(denied, 1);
+    assert.equal(new URL(stalled.url()).hash, '#work');
     await stalled.close();
     assert.deepEqual(unexpectedLocal, []); assert.deepEqual(blockedRequests, []); assert.deepEqual(errors, []);
     console.log(JSON.stringify({ layoutCases: cases, locales, viewports, nativeBackgroundFixture: true, productionLogin: false, productionMp4Decoded: false }));

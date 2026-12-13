@@ -367,6 +367,11 @@ remains usable. Showing the action leaves focus and the check in place, and
 does not send a request or change the verification lifetime. Choosing it starts
 a fresh check on the same page and discards callbacks from the old widget.
 
+If the service rate-limits an attempt, the screen shows the remaining wait
+reported by the service. The button stays in place, and changing language
+keeps the same deadline. The timer never submits a challenge. After the wait,
+the visitor can request a fresh one. An absent or invalid delay adds no wait.
+
 The progress display counts every received byte and refreshes at most once
 per animation frame during a download. After verification the browser decodes
 large base64 fields in 128 KiB slices and yields between slices or files on

@@ -51,8 +51,9 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
     src:'', naturalWidth:0, complete:false,
     hasAttribute(name) { return name === 'src' && !!this.src; },
   });
-  const copies = ['title', 'heading', 'intro', 'footer', 'retry'].map(gateCopy => element({ dataset: { gateCopy } }));
-  copies.push(reload);
+  const copies = ['title', 'heading', 'intro', 'footer'].map(gateCopy => element({ dataset: { gateCopy } }));
+  elements['verification-retry'].dataset.gateCopy = 'retry';
+  copies.push(elements['verification-retry'], reload);
   const buttons = Object.keys(languages).map(gateLanguage => element({ dataset: { gateLanguage } }));
   const stages = Array.from({ length: 5 }, () => element());
   const location = new URL(base + page + '?lang=' + language + hash);
@@ -407,6 +408,89 @@ test('expiry, timeout and widget failure require a fresh challenge and invalidat
     assert.equal(view.requests.filter(r => r.method === 'POST').length, 0);
     view.complete(); await until(() => view.navigations.length);
   }
+});
+
+test('a verification rate limit uses the remaining server window without resubmitting', async () => {
+  for (const language of Object.keys(languages)) {
+    let attempts = 0;
+    const view = await gate({language, verify: () => ++attempts === 1
+      ? response(429, {ok:false, code:'rate_limited', retryAfterSeconds:17}) : response(200, grant)});
+    const button = view.elements['verification-retry'];
+    let clock = 5000, tick;
+    view.context.Date = {now: () => clock};
+    const schedule = view.context.setTimeout;
+    view.context.setTimeout = (fn, delay) => {
+      if (delay > 0 && delay <= 1000) { tick = fn; return; }
+      return schedule(fn, delay);
+    };
+    view.complete();
+    await until(view.error);
+    assert.equal(button.attributes['aria-disabled'], 'true');
+    assert.match(button.textContent, /0:17$/);
+    const label = button.attributes['aria-label'], status = view.status();
+    clock += 4800;
+    tick();
+    assert.match(button.textContent, /0:13$/);
+    assert.equal(button.attributes['aria-label'], label);
+    assert.equal(view.status(), status, 'the live status does not announce individual seconds');
+    view.retry();
+    await view.flush();
+    assert.equal(view.widgets.length, 1);
+    assert.equal(view.requests.length, 2);
+    view.buttons.find(b => b.dataset.gateLanguage !== language).handlers.click();
+    assert.match(button.textContent, /0:13$/, 'switching languages keeps the same deadline');
+    assert.notEqual(button.attributes['aria-label'], label);
+    clock += 12199;
+    tick();
+    assert.match(button.textContent, /0:01$/);
+    view.retry();
+    assert.equal(view.requests.length, 2);
+    clock++;
+    tick();
+    assert.equal(button.attributes['aria-disabled'], undefined);
+    assert.equal(view.elements['verification-panel'].dataset.state, 'retryReady');
+    assert.equal(view.requests.length, 2, 'the timer cannot restart a challenge');
+    assert.equal(view.navigations.length, 0);
+    view.retry();
+    await view.flush();
+    assert.equal(view.widgets.length, 2);
+    view.widgets[0].callback('stale');
+    assert.equal(view.requests.length, 3);
+    view.complete('fresh-response');
+    await until(() => view.navigations.length);
+    assert.equal(attempts, 2);
+    assert.equal(new URL(view.navigations[0]).hash, '#detail');
+  }
+});
+
+test('an absent or invalid retry duration adds no client wait', async () => {
+  for (const seconds of [undefined, null, 0, -1, 61, 1.25, '12']) {
+    const view = await gate({verify: () => response(429, {ok:false, code:'rate_limited', retryAfterSeconds:seconds})});
+    view.complete();
+    await until(view.error);
+    assert.equal(view.elements['verification-retry'].attributes['aria-disabled'], undefined);
+    view.retry();
+    await view.flush();
+    assert.equal(view.widgets.length, 2);
+    assert.equal(view.requests.length, 3);
+  }
+});
+
+test('a delayed wake-up does not repeat the wait or require a timer tick before a manual retry', async () => {
+  const view = await gate({verify: () => Response.json({ok:false, code:'rate_limited'}, {
+    status:429, headers:{'Retry-After':'60'},
+  })});
+  let clock = 10000;
+  view.context.Date = {now: () => clock};
+  view.complete();
+  await until(view.error);
+  assert.match(view.elements['verification-retry'].textContent, /1:00$/);
+  clock += 120000;
+  view.retry();
+  await view.flush();
+  assert.equal(view.widgets.length, 2);
+  assert.equal(view.elements['verification-retry'].attributes['aria-disabled'], undefined);
+  assert.deepEqual(view.requests.map(r => r.method), ['GET','POST','GET']);
 });
 
 test('malformed, denied, unavailable or wrong-archive grants never start a download', async () => {
