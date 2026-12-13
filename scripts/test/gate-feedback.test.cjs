@@ -592,6 +592,19 @@ test('seven languages update the widget, retry and status text without reusing o
   }
 });
 
+test('a denied history update still changes the panel and the active check together', async () => {
+  const view = await gate({ language: 'en', hash: '#flight-lab' });
+  const initial = view.context.location.href;
+  view.context.history.replaceState = () => { throw new DOMException('Unavailable', 'SecurityError'); };
+  view.buttons.find(button => button.dataset.gateLanguage === 'zh-HK').handlers.click();
+  assert.equal(view.context.location.href, initial);
+  assert.equal(view.context.document.documentElement.lang, 'zh-HK');
+  assert.equal(view.widgets.at(-1).language, languages['zh-HK']);
+  assert.equal(view.widgets.length, 2);
+  view.widgets[0].callback('retired');
+  assert.equal(view.requests.length, 1);
+});
+
 test('only a fresh session notice for this path is rendered and is consumed immediately', async () => {
   const good = { reason:'ended', time:Date.now(), path:'/lunarvow-united/skills.html' };
   const ended = await gate({ sessionMarker:good });

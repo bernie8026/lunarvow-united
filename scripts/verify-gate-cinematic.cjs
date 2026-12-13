@@ -12,7 +12,7 @@ const prefix = '/lunarvow-united/';
 const authOrigin = 'https://fixture-auth.workers.dev';
 const locales = ['zh-HK', 'en', 'zh-CN', 'ja', 'ko', 'th', 'ru'];
 const viewports = [
-  [320, 568], [320, 740], [360, 800], [390, 844], [667, 375], [844, 390],
+  [320, 568], [320, 740], [360, 800], [390, 844], [480, 320], [568, 320], [667, 375], [844, 390],
   [768, 1024], [848, 700], [849, 700], [1366, 900], [1366, 540],
 ];
 const frames = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -21,8 +21,8 @@ const emptyEnvelope = JSON.stringify({
   iv: Buffer.alloc(12).toString('base64'), ciphertext: Buffer.alloc(17).toString('base64'),
 });
 
-async function assertLayout(page, width, height, locale) {
-  const label = `${width}x${height} ${locale}`;
+async function assertLayout(page, width, height, locale, scale = 100) {
+  const label = `${width}x${height} ${locale} ${scale}%`;
   await page.evaluate(() => scrollTo(0, 0));
   const result = await page.evaluate(() => {
     const rect = node => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
@@ -31,7 +31,9 @@ async function assertLayout(page, width, height, locale) {
     const style = getComputedStyle(field);
     const video = document.querySelector('#gate-video-background');
     const cinema = document.querySelector('#gate-video-stage');
+    const media = document.querySelector('.gate-video-panel');
     return {
+      mediaOverflow: media.scrollWidth - media.clientWidth,
       width: innerWidth, scroll: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
       language: document.documentElement.lang,
       langRows: new Set(Array.from(document.querySelectorAll('[data-gate-language]'), node => Math.round(rect(node).top))).size,
@@ -65,12 +67,15 @@ async function assertLayout(page, width, height, locale) {
     };
   });
   assert.equal(result.language, locale, label + ' renders requested language');
-  assert.equal(result.langRows, 1, label + ' keeps all seven languages in one row');
+  if (scale === 100) assert.equal(result.langRows, 1, label + ' keeps all seven languages in one row');
   assert(result.mark > 0, label + ' shared logo is available');
   assert(result.labels.every(Boolean), label + ' video controls have localized descriptions');
   assert.match(result.track, /Gerry & The Pacemakers/, label + ' retains the artist credit');
   assert.equal(result.theme, 'auto', label + ' verification follows system contrast preference');
-  assert(result.field.top >= -1 && result.field.bottom <= height + 1, label + ' entire check is visible without scrolling');
+  if (scale === 100) {
+    assert(result.field.top >= -1 && result.field.bottom <= height + 1, label + ' entire check is visible without scrolling');
+  }
+  assert(result.mediaOverflow <= 1, label + ' keeps the video credit inside the player controls');
   assert(Math.abs(result.slot.height - result.field.height) < 1, label + ' reserves the provider height');
   assert.equal(result.pressed, 1, label + ' has one selected language');
   assert.deepEqual(result.brokenArrows, [], label + ' retains visible SVG arrows across language changes');
@@ -91,9 +96,14 @@ async function assertLayout(page, width, height, locale) {
   for (const border of result.border) {
     assert(border.width >= 1 && border.style !== 'none' && !['transparent', 'rgba(0, 0, 0, 0)'].includes(border.color), label + ' challenge border remains visible');
   }
-  for (const control of result.controls) {
+  for (const [index, control] of result.controls.entries()) {
     assert(control.width >= 43.5 && control.height >= 43.5, `${label} ${control.id} meets 44px target: ${control.width}x${control.height}`);
     assert(control.left >= -1 && control.right <= width + 1 && control.text, label + ' ' + control.id + ' fits');
+    for (const other of result.controls.slice(index + 1)) {
+      const overlapX = Math.min(control.right, other.right) - Math.max(control.left, other.left);
+      const overlapY = Math.min(control.bottom, other.bottom) - Math.max(control.top, other.top);
+      assert(overlapX <= 1 || overlapY <= 1, label + ' separate controls: ' + control.id + ' and ' + other.id);
+    }
   }
   const input = page.locator('#gate-challenge button');
   await page.locator('[data-gate-language]').last().focus();
@@ -215,6 +225,26 @@ async function assertLayout(page, width, height, locale) {
     }
     assert.equal(await page.evaluate(() => window.fixtureChallenges.length), initialChallenges,
       'looking through the language options preserves the current check');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.waitForFunction(() => window.fixtureChallenges.at(-1).size === 'compact');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.gateLanguage), 'zh-HK',
+      'a narrower viewport leaves the selected language in focus');
+    await page.locator('#gate-challenge button').focus();
+    await page.setViewportSize({ width: 568, height: 320 });
+    await page.waitForFunction(() => window.fixtureChallenges.at(-1).size === 'flexible');
+    assert(await page.locator('#gate-challenge button').evaluate(node => node === document.activeElement),
+      'a focused check keeps keyboard focus after rotation');
+    assert.equal(new URL(page.url()).hash, '#work');
+    for (const [width, height, scale] of [[667, 375, 150], [844, 390, 200], [896, 560, 200], [320, 568, 200]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(size => { document.documentElement.style.fontSize = size + '%'; }, scale);
+      await frames(page);
+      for (const locale of ['zh-HK', 'en', 'ru']) {
+        await page.locator(`[data-gate-language="${locale}"]`).click(); await frames(page);
+        await assertLayout(page, width, height, locale, scale); cases++;
+      }
+    }
+    await page.evaluate(() => document.documentElement.style.removeProperty('font-size'));
     for (const [width, height] of viewports) {
       await page.setViewportSize({ width, height });
       for (const locale of locales) {
