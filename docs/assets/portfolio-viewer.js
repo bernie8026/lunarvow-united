@@ -478,7 +478,29 @@
           (origin.slide ? chosen : origin).button.focus({preventScroll:true});
         }
       }
-      const size = typeof ResizeObserver === "function" ? new ResizeObserver(() => redraw()) : null;
+      // A row of thumbnails can turn into a long list on rotation. Keep
+      // keyboard focus in view without moving the page or changing the photo.
+      let followTile = true;
+      function revealTile() {
+        const tile = document.activeElement;
+        if (!followTile || tile?.parentElement !== tiles) return;
+        const box = board.getBoundingClientRect(), row = tile.getBoundingClientRect();
+        const inset = parseFloat(getComputedStyle(board).paddingTop) || 0;
+        const top = box.top + inset, bottom = box.bottom - inset;
+        const delta = row.height > bottom - top || row.top < top ? row.top - top :
+          Math.max(0, row.bottom - bottom);
+        if (Math.abs(delta) > .5) board.scrollTop += delta;
+      }
+      function fitView() {
+        if (closed) return;
+        if (board.hidden) redraw();
+        else revealTile();
+      }
+      const size = typeof ResizeObserver === "function" ? new ResizeObserver(fitView) : null;
+      on(tiles, "focusin", () => { followTile = true; });
+      // A reader may be scrolling away from the focused item deliberately.
+      on(board, "wheel", () => { followTile = false; }, {passive:true});
+      on(board, "pointerdown", () => { followTile = false; });
       on(picture, "load", () => finishImage(true));
       on(picture, "error", () => finishImage(false));
       on(controls.retry, "click", () => display(index));
@@ -517,6 +539,7 @@
         if (event.target === details && ["ArrowUp", "ArrowDown", "Home", "End"].includes(key)) return;
         if (key === "Escape") escape();
         else if (!board.hidden) {
+          if (key === "PageUp" || key === "PageDown") { followTile = false; return; }
           const tile = event.target.closest(".pv-tile");
           if (!tile || !["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End"].includes(key)) return;
           const current = Number(tile.dataset.index), last = batch.length - 1;
@@ -525,7 +548,9 @@
           const step = columns < 0 ? batch.length : columns;
           const target = {Home:0, End:last, ArrowLeft:current - 1, ArrowRight:current + 1,
             ArrowUp:current - step, ArrowDown:current + step};
-          tiles.children[Math.max(0, Math.min(last, target[key]))].focus();
+          followTile = true;
+          tiles.children[Math.max(0, Math.min(last, target[key]))].focus({preventScroll:true});
+          revealTile();
         }
         else if (key === "+" || key === "=") zoom(scale + .5);
         else if (key === "-" || key === "_") zoom(scale - .5);
@@ -602,7 +627,7 @@
         }
       }
       for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) on(plane, type, finish);
-      on(window, "resize", () => redraw());
+      on(window, "resize", fitView);
       on(window, "pagehide", () => dismiss(false));
       on(document, "visibilitychange", () => { if (document.hidden) dismiss(false); });
       on(document, "portfolio:navigation-start", () => dismiss(false));
@@ -613,6 +638,8 @@
         body.classList.add("portfolio-viewing");
         display(index);
         size?.observe(plane);
+        size?.observe(board);
+        size?.observe(tiles);
         controls.close.focus({preventScroll:true});
       } catch { dismiss(false); }
     }

@@ -184,7 +184,9 @@ It skips linked images and existing interactive product controls. The viewer
 uses the visible group of images, restores focus on close and clears its
 contents when the session is locked. In the image overview, use the arrows,
 Home or End to focus an image and Enter to select it. Going back or selecting
-the current image preserves magnification and position.
+the current image preserves magnification and position. The overview keeps
+the focused thumbnail in view when you rotate the screen or resize the
+window. Scrolling manually pauses this until you navigate by keyboard again.
 
 The service worker recognises a specific version of `assets/navigation.js`.
 For that version, it inserts new styles in cascade order before activation,

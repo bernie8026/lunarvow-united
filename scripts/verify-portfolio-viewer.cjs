@@ -58,6 +58,30 @@ async function viewerInteractions(page, chapter) {
     assert.equal(await dialog.locator('.pv-plane').isVisible(), false);
     await page.keyboard.press('End');
     assert(await tiles.last().evaluate(n => n === document.activeElement));
+    if (chapter === 'photography') {
+      const board = dialog.locator('.pv-board');
+      const layout = () => page.evaluate(() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      const focusedInView = () => tiles.last().evaluate(tile => {
+        const row = tile.getBoundingClientRect(), box = tile.closest('.pv-board').getBoundingClientRect();
+        return document.activeElement === tile && row.top >= box.top && row.bottom <= box.bottom;
+      });
+      await page.setViewportSize({width:844, height:390});
+      await layout();
+      assert(await focusedInView(), 'rotation keeps the focused thumbnail in view');
+      assert.equal(await tiles.first().getAttribute('aria-current'), 'true', 'focus does not change the photo');
+      await board.evaluate(node => {
+        node.dispatchEvent(new WheelEvent('wheel', {deltaY:-300, bubbles:true}));
+        node.scrollTop = 0;
+      });
+      await page.setViewportSize({width:844, height:360});
+      await layout();
+      assert.equal(await board.evaluate(node => node.scrollTop), 0, 'respect a manual scroll');
+      await page.keyboard.press('End');
+      assert(await focusedInView(), 'the next navigation key resumes following focus');
+      await page.setViewportSize({width:390, height:844});
+      await layout();
+    }
     await page.evaluate(() => window.__fixtureLanguage('zh-HK'));
     assert.equal(await dialog.locator('#pv-heading').innerText(), '圖片總覽');
     assert(await tiles.last().evaluate(n => n === document.activeElement));
