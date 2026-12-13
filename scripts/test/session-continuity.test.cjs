@@ -13,9 +13,10 @@ const base = '/lunarvow-united/';
 const endedKey = 'portfolio-protected-ended';
 const initialTime = 1000000;
 
-async function session({ idleAfter = 30000, initiallyHidden = false, readyState = "complete" } = {}) {
+async function session({ idleAfter = 30000, initiallyHidden = false, readyState = "complete", contact, recovery } = {}) {
   let now = initialTime, timerId = 0;
   const timers = new Map(), storage = new Map(), messages = [], navigation = [], replayed = [];
+  if (recovery !== undefined) storage.set('portfolio-protected-recovery', recovery);
   const handlers = { window: new Map(), document: new Map(), worker: new Map() };
   const on = (group, name, fn) => {
     if (!handlers[group].has(name)) handlers[group].set(name, []);
@@ -64,9 +65,10 @@ async function session({ idleAfter = 30000, initiallyHidden = false, readyState 
     head: { append() {} },
     addEventListener: (name, fn) => on('document', name, fn),
     createElement: () => new Element(),
-    querySelector: selector => selector === '.footer-links' ? footer : null,
+    querySelector: selector => selector === '.footer-links' ? footer :
+      selector === 'form#contact-form:not([action])' ? contact : null,
   };
-  const location = new URL(origin + base + '?lang=en');
+  const location = new URL(origin + base + (contact ? 'contact.html' : '') + '?lang=en');
   location.reload = () => navigation.push(location.pathname + location.search + location.hash);
   location.replace = target => navigation.push(target);
   class MessageChannel {
@@ -131,6 +133,43 @@ async function session({ idleAfter = 30000, initiallyHidden = false, readyState 
 
 test('published and source session guards match', () => {
   assert.equal(fs.readFileSync(path.join(root, 'docs/protected-session.js'), 'utf8'), source);
+});
+
+test('returning through verification resets a browser-restored local contact form just once', async () => {
+  let resets = 0;
+  const contact = { reset() { resets++; } };
+  const recovery = JSON.stringify({path:base + 'contact.html', time:initialTime - 25000});
+  const page = await session({contact, recovery, readyState:'interactive'});
+  assert.equal(resets, 1);
+  assert.deepEqual(page.messages, ['STATE']);
+  assert.equal(page.storage.size, 0);
+  await page.visibility(true);
+  await page.visibility(false);
+  page.emit('window', 'pageshow', {persisted:true});
+  await page.flush();
+  assert.equal(resets, 1, 'ordinary checks preserve edits made after verification');
+});
+
+test('ordinary reloads and unrelated or invalid recovery records leave the form alone', async () => {
+  let resets = 0;
+  const contact = { reset() { resets++; } };
+  for (const recovery of [undefined, '{', 'null', JSON.stringify({path:base + 'contact.html'}),
+    JSON.stringify({path:base + 'stem.html', time:initialTime})]) {
+    const page = await session({contact, recovery});
+    assert.deepEqual(page.messages, ['STATE']);
+    assert.equal(page.navigation.length, 0);
+  }
+  assert.equal(resets, 0);
+});
+
+test('a missing or broken contact form cannot interrupt verification', async () => {
+  const recovery = JSON.stringify({path:base + 'contact.html', time:initialTime});
+  for (const contact of [null, {reset() { throw new Error('unavailable form'); }}]) {
+    const page = await session({contact, recovery});
+    assert.deepEqual(page.messages, ['STATE']);
+    assert.equal(page.heartbeatCount(), 1);
+    assert.equal(page.storage.size, 0);
+  }
 });
 
 test('history verification starts before the deferred router can register the footer', async () => {

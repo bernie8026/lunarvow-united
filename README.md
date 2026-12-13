@@ -188,6 +188,10 @@ view. Experience mirrors the site's motion control near the background film.
 On the local contact composer, editing a prepared draft hides its obsolete
 preview until the visitor prepares a new one. The helper tracks that change
 as a boolean and adds no network request or saved draft.
+Some browsers restore form fields across the reloads used for verification.
+When the existing recovery marker matches the contact page, the new document
+resets its local form once. A normal refresh, tab switch or chapter change
+does not trigger this reset. The guard never reads or stores field values.
 
 `portfolio-viewer.js` adds a native dialog to supported image layouts on
 Home, Experience, Education, Projects, Photography, Equipment and STEM.
