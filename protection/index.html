@@ -16,6 +16,7 @@
 <style id="industrial-gate">
 /* The public entrance is independent of the styles inside the encrypted site. */
 body[data-protected-gate] {
+  container: gate-window / inline-size;
   --ink: #191a1d;
   --muted: #52545b;
   --accent: #a80d26;
@@ -156,7 +157,7 @@ body[data-protected-gate] {
   display: grid;
   grid-template-areas: "intro form" "video form";
   grid-template-rows: 1fr auto;
-  grid-template-columns: minmax(0, 1fr) clamp(23rem, 34vw, 28rem);
+  grid-template-columns: minmax(0, 1fr) min(51%, clamp(23rem, 34vw, 28rem));
   column-gap: clamp(2rem, 6vw, 6.5rem);
   align-content: center;
   align-items: center;
@@ -371,6 +372,9 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   .gate-status:lang(ru) { min-height: 3lh; }
   .gate-status:is(:lang(ja), :lang(ko)) { min-height: 2lh; }
 }
+@media (min-width: 39rem) {
+  .gate-header { flex-wrap: wrap; }
+}
 @media (min-width: 39rem) and (max-height: 40rem) {
   .gate-header { padding-block: max(.8rem, env(safe-area-inset-top)) .8rem; }
   .gate-footer { padding-block: .8rem max(.8rem, env(safe-area-inset-bottom)); }
@@ -392,6 +396,51 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   .gate-form h2 { font-size: 1.33rem; }
   .gate-status { margin-top: .4rem; font-size: .9rem; }
   .gate-slot { margin-top: .8rem; }
+}
+/* Container ems follow the actual page text size, including text-only zoom.
+   Reserve space for the 300px check and move the video link below both columns. */
+@media (min-width: 30rem) and (max-height: 31rem) {
+  @container gate-window (width < 39em) {
+    .gate-header {
+      flex-flow: row wrap;
+      justify-content: center;
+      gap: .45rem .75rem;
+      padding-block: max(.55rem, env(safe-area-inset-top)) 0;
+    }
+    .gate-brand-mark { height: 2.35rem; }
+    .gate-languages { width: min(100%, 22rem); min-width: min(316px, 100vw - 4px); }
+    .gate-languages button { flex: 1 1 44px; padding-inline: 0; }
+    [data-protected-gate] main {
+      max-width: none;
+      grid-template-areas: "intro form" "video video";
+      grid-template-columns: minmax(0, 1fr) min(300px + 1.5rem, 74%);
+      gap: 1rem .8rem;
+      padding-block: .75rem;
+    }
+    .gate-intro { text-align: start; }
+    .gate-intro h1 { font-size: clamp(1.25rem, 18cqi, 2rem); }
+    .gate-intro:is(:lang(ru), :lang(ja)) h1 { font-size: clamp(1.25rem, 13.75cqi, 2rem); }
+    .gate-intro-copy { font-size: 1rem; margin: .5rem 0 0; }
+    .gate-form { padding: .875rem .75rem; }
+    .gate-form h2 { font-size: 1.25rem; }
+    .gate-status { font-size: .9rem; }
+    .gate-video-panel { justify-self: center; }
+  }
+  @container gate-window (width < 23em) {
+    [data-protected-gate] main {
+      grid-template-areas: "intro" "form" "video";
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto auto;
+    }
+    .gate-intro { text-align: center; }
+    .gate-intro h1 { font-size: min(14cqi, 1.875rem); }
+  }
+}
+@container gate-window (width < 21em) {
+  .gate-video-controls { flex-wrap: wrap; justify-content: center; padding: .45rem .6rem; gap: .2rem .55rem; }
+  .gate-video-credit { justify-content: center; text-align: center; padding: 0; margin: 0; min-width: min(100%, 8.5rem); }
+  .gate-video-credit::before { display: none; }
+  .gate-video-credit > span { min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   [data-protected-gate] button { transition: none; }

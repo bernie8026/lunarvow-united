@@ -335,7 +335,10 @@ private assets. Rebuilds require all background assets before replacing output.
 
 The first keyboard stop skips to verification. Arrow keys, Home and End move
 focus among the language choices. Enter or Space selects a language. Both the
-compact and flexible widgets have reserved space while they load. The panel and
+compact and flexible widgets have reserved space while they load. On short
+landscape screens, the video controls can move below the verification panel
+to make room for enlarged text. If rotation changes the widget size, focus
+stays on verification only when it was already there. The panel and
 progress display follow the device's colour scheme. While locked, the worker
 allows 7.5 seconds to receive the complete public entry document. This limit
 applies only to the HTML request. Challenge, archive and session timings are
@@ -420,8 +423,9 @@ node scripts/verify-about-hero.cjs
 
 The first suite generates an encrypted site and tests actual Worker code in
 Miniflare, browser decryption, deep links and navigation. It stubs the widget
-and Siteverify. The second covers seven languages, six viewports and video
-controls. The interface suite includes search, chapter tools, the homepage
+and Siteverify. The second covers seven languages, thirteen viewport sizes,
+enlarged text, keyboard focus during rotation and video controls. The
+interface suite includes search, chapter tools, the homepage
 and Skills. The media suite also covers the image viewer and the STEM
 workshop. The final suite checks the About hero and its fallback layouts.
 Set `CHROMIUM_PATH` to a system Chromium executable if needed.

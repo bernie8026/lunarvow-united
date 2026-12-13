@@ -193,12 +193,13 @@
       else if(previousFocus){previousFocus.focus({preventScroll:true});previousFocus=null;}
     }
   }
-  document.getElementById('gate-skip')?.addEventListener('click', () => {
+  function focusVerification() {
     // Keep the requested URL (including a deep link's fragment) untouched.
     const next = retry.hidden ? challenge.querySelector('iframe, button') : retry;
     (next || panel).focus();
     panel.scrollIntoView({ block: 'nearest' });
-  });
+  }
+  document.getElementById('gate-skip')?.addEventListener('click', focusVerification);
   languageGroup?.addEventListener('keydown', event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const index = languageButtons.indexOf(event.target);
@@ -218,7 +219,9 @@
     try { localStorage.setItem('bernie-portfolio-language', language); } catch {}
     const url = new URL(location.href);
     url.searchParams.set("lang", language);
-    history.replaceState(null, "", url);
+    // An embedded browser can decline history changes. Its address may stay
+    // unchanged, but the page and challenge must still use the same language.
+    try { history.replaceState(history.state, "", url); } catch {}
     render();
     if (widget !== undefined) showChallenge();
   }));
@@ -568,8 +571,19 @@
   }
 
   if (window.ResizeObserver) {
+    let queued = false;
     new ResizeObserver(() => {
-      if (!busy && widget !== undefined && widgetSize !== sizeForWidth()) showChallenge();
+      if (queued || busy || widget === undefined || widgetSize === sizeForWidth()) return;
+      // Replacing the widget changes its height. Wait until resize delivery
+      // has finished, then check the final width and the current challenge.
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (busy || widget === undefined || widgetSize === sizeForWidth()) return;
+        const focused = challenge.contains(document.activeElement);
+        showChallenge();
+        if (focused && !busy && widget !== undefined) focusVerification();
+      });
     }).observe(challenge);
   }
   async function activateWorker() {
