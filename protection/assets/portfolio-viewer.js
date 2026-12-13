@@ -412,6 +412,9 @@
       });
       function finish(event) {
         if (!pointers.delete(event.pointerId) || !gesture) return;
+        // WebKit can deliver the entire tail of a drag before the next
+        // animation frame. Commit the final offset as the pointer releases.
+        if (pending !== null && event.type === "pointerup") redraw();
         const start = gesture;
         if (pointers.size) {
           gesture = {...fingers(), x, y, scale, moved:true, continued:true};
