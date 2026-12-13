@@ -791,6 +791,16 @@ async function deferredPlates(page, base) {
   assert.equal(await classroom.getAttribute('src'), null, 'reserve space without starting an offscreen request');
   await page.locator('[data-reference-media] .pv-launch').first().click();
   const viewer = page.locator('dialog.pv-viewer[open]');
+  await viewer.locator('[data-pv="overview"]').click();
+  const tiles = viewer.locator('.pv-tile');
+  assert.equal(await tiles.count(), 3);
+  const miniature = tiles.last().locator('img');
+  await miniature.evaluate(img => img.decode());
+  assert.equal(await miniature.evaluate(img => img.naturalWidth), 352);
+  assert.match(await miniature.getAttribute('src'), /\/preview-tello-classroom\.webp$/);
+  assert((await tiles.last().innerText()).includes('ZLEA'));
+  assert.equal(await classroom.getAttribute('src'), null, 'the index leaves deferred images alone');
+  await viewer.locator('[data-pv="back"]').click();
   await viewer.locator('[data-pv="prev"]').click();
   await viewer.locator('.pv-image[src$="tello-classroom.jpg"]').evaluate(node => node.decode());
   assert((await viewer.locator('.pv-attribution').textContent()).includes('ZLEA'));

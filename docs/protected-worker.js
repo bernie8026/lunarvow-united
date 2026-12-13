@@ -9,6 +9,8 @@ const bootstrap = new Set([
   "protected-worker.js", "protected-unlock.js", "protected-session.js", "assets/protected-ui.js", "assets/industrial.css", "assets/transition-loading.css",
   "assets/portfolio-finder.js", "assets/portfolio-tools.css", "assets/chapter-tools.js",
   "assets/portfolio-viewer.js", "assets/portfolio-viewer.css",
+  "assets/references/preview-cosplay-raiden-costume.webp", "assets/references/preview-cosplay-keqing-prop.webp",
+  "assets/references/preview-tello-classroom.webp", "assets/references/preview-drone-components.webp",
   "assets/skill-view.js", "assets/skill-view.css",
   "assets/flight-lab.css", "assets/flight-engine.js", "assets/flight-lab.js", "assets/stem-plate.svg", "assets/gate-video.js", "assets/gate-background.js", "assets/anfield-anthem.mp4", "assets/anfield-anthem.jpg", "assets/anfield-anthem.webp",
   "assets/liverpool-liver-bird-red.svg", "protected-site.json", ".nojekyll", "robots.txt",

@@ -17,7 +17,8 @@ Use the footer verification button to close the session across tabs.
 | Task | Controls |
 | --- | --- |
 | Find a page or heading | Choose Search, press `/`, or use `Ctrl+K` or `⌘K`. Filter by pages or the current page. Use the arrow keys and Enter to open a result. |
-| Inspect a photo | Choose the expand icon. Swipe or use Left and Right to browse. Pinch or use `+` and `-` to zoom up to 4×. The arrows pan a magnified image. Press `0` to fit it again. |
+| Inspect a photo | Choose the expand icon. Swipe or use Left and Right to browse. Select the grid beside the counter to see all images in the group. Press Escape there to return to the same crop. |
+| Zoom and pan | Pinch or use `+` and `-` to zoom up to 4×. The arrows pan a magnified image. Press `0` to fit it again. |
 | Compare colours | Drag the split in Photography, switch between the three presets, or use the slider with the keyboard. |
 | Study a short film | Use the native playback controls, move a frame at a time, change speed from 0.25× to 2× or switch repeat on and off. |
 | Inspect a Skills model | Drag to turn it or use the arrow keys. In the expanded view, pinch or use `+` and `-` to zoom. Use Shift with the arrows to pan, Page Up and Page Down to change models, or `0` to reset. |
@@ -178,7 +179,9 @@ as a boolean and adds no network request or saved draft.
 Home, Experience, Education, Projects, Photography, Equipment and STEM.
 It skips linked images and existing interactive product controls. The viewer
 uses the visible group of images, restores focus on close and clears its
-contents when the session is locked.
+contents when the session is locked. In the image overview, use the arrows,
+Home or End to focus an image and Enter to select it. Going back or selecting
+the current image preserves magnification and position.
 
 The service worker recognises a specific version of `assets/navigation.js`.
 For that version, it inserts new styles in cascade order before activation,
@@ -477,6 +480,11 @@ Public reference files are self-hosted in `protection/assets/references/` and mi
 in `docs/assets/references/`. Each chapter includes author, source, licence and
 adaptation credits. `sources.json` records the original metadata. The source and
 licence links preserve those URLs, creator names and titles across languages.
+Four small WebP previews use the originals' credits and licences. To regenerate
+them after a source update, run `node scripts/build-reference-previews.cjs`
+with FFmpeg and libwebp installed, then sync the verification gate. Neither
+tool is needed to view the site. The full-size source stays available when a
+visitor opens an image, reaches its card, or prints the chapter.
 The notes describe resizing, encoding and poster frames in all seven languages.
 Wikimedia CC BY / CC BY-SA and Pexels materials are external references.
 MP4 clips use H.264 and native byte-range playback. Loading is deferred until

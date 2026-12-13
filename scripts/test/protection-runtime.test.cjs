@@ -175,9 +175,12 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     }));
     for (const locked of [true, false]) {
       if (!locked) vm.runInContext('files = receiveFiles(fixtureFiles)', worker);
-      for (const name of [cover, 'assets/anfield-anthem.webp', 'assets/liverpool-liver-bird-red.svg']) {
+      for (const name of [cover, 'assets/anfield-anthem.webp', 'assets/liverpool-liver-bird-red.svg',
+        'assets/references/preview-tello-classroom.webp', 'assets/references/preview-drone-components.webp',
+        'assets/references/preview-cosplay-raiden-costume.webp', 'assets/references/preview-cosplay-keqing-prop.webp']) {
         assert.equal(dispatch(name), undefined);
       }
+      assert.equal((await dispatch('assets/references/preview-portrait.webp')).status, locked ? 401 : 404);
       for (const [name, init] of [
         [cover, { destination: '' }], [cover, { method: 'HEAD' }],
         [cover, { headers: { Range: 'bytes=0-1' } }],

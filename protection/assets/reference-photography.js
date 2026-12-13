@@ -227,11 +227,11 @@
             <figcaption class="ref-caption"><strong data-ref-copy="slide1Title"></strong><p data-ref-copy="slide1Caption"></p></figcaption>
           </figure>
           <figure class="ref-photo-slide" data-ref-photo-slide="1" hidden>
-            <img src="${ctx.asset("cosplay-raiden-costume.webp")}" width="858" height="1200" decoding="async" loading="lazy" data-ref-alt="slide2Alt" alt="">
+            <img data-ref-src="${ctx.asset("cosplay-raiden-costume.webp")}" width="858" height="1200" decoding="async" loading="lazy" data-ref-alt="slide2Alt" alt="">
             <figcaption class="ref-caption"><strong data-ref-copy="slide2Title"></strong><p data-ref-copy="slide2Caption"></p></figcaption>
           </figure>
           <figure class="ref-photo-slide" data-ref-photo-slide="2" hidden>
-            <img src="${ctx.asset("cosplay-keqing-prop.webp")}" width="1200" height="901" decoding="async" loading="lazy" data-ref-alt="slide3Alt" alt="">
+            <img data-ref-src="${ctx.asset("cosplay-keqing-prop.webp")}" width="1200" height="901" decoding="async" loading="lazy" data-ref-alt="slide3Alt" alt="">
             <figcaption class="ref-caption"><strong data-ref-copy="slide3Title"></strong><p data-ref-copy="slide3Caption"></p></figcaption>
           </figure>
           <div class="ref-photo-controls">
@@ -241,8 +241,8 @@
           </div>
           <div class="ref-photo-thumbs">
             <button type="button" class="ref-photo-thumb" data-ref-photo-select="0" aria-pressed="true"><img src="${ctx.asset("cosplay-sword-portrait.webp")}" width="39" height="46" alt="" decoding="async"><span data-ref-copy="thumb1"></span></button>
-            <button type="button" class="ref-photo-thumb" data-ref-photo-select="1" aria-pressed="false"><img src="${ctx.asset("cosplay-raiden-costume.webp")}" width="39" height="46" alt="" loading="lazy" decoding="async"><span data-ref-copy="thumb2"></span></button>
-            <button type="button" class="ref-photo-thumb" data-ref-photo-select="2" aria-pressed="false"><img src="${ctx.asset("cosplay-keqing-prop.webp")}" width="39" height="46" alt="" loading="lazy" decoding="async"><span data-ref-copy="thumb3"></span></button>
+            <button type="button" class="ref-photo-thumb" data-ref-photo-select="1" aria-pressed="false"><img src="${ctx.asset("preview-cosplay-raiden-costume.webp")}" width="39" height="46" alt="" loading="lazy" decoding="async"><span data-ref-copy="thumb2"></span></button>
+            <button type="button" class="ref-photo-thumb" data-ref-photo-select="2" aria-pressed="false"><img src="${ctx.asset("preview-cosplay-keqing-prop.webp")}" width="39" height="46" alt="" loading="lazy" decoding="async"><span data-ref-copy="thumb3"></span></button>
           </div>
         </div>
       </section>
@@ -271,8 +271,8 @@
         <h2 id="ref-photo-details-title" class="ref-section-title" data-ref-copy="detailTitle"></h2>
         <div class="ref-grid ref-photo-observations">
           <article class="ref-card"><img src="${ctx.asset("cosplay-sword-portrait.webp")}" width="982" height="1200" loading="lazy" decoding="async" data-ref-alt="slide1Alt" alt=""><h3 data-ref-copy="detail1Title"></h3><p data-ref-copy="detail1Body"></p></article>
-          <article class="ref-card"><img src="${ctx.asset("cosplay-raiden-costume.webp")}" width="858" height="1200" loading="lazy" decoding="async" data-ref-alt="slide2Alt" alt=""><h3 data-ref-copy="detail2Title"></h3><p data-ref-copy="detail2Body"></p></article>
-          <article class="ref-card"><img src="${ctx.asset("cosplay-keqing-prop.webp")}" width="1200" height="901" loading="lazy" decoding="async" data-ref-alt="slide3Alt" alt=""><h3 data-ref-copy="detail3Title"></h3><p data-ref-copy="detail3Body"></p></article>
+          <article class="ref-card"><img data-ref-src="${ctx.asset("cosplay-raiden-costume.webp")}" width="858" height="1200" loading="lazy" decoding="async" data-ref-alt="slide2Alt" alt=""><h3 data-ref-copy="detail2Title"></h3><p data-ref-copy="detail2Body"></p></article>
+          <article class="ref-card"><img data-ref-src="${ctx.asset("cosplay-keqing-prop.webp")}" width="1200" height="901" loading="lazy" decoding="async" data-ref-alt="slide3Alt" alt=""><h3 data-ref-copy="detail3Title"></h3><p data-ref-copy="detail3Body"></p></article>
         </div>
       </section>
       <section class="ref-section ref-photo-workflow" aria-labelledby="ref-photo-workflow-title">
@@ -293,6 +293,13 @@
     const show = next => {
       const focused = slides[current]?.contains(document.activeElement);
       current = (next + slides.length) % slides.length;
+      // The selected slide may still be outside the viewport, e.g. when a
+      // visitor returns from the full-screen viewer or restores a history entry.
+      const image = slides[current].querySelector("img");
+      if (image.dataset.refSrc) {
+        image.src = image.dataset.refSrc;
+        delete image.dataset.refSrc;
+      }
       slides.forEach((slide, index) => { slide.hidden = index !== current; });
       thumbnails.forEach((button, index) => { button.setAttribute("aria-pressed", String(index === current)); });
       position.textContent = `${String(current + 1).padStart(2, "0")} / ${String(slides.length).padStart(2, "0")}`;
@@ -304,8 +311,14 @@
     root.querySelectorAll("[data-ref-photo-direction]").forEach(button => {
       ctx.on(button, "click", () => show(current + Number(button.dataset.refPhotoDirection)));
     });
-    thumbnails.forEach(button => {
+    thumbnails.forEach((button, index) => {
       ctx.on(button, "click", () => show(Number(button.dataset.refPhotoSelect)));
+      if (!index) return;
+      const preview = button.querySelector("img");
+      const image = slides[index].querySelector("img");
+      ctx.on(preview, "error", () => {
+        preview.src = image.dataset.refSrc || image.src;
+      }, {once:true});
     });
     ctx.on(gallery, "keydown", event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

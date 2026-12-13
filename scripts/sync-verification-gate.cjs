@@ -32,6 +32,8 @@ const runtimes = [
     'studio-lighting.webp', 'studio-lighting-demo-poster.jpg', 'studio-lighting-demo.mp4',
     'drone-components.jpg', 'drone-hover-poster.jpg', 'drone-hover.mp4', 'drone-programming.jpg',
     'tello-classroom.jpg', 'tello-reference.jpg',
+    'preview-cosplay-keqing-prop.webp', 'preview-cosplay-raiden-costume.webp',
+    'preview-drone-components.webp', 'preview-tello-classroom.webp',
   ].map(name => 'references/' + name),
 ];
 for (const name of runtimes) {
