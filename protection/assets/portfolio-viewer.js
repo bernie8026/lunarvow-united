@@ -233,28 +233,48 @@
         details.hidden = controls.info.hidden || controls.info.getAttribute("aria-expanded") === "false";
       }
 
-      function redraw() {
+      let pending = null, lastTransform = "";
+      function attribute(node, key, value) {
+        if (node.getAttribute(key) !== value) node.setAttribute(key, value);
+      }
+      function paint() {
+        pending = null;
+        if (closed) return;
+        const transform = "translate3d(" + x + "px," + y + "px,0) scale(" + scale + ")";
+        if (transform !== lastTransform) {
+          picture.style.transform = transform;
+          lastTransform = transform;
+        }
+        plane.classList.toggle("pv-enlarged", scale > 1);
+        const percent = Math.round(scale * 100) + "%";
+        if (controls.reset.textContent !== percent) controls.reset.textContent = percent;
+        attribute(controls.reset, "aria-label", words()[6] + " · " + percent);
+        attribute(controls.minus, "aria-disabled", String(picture.hidden || scale <= 1));
+        attribute(controls.plus, "aria-disabled", String(picture.hidden || scale >= 4));
+        attribute(controls.reset, "aria-disabled", String(picture.hidden));
+      }
+      function redraw(continuous = false) {
         if (closed) return;
         const width = plane.clientWidth, height = plane.clientHeight;
         const w = picture.naturalWidth || width || 1, h = picture.naturalHeight || height || 1;
         const fit = Math.min(width / w, height / h);
         x = clamp(x, Math.max(0, (w * fit * scale - width) / 2));
         y = clamp(y, Math.max(0, (h * fit * scale - height) / 2));
-        picture.style.transform = "translate3d(" + x + "px," + y + "px,0) scale(" + scale + ")";
-        plane.classList.toggle("pv-enlarged", scale > 1);
-        const percent = Math.round(scale * 100) + "%";
-        controls.reset.textContent = percent;
-        controls.reset.setAttribute("aria-label", words()[6] + " · " + percent);
-        controls.minus.setAttribute("aria-disabled", String(picture.hidden || scale <= 1));
-        controls.plus.setAttribute("aria-disabled", String(picture.hidden || scale >= 4));
-        controls.reset.setAttribute("aria-disabled", String(picture.hidden));
+        // Clamp each input to preserve its focal point. For continuous gestures
+        // commit just the latest position each frame. Buttons stay synchronous.
+        if (continuous) {
+          pending ??= requestAnimationFrame(paint);
+          return;
+        }
+        if (pending !== null) cancelAnimationFrame(pending);
+        paint();
       }
-      function zoom(value, focus = {x:0, y:0}, start = {scale, x, y, focus}) {
+      function zoom(value, focus = {x:0, y:0}, start = {scale, x, y, focus}, continuous = false) {
         if (picture.hidden) return;
         scale = Math.max(1, Math.min(4, value));
         x = focus.x - (start.focus.x - start.x) * scale / start.scale;
         y = focus.y - (start.focus.y - start.y) * scale / start.scale;
-        redraw();
+        redraw(continuous);
       }
       function finishImage(success) {
         picture.hidden = !success;
@@ -289,6 +309,7 @@
       function dismiss(restore = true) {
         if (closed) return;
         closed = true;
+        if (pending !== null) cancelAnimationFrame(pending);
         const chosen = batch[index];
         session.abort();
         size?.disconnect();
@@ -304,7 +325,7 @@
           (origin.slide ? chosen : origin).button.focus({preventScroll:true});
         }
       }
-      const size = typeof ResizeObserver === "function" ? new ResizeObserver(redraw) : null;
+      const size = typeof ResizeObserver === "function" ? new ResizeObserver(() => redraw()) : null;
       on(picture, "load", () => finishImage(true));
       on(picture, "error", () => finishImage(false));
       on(controls.retry, "click", () => display(index));
@@ -368,7 +389,7 @@
         if (event.ctrlKey || event.metaKey || !event.deltaY || picture.hidden) return;
         event.preventDefault();
         const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? plane.clientHeight : 1);
-        zoom(scale * Math.exp(-clamp(delta, 160) / 360), point(event));
+        zoom(scale * Math.exp(-clamp(delta, 160) / 360), point(event), undefined, true);
       }, {passive:false});
       on(plane, "pointerdown", event => {
         if (event.button !== 0 || pointers.size >= 2 || picture.hidden) return;
@@ -382,11 +403,11 @@
         const {focus, distance} = fingers();
         if (distance && gesture.distance) {
           gesture.moved = true;
-          zoom(gesture.scale * distance / gesture.distance, focus, gesture);
+          zoom(gesture.scale * distance / gesture.distance, focus, gesture, true);
         } else {
           const dx = focus.x - gesture.focus.x, dy = focus.y - gesture.focus.y;
           if (Math.hypot(dx, dy) > 6) gesture.moved = true;
-          if (gesture.moved && scale > 1) { x = gesture.x + dx; y = gesture.y + dy; redraw(); }
+          if (gesture.moved && scale > 1) { x = gesture.x + dx; y = gesture.y + dy; redraw(true); }
         }
       });
       function finish(event) {
@@ -405,7 +426,7 @@
         }
       }
       for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) on(plane, type, finish);
-      on(window, "resize", redraw);
+      on(window, "resize", () => redraw());
       on(window, "pagehide", () => dismiss(false));
       on(document, "visibilitychange", () => { if (document.hidden) dismiss(false); });
       on(document, "portfolio:navigation-start", () => dismiss(false));
