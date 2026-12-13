@@ -22,7 +22,9 @@
   const text = n => n?.textContent.trim().replace(/\s+/gu, " ") || "";
   const clamp = (value, max) => Math.max(-max, Math.min(max, value));
   function imageURL(image) {
-    const source = image.currentSrc || image.getAttribute("src");
+    // A visitor can advance to a detailed plate in the viewer before its
+    // inline counterpart has ever been close to the viewport.
+    const source = image.currentSrc || image.getAttribute("src") || image.dataset.refSrc;
     if (!source) return null;
     try {
       const url = new URL(source, image.baseURI);
@@ -210,8 +212,9 @@
         find("#pv-heading").textContent = data.title;
         find("#pv-instructions").textContent = copy[9];
         find(".pv-caption").textContent = data.note;
+        const source = imageURL(item.image);
         const credit = [...main.querySelectorAll("[data-ref-file]")].find(n =>
-          item.image.src.endsWith("/" + n.dataset.refFile));
+          source?.endsWith("/" + n.dataset.refFile));
         const attribution = find(".pv-attribution");
         attribution.textContent = credit?.dataset.refAttribution || "";
         attribution.hidden = !attribution.textContent;

@@ -417,6 +417,7 @@
     const context = {
       main, page,
       asset: filename => new URL("assets/references/" + filename, base).href,
+      deferImage(image, src) { image.dataset.refSrc = src; },
       on, cleanup, bindCopy, credits
     };
     function hide(node) {
@@ -455,10 +456,10 @@
       }
       body.setAttribute("data-portfolio-media", page);
       installed = true;
-      manageVideos(root);
+      manageMedia(root);
       fragment?.ready();
     }
-    function manageVideos(target) {
+    function manageMedia(target) {
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
       const connection = navigator.connection;
       const conserve = () => connection?.saveData || ["slow-2g","2g","3g"].includes(connection?.effectiveType);
@@ -484,17 +485,33 @@
           refresh(entry.target, state);
         }
       }, {threshold:[0,.1,.5]}) : null;
-      // A movie many screens down should not compete with the first photo.
-      // Each video reserves its final aspect ratio even before its poster.
-      const poster = video => {
-        if (video.dataset.refPoster && !video.poster && !video.readyState) video.poster = video.dataset.refPoster;
+      // Reserve dimensions, but let the active illustration arrive before
+      // fetching detailed plates and posters several screens further down.
+      const preview = node => {
+        if (node.dataset.refSrc) {
+          node.src = node.dataset.refSrc;
+          delete node.dataset.refSrc;
+        } else if (node.dataset.refPoster && !node.poster && !node.readyState) {
+          node.poster = node.dataset.refPoster;
+        }
       };
       const previews = observer ? new IntersectionObserver(entries => {
         for (const entry of entries) if (entry.isIntersecting) {
           previews.unobserve(entry.target);
-          if (alive) poster(entry.target);
+          if (alive) preview(entry.target);
         }
       }, {rootMargin:"460px 0px"}) : null;
+      const pictures = target.querySelectorAll("img[data-ref-src]");
+      for (const image of pictures) {
+        if (previews) previews.observe(image); else preview(image);
+      }
+      if (pictures.length) on(window, "beforeprint", () => {
+        for (const image of pictures) {
+          previews?.unobserve(image);
+          image.loading = "eager";
+          preview(image);
+        }
+      });
       for (const video of target.querySelectorAll("video[data-ref-video]")) {
         video.defaultMuted = video.muted = true; video.playsInline = true;
         const state = {visible:!observer, userPaused:false, systemPause:false}; states.set(video, state);
@@ -527,7 +544,7 @@
         });
         if (study) localizers.push(study);
         if (video.error) unavailable();
-        if (previews) previews.observe(video); else poster(video);
+        if (previews) previews.observe(video); else preview(video);
         observer?.observe(video); refresh(video, state);
       }
       const refreshAll = () => { for (const [video, state] of states) refresh(video, state); };

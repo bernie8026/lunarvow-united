@@ -141,7 +141,11 @@
       }
     };
 
-    for (const image of chapter.querySelectorAll("[data-stem-image]")) image.src = ctx.asset(image.getAttribute("data-stem-image"));
+    for (const image of chapter.querySelectorAll("[data-stem-image]")) {
+      const src = ctx.asset(image.dataset.stemImage);
+      if (image.loading === "lazy" && ctx.deferImage) ctx.deferImage(image, src);
+      else image.src = src;
+    }
     const video = chapter.querySelector("video");
     video.src = ctx.asset("drone-hover.mp4");
     video.dataset.refPoster = ctx.asset("drone-hover-poster.jpg");

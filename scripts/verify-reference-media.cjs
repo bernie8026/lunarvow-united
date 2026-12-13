@@ -44,6 +44,8 @@ window.__fixtureLanguage=lang=>{document.documentElement.lang=lang;document.disp
 const frame = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const mount = (page, name) => page.locator('[data-reference-media="' + name + '"]').waitFor();
 async function decoded(page, selector = 'main img') {
+  // Include the offscreen plates in checks of the complete printed chapter.
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
   await page.locator('[data-reference-media] img').evaluateAll(nodes => nodes.forEach(node => { node.loading = 'eager'; }));
   await page.waitForFunction(selector => [...document.querySelectorAll(selector)].filter(n => n.getClientRects().length).every(n => n.complete && n.naturalWidth > 0), selector);
 }
@@ -556,6 +558,30 @@ async function sectionsAfterLoad(page, base) {
   await page.setViewportSize({width:1440, height:1000});
 }
 
+async function deferredPlates(page, base) {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(base + 'stem.html', { waitUntil: 'load' });
+  await mount(page, 'stem');
+  const pictures = page.locator('[data-reference-media] img[data-stem-image]');
+  await pictures.first().evaluate(image => image.decode());
+  await frame(page);
+  const classroom = pictures.last();
+  const before = await classroom.boundingBox();
+  assert(before.y > 1160 && before.height > 0);
+  assert.equal(await classroom.getAttribute('src'), null, 'reserve space without starting an offscreen request');
+  await page.locator('[data-reference-media] .pv-launch').first().click();
+  const viewer = page.locator('dialog.pv-viewer[open]');
+  await viewer.locator('[data-pv="prev"]').click();
+  await viewer.locator('.pv-image[src$="tello-classroom.jpg"]').evaluate(node => node.decode());
+  assert((await viewer.locator('.pv-attribution').textContent()).includes('ZLEA'));
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({ state: 'detached' });
+  await classroom.scrollIntoViewIfNeeded();
+  await page.locator('[data-stem-image="tello-classroom.jpg"][src]').evaluate(node => node.decode());
+  assert(Math.abs((await classroom.boundingBox()).height - before.height) < 2);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+}
+
 async function recoveryNotices(page, base) {
   await page.setViewportSize({ width: 320, height: 480 });
   const attempts = [];
@@ -658,6 +684,7 @@ async function run() {
     await context.route('**/*', route => { const url = new URL(route.request().url()); if (url.origin === origin) return route.continue(); blocked.push(route.request().method() + ' ' + url.href); return route.abort('blockedbyclient'); });
     const page = await context.newPage(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
     await recoveryNotices(page, origin + prefix);
+    await deferredPlates(page, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
     await interruptedFilm(page, origin + prefix);
     for (const name of pages) {
