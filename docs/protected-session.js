@@ -9,6 +9,7 @@
   let checking = null, redirecting = false, clickSequence = 0;
   let heartbeatTimer = null, pageActive = true, lifecycleRevision = 0, pendingTarget = null;
   const endedMarker = "portfolio-protected-ended";
+  const recoveryKey = "portfolio-protected-recovery";
   const sessionCopy={
     'zh-HK':{checking:'正在檢查驗證狀態…',locked:'需要人機驗證',ended:'請重新載入頁面，再完成人機驗證。',reload:'重新載入',lock:'重新驗證'},
     en:{checking:'Checking verification…',locked:'Verification required',ended:'Reload this page to verify again.',reload:'Reload',lock:'Verify again'},
@@ -128,12 +129,11 @@
     };
     // No credentials are stored. This timestamp only prevents an automatic
     // reload loop if a host accidentally serves the wrong bootstrap document.
-    const key = "portfolio-protected-recovery";
     let recent = false;
     try {
-      const last = JSON.parse(sessionStorage.getItem(key) || "null");
+      const last = JSON.parse(sessionStorage.getItem(recoveryKey) || "null");
       recent = last?.path === destination.pathname && Date.now() - last.time < 10000;
-      sessionStorage.setItem(key, JSON.stringify({path:destination.pathname, time:Date.now()}));
+      sessionStorage.setItem(recoveryKey, JSON.stringify({path:destination.pathname, time:Date.now()}));
     } catch {}
     if (!recent) {
       // A busy tab may receive this notice only after the worker has taken
@@ -169,7 +169,7 @@
     button.textContent = sessionText().reload;
     button.style.cssText = "font:inherit;color:#070d18;background:#65ddff;border:0;padding:12px 24px;cursor:pointer";
     button.addEventListener("click", () => {
-      try { sessionStorage.removeItem(key); } catch {}
+      try { sessionStorage.removeItem(recoveryKey); } catch {}
       navigate();
     });
     panel.append(text, button);
@@ -187,7 +187,7 @@
       const check = ask("STATE").then(state => {
         if (!current()) return false;
         if (state.unlocked !== true) { returnToGate(); return false; }
-        try { sessionStorage.removeItem("portfolio-protected-recovery"); } catch {}
+        try { sessionStorage.removeItem(recoveryKey); } catch {}
         uncover();
         scheduleHeartbeat();
         return true;
@@ -323,5 +323,15 @@
   if (document.readyState === "interactive" && !window.PORTFOLIO_PAGES?.register) {
     document.addEventListener("DOMContentLoaded", registerLockButton, {once:true});
   } else registerLockButton();
+  // Firefox can restore fields across both reloads through the gate, even
+  // after Back. Use the existing return marker once, before the first check
+  // removes it. Keep normal refresh, chapter navigation and visibility alone.
+  try {
+    const form = document.querySelector("form#contact-form:not([action])");
+    if (form) {
+      const last = JSON.parse(sessionStorage.getItem(recoveryKey) || "null");
+      if (last?.path === location.pathname && Number.isFinite(last.time)) form.reset();
+    }
+  } catch {} // An unavailable form or storage must never prevent verification.
   verify(true);
 })();
