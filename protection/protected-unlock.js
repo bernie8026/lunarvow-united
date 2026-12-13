@@ -40,7 +40,8 @@
       locale: 'zh-tw', title: '個人作品集', intro: '攝影、網頁設計與 STEM 創作', heading: '人機驗證',
       footer: '由 Cloudflare Turnstile 提供驗證', retry: '重新驗證', preparing: '正在準備驗證…',
       ready: '驗證成功後，頁面會自動開啟。', ended: '上次驗證已失效，請重新驗證。', expired: '驗證已過期，請再試一次。',
-      rejected: '未能通過驗證，請再試一次。', limited: '驗證次數太頻密，請稍候一分鐘再試。',
+      rejected: '未能通過驗證，請再試一次。', limited: '驗證次數太頻密，請稍候再試。',
+      retryReady: '可以重新驗證。',
       unavailable: '未能載入驗證服務。請檢查網絡連線，並允許載入 Cloudflare Turnstile。',
       failed: '未能開啟作品集，請檢查網絡連線後再試。', unsupported: '請使用支援 JavaScript 同安全連線嘅新版瀏覽器。',
       authenticating: '正在核實驗證結果…', downloading: '正在下載加密作品集…', decrypting: '正在解密作品集…',
@@ -52,7 +53,8 @@
       locale: 'en', title: 'Portfolio', intro: 'Photography, web design and STEM projects', heading: 'Verify you’re human',
       footer: 'Verification by Cloudflare Turnstile', retry: 'Try again', preparing: 'Preparing verification…',
       ready: 'Your page will open automatically after verification.', ended: 'Please verify again to return to this page.', expired: 'Verification expired. Please try again.',
-      rejected: 'Verification failed. Please try again.', limited: 'Too many attempts. Please wait a minute and try again.',
+      rejected: 'Verification failed. Please try again.', limited: 'Too many attempts. Please wait a moment.',
+      retryReady: 'You can try again now.',
       unavailable: 'Verification is unavailable. Check your connection and allow Cloudflare Turnstile to load.',
       failed: 'Could not open the portfolio. Check your connection and try again.', unsupported: 'Use a current browser with JavaScript and a secure connection.',
       authenticating: 'Checking your verification…', downloading: 'Downloading the encrypted portfolio…', decrypting: 'Decrypting the portfolio…',
@@ -64,7 +66,8 @@
       locale: 'zh-cn', title: '个人作品集', intro: '摄影、网页设计与 STEM 创作', heading: '人机验证',
       footer: '由 Cloudflare Turnstile 提供验证', retry: '重新验证', preparing: '正在准备验证…',
       ready: '验证成功后，页面会自动打开。', ended: '上次验证已失效，请重新验证。', expired: '验证已过期，请重试。',
-      rejected: '未能通过验证，请重试。', limited: '验证次数过多，请稍等一分钟后重试。',
+      rejected: '未能通过验证，请重试。', limited: '验证次数过多，请稍后再试。',
+      retryReady: '现在可以重新验证了。',
       unavailable: '无法加载验证服务。请检查网络连接，并允许加载 Cloudflare Turnstile。',
       failed: '无法打开作品集，请检查网络连接后重试。', unsupported: '请使用支持 JavaScript 和安全连接的新版浏览器。',
       authenticating: '正在核实验证结果…', downloading: '正在下载加密作品集…', decrypting: '正在解密作品集…',
@@ -76,7 +79,8 @@
       locale: 'ja', title: 'ポートフォリオ', intro: '写真・ウェブデザイン・STEM 作品', heading: '人間であることを確認',
       footer: 'Cloudflare Turnstile による検証', retry: 'もう一度試す', preparing: '確認を準備しています…',
       ready: '確認が完了するとページが自動で開きます。', ended: 'ページに戻るには、もう一度確認してください。', expired: '確認の有効期限が切れました。もう一度お試しください。',
-      rejected: '確認に失敗しました。もう一度お試しください。', limited: '試行回数が多すぎます。1分後にもう一度お試しください。',
+      rejected: '確認に失敗しました。もう一度お試しください。', limited: '試行回数が多すぎます。しばらくお待ちください。',
+      retryReady: 'もう一度お試しいただけます。',
       unavailable: '確認サービスを読み込めません。接続を確認し、Cloudflare Turnstile の読み込みを許可してください。',
       failed: 'ページを開けません。接続を確認して、もう一度お試しください。', unsupported: 'JavaScript と安全な接続に対応した最新のブラウザをご利用ください。',
       authenticating: '確認結果を照合しています…', downloading: '暗号化されたデータを受信しています…', decrypting: 'データを復号しています…',
@@ -88,7 +92,8 @@
       locale: 'ko', title: '포트폴리오', intro: '사진, 웹 디자인 및 STEM 프로젝트', heading: '사람인지 확인합니다',
       footer: 'Cloudflare Turnstile 제공', retry: '다시 시도', preparing: '인증 준비 중…',
       ready: '인증이 완료되면 페이지가 자동으로 열립니다.', ended: '이 페이지로 돌아가려면 다시 인증해 주세요.', expired: '인증이 만료되었습니다. 다시 시도해 주세요.',
-      rejected: '인증에 실패했습니다. 다시 시도해 주세요.', limited: '시도 횟수가 너무 많습니다. 1분 후 다시 시도해 주세요.',
+      rejected: '인증에 실패했습니다. 다시 시도해 주세요.', limited: '시도 횟수가 너무 많습니다. 잠시 기다려 주세요.',
+      retryReady: '이제 다시 시도할 수 있습니다.',
       unavailable: '인증 서비스를 불러올 수 없습니다. 네트워크 연결을 확인하고 Cloudflare Turnstile을 허용해 주세요.',
       failed: '포트폴리오를 열 수 없습니다. 연결을 확인하고 다시 시도해 주세요.', unsupported: 'JavaScript와 보안 연결을 지원하는 최신 브라우저를 사용해 주세요.',
       authenticating: '인증 결과 확인 중…', downloading: '암호화된 포트폴리오 다운로드 중…', decrypting: '포트폴리오 복호화 중…',
@@ -100,7 +105,8 @@
       locale: 'th', title: 'แฟ้มผลงาน', intro: 'ภาพถ่าย การออกแบบเว็บ และโครงการ STEM', heading: 'ยืนยันว่าคุณเป็นมนุษย์',
       footer: 'ตรวจสอบโดย Cloudflare Turnstile', retry: 'ลองอีกครั้ง', preparing: 'กำลังเตรียมการยืนยัน…',
       ready: 'หน้าเว็บจะเปิดโดยอัตโนมัติเมื่อยืนยันสำเร็จ', ended: 'โปรดยืนยันอีกครั้งเพื่อกลับไปยังหน้านี้', expired: 'การยืนยันหมดอายุ โปรดลองอีกครั้ง',
-      rejected: 'การยืนยันไม่สำเร็จ โปรดลองอีกครั้ง', limited: 'ลองหลายครั้งเกินไป โปรดรอหนึ่งนาทีแล้วลองอีกครั้ง',
+      rejected: 'การยืนยันไม่สำเร็จ โปรดลองอีกครั้ง', limited: 'ลองหลายครั้งเกินไป โปรดรอสักครู่',
+      retryReady: 'คุณลองอีกครั้งได้แล้ว',
       unavailable: 'โหลดบริการยืนยันไม่ได้ โปรดตรวจสอบการเชื่อมต่อและอนุญาตให้โหลด Cloudflare Turnstile',
       failed: 'เปิดแฟ้มผลงานไม่ได้ โปรดตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง', unsupported: 'โปรดใช้เบราว์เซอร์รุ่นใหม่ที่รองรับ JavaScript และการเชื่อมต่อที่ปลอดภัย',
       authenticating: 'กำลังตรวจสอบผลการยืนยัน…', downloading: 'กำลังดาวน์โหลดแฟ้มผลงานที่เข้ารหัส…', decrypting: 'กำลังถอดรหัส…',
@@ -112,7 +118,8 @@
       locale: 'ru', title: 'Портфолио', intro: 'Фотография, веб-дизайн и проекты STEM', heading: 'Проверка',
       footer: 'Проверка от Cloudflare Turnstile', retry: 'Повторить', preparing: 'Подготовка проверки…',
       ready: 'Подтвердите, что вы человек. Страница откроется автоматически.', ended: 'Чтобы вернуться на страницу, пройдите проверку ещё раз.', expired: 'Время проверки истекло. Попробуйте ещё раз.',
-      rejected: 'Проверка не пройдена. Попробуйте ещё раз.', limited: 'Слишком много попыток. Повторите через минуту.',
+      rejected: 'Проверка не пройдена. Попробуйте ещё раз.', limited: 'Слишком много попыток. Немного подождите.',
+      retryReady: 'Теперь можно повторить проверку.',
       unavailable: 'Проверка недоступна. Проверьте соединение и разрешите загрузку Cloudflare Turnstile.',
       failed: 'Не удалось открыть портфолио. Проверьте соединение и повторите попытку.', unsupported: 'Используйте современный браузер с JavaScript и защищённым соединением.',
       authenticating: 'Проверяем результат…', downloading: 'Загружаем зашифрованное портфолио…', decrypting: 'Расшифровываем данные…',
@@ -135,6 +142,7 @@
   let lastTrack = '';
   let widget, config, widgetSize, apiPromise, helpTimer;
   let attempt = 0, widgetRevision = 0;
+  let retryAt = 0, retryTimer;
   function renderLoading() {
     if(!loading)return;
     const text=dictionary[language];
@@ -187,6 +195,7 @@
     });
     if (status.textContent !== text[state]) status.textContent = text[state];
     status.dataset.kind = kind;
+    if (retryAt) updateWait();
     renderLoading();
     languageButtons.forEach(button => button.setAttribute("aria-pressed",String(button.dataset.gateLanguage === language)));
   }
@@ -403,7 +412,15 @@
       if(response.status>=500||!reply||typeof reply!=='object')throw new Error('Authentication service unavailable');
       if(!response.ok||reply.ok!==true){
         const error=new Error('Access denied');
-        error.accessCode=reply.code;throw error;
+        error.accessCode = reply.code;
+        if (response.status === 429 && reply.code === "rate_limited") {
+          // The verification service reports the remaining part of its
+          // one-minute window. A missing or invalid delay adds no wait.
+          const header = response.headers.get("Retry-After");
+          const seconds = reply.retryAfterSeconds ?? (/^[1-9]\d?$/.test(header) ? Number(header) : 0);
+          if (Number.isInteger(seconds) && seconds > 0 && seconds <= 60) error.retryAfterSeconds = seconds;
+        }
+        throw error;
       }
       return reply;
     }catch(error){
@@ -454,7 +471,7 @@
       const message = error.accessCode === 'verification_failed' ? 'rejected'
         : error.accessCode === 'rate_limited' ? 'limited'
         : state === 'authenticating' ? 'unavailable' : 'failed';
-      fail(message);
+      fail(message, error.retryAfterSeconds);
     }
   }
 
@@ -506,8 +523,39 @@
     challenge.hidden = true;
   }
 
-  function fail(message) {
+  function clearWait() {
+    clearTimeout(retryTimer);
+    retryAt = 0;
+    retry.removeAttribute('aria-disabled');
+    retry.removeAttribute('aria-label');
+  }
+
+  // Keep the button focusable with a stable accessible name. The live
+  // status announces the start and end, never every tick.
+  function updateWait() {
+    if (!retryAt) return;
+    clearTimeout(retryTimer);
+    const left = retryAt - Date.now();
+    if (left <= 0 || left > 60000) {
+      // The shorter ready message and label must not pull the button
+      // away from a finger or pointer as it becomes available.
+      panel.style.setProperty('--wait-notice', status.offsetHeight + 'px');
+      panel.style.setProperty('--wait-button', retry.offsetHeight + 'px');
+      clearWait();
+      setStatus('retryReady');
+      return;
+    }
+    const seconds = Math.ceil(left / 1000);
+    const label = dictionary[language].retry;
+    retry.setAttribute('aria-disabled', 'true');
+    retry.setAttribute('aria-label', label);
+    retry.textContent = label + ' · ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    retryTimer = setTimeout(updateWait, left - (seconds - 1) * 1000);
+  }
+
+  function fail(message, retryAfterSeconds) {
     clearWidget();
+    if (message === 'limited' && retryAfterSeconds) retryAt = Date.now() + retryAfterSeconds * 1000;
     retry.hidden = message === 'unsupported';
     setStatus(message, true);
     if (!retry.hidden) {
@@ -714,6 +762,7 @@
 
   async function initialise() {
     const generation = ++attempt;
+    clearWait();
     clearWidget();
     retry.hidden = true;
     setStatus('preparing');
@@ -752,7 +801,7 @@
     initialise();
   }
   retry.addEventListener('click', () => {
-    if (!busy && !retry.hidden) restartVerification();
+    if (!busy && !retry.hidden && Date.now() >= retryAt) restartVerification();
   });
   reload?.addEventListener('click', () => {
     if (!busy && !reload.disabled && widget !== undefined) restartVerification();

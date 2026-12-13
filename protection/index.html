@@ -281,7 +281,16 @@ body[data-protected-gate] {
   color: #fff;
   font-weight: 550;
 }
-.verification-retry:hover:enabled { background: #8b0b21; }
+.gate-form[data-state="retryReady"] .gate-status { min-height: var(--wait-notice); }
+.gate-form[data-state="retryReady"] .verification-retry { min-height: var(--wait-button); }
+.verification-retry[aria-disabled="true"] {
+  cursor: wait;
+  color: inherit;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
+  font-variant-numeric: tabular-nums;
+}
+.verification-retry:hover:not([aria-disabled="true"]) { background: #8b0b21; }
 [data-protected-gate] noscript { max-width: 90%; margin: auto; padding: .8rem 1.2rem; border-radius: 1rem; background: #fff4f5; }
 
 /* Keep a scrolled verification form from anchoring the next document. */
@@ -481,7 +490,7 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   .gate-form { box-shadow: inset 0 0 0 1px #ffffff38, 0 18px 64px #06040644; }
   .gate-status[data-kind="error"] { color: #ffabb6; }
   .verification-retry { color: #201318; }
-  .verification-retry:hover:enabled { background: #ffadba; }
+  .verification-retry:hover:not([aria-disabled="true"]) { background: #ffadba; }
   .gate-loading-progress { background: #47474c; }
   .gate-loading-orbit img { filter: brightness(0) invert(1); }
   .gate-form[data-state="preparing"] .gate-slot { background: #ffffff0e; }
