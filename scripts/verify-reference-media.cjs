@@ -321,6 +321,42 @@ async function zoomedPhotography(browser, base) {
     await touch('touchStart', to, {...from, id:2});
     await touch('touchEnd');
     assert.equal(await slider.inputValue(), '50', 'a second finger cancels the unfinished adjustment');
+
+    // Measure before Playwright has a chance to scroll a button into view.
+    const viewer = page.locator('dialog.pv-viewer[open]');
+    const available = async () => {
+      await frame(page);
+      assert(await viewer.locator('[data-pv="close"]').isVisible());
+      const clipped = await viewer.locator('button[data-pv]:visible').evaluateAll(buttons => {
+        const v = visualViewport;
+        return buttons.filter(button => {
+          const r = button.getBoundingClientRect();
+          return r.left < v.offsetLeft - 1 || r.top < v.offsetTop - 1 ||
+            r.right > v.offsetLeft + v.width + 1 || r.bottom > v.offsetTop + v.height + 1 ||
+            !button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }).map(button => button.dataset.pv);
+      });
+      assert.deepEqual(clipped, [], 'viewer controls fit the visible screen without panning');
+    };
+    await position(photo);
+    await setZoom(2);
+    await page.locator('[data-ref-photo-slide]:visible .pv-launch').evaluate(button => button.click());
+    await viewer.locator('img.pv-image').evaluate(image => image.decode());
+    await available();
+    await viewer.locator('[data-pv="plus"]').evaluate(button => button.click());
+    await viewer.locator('[data-pv="overview"]').evaluate(button => button.click());
+    await page.setViewportSize({width:844, height:390});
+    await setZoom(4);
+    await available();
+    await page.keyboard.press('Escape');
+    await viewer.locator('[data-pv="reset"]').waitFor();
+    await available();
+    assert.equal(await viewer.locator('[data-pv="reset"]').textContent(), '150%', 'image zoom survives page zoom');
+    await setZoom(1);
+    await available();
+    await page.keyboard.press('Escape');
+    await viewer.waitFor({state:'detached'});
+    assert(await page.locator('.pv-launch:focus').count(), 'focus returns to the chosen image');
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 }

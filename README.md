@@ -198,6 +198,9 @@ Home or End to focus an image and Enter to select it. Going back or selecting
 the current image preserves magnification and position. The overview keeps
 the focused thumbnail in view when you rotate the screen or resize the
 window. Scrolling manually pauses this until you navigate by keyboard again.
+On a phone, you can open an image after zooming the page. The viewer fits
+the visible screen as you pan or rotate the phone. Its zoom buttons adjust
+the image independently, so closing the viewer keeps your page zoom.
 
 The service worker recognises a specific version of `assets/navigation.js`.
 For that version, it inserts new styles in cascade order before activation,
