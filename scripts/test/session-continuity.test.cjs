@@ -115,7 +115,7 @@ async function session({ idleAfter = 30000, initiallyHidden = false, readyState 
   await flush();
   return {
     document, window, serviceWorker, storage, messages, navigation, replayed, classes, footer, timers,
-    advance, flush, worker, emit,
+    advance, flush, worker, emit, location,
     async click(href) {
       const link = new Element();
       link.href = new URL(href, location.href).href;
@@ -167,6 +167,25 @@ test('a page opened in the background stays covered until its first visible veri
   assert.equal(page.classes.has('portfolio-session-checking'), false);
   assert.equal(page.heartbeatCount(), 1);
 });
+
+test('only committed chapter filenames go to the worker, without a URL, query, fragment or saved history', async () => {
+  const page = await session();
+  const packets = [], timers = page.heartbeatCount();
+  page.serviceWorker.controller.postMessage = msg => packets.push({...msg});
+  const visit = target => {
+    page.location.href = new URL(target,origin+base).href;
+    page.emit('document','portfolio:navigated',{detail:{to:'unused.html'}});
+  };
+  visit('photography.html?lang=en&example=unsaved#sample');
+  visit('lunarvow/index.html');
+  visit('https://other.test/stem.html');
+  visit('assets/exhibit.bin');
+  visit('./');
+  assert.deepEqual(packets,[{type:'CHAPTER', name:'photography.html'}, {type:'CHAPTER', name:'index.html'}]);
+  assert.equal(page.storage.size,0);
+  assert.equal(page.heartbeatCount(),timers);
+});
+
 
 test('foreground reading checks STATE every 15 seconds and preserves ordinary navigation beyond idle timeout', async () => {
   const page = await session();

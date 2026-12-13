@@ -200,6 +200,16 @@
     });
   }, true);
 
+  // A suspended tab may have to return to the gate without running page code.
+  // Send only the committed chapter. The worker validates the name against
+  // the public entry points and discards it with the session.
+  document.addEventListener("portfolio:navigated", () => {
+    if (redirecting || !scoped(location)) return;
+    const name = location.pathname.slice(base.pathname.length) || "index.html";
+    if (!/^[a-z]+\.html$/.test(name)) return;
+    try { controller()?.postMessage({type:"CHAPTER", name}); } catch {}
+  });
+
   window.addEventListener("popstate", event => {
     if (replayed.has(event)) return;
     event.stopImmediatePropagation();

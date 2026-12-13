@@ -19,6 +19,33 @@ const shells = new Set([
   "skills.html", "projects.html", "photography.html", "equipment.html", "stem.html", "contact.html", "sitemap.html", "404.html", "unlock.html"
 ]);
 let files = null;
+let chapters = new Map();
+
+function isChapter(path) {
+  return shells.has(path) && path !== "404.html" && path !== "unlock.html";
+}
+
+// A frozen window cannot reply to LOCKED. Its Client.url can still name the
+// first document, even after a change of chapter. Remember only a public
+// filename for the originating window. Never accept a URL or a client ID.
+function noteChapter(event) {
+  const client = event.source, name = event.data.name;
+  if (!files || event.origin !== base.origin || client?.type !== "window" ||
+      !client.id || !inScope(client) || !isChapter(name) || !files.has(name)) return;
+  if (!isChapter(pathFor(new URL(client.url)))) return;
+  chapters.delete(client.id);
+  chapters.set(client.id, name);
+  if (chapters.size > 64) chapters.delete(chapters.keys().next().value);
+}
+
+function gateLocation(client, name) {
+  const current = new URL(client.url), path = pathFor(current);
+  if (!name || !isChapter(path) || name === path) return client.url;
+  const next = new URL(name, base);
+  // Preserve the site's language selector, never a previous chapter's fragment.
+  if (/^\?lang=(?:zh-HK|zh-CN|en|ja|ko|th|ru)$/.test(current.search)) next.search = current.search;
+  return next.href;
+}
 
 function validPath(path) {
   return typeof path === "string" && path.length > 0 && path.length < 2048 &&
@@ -63,6 +90,8 @@ function receiveFiles(entries) {
 }
 
 async function closeClients(port, requester) {
+  const lastChapter = chapters;
+  chapters = new Map();
   // Capture the old documents before acknowledging the lock. A replacement
   // page may already be displaying a new challenge by the time we check back.
   const windows = async () =>
@@ -105,7 +134,7 @@ async function closeClients(port, requester) {
       try {
         const client = await self.clients.get(previous.id);
         if (!returning.has(previous.id) && inScope(client)) {
-          navigations.push(client.navigate(client.url).catch(() => {}));
+          navigations.push(client.navigate(gateLocation(client, lastChapter.get(previous.id))).catch(() => {}));
         }
       } catch {}
     }));
@@ -118,7 +147,10 @@ self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
   const port = event.ports?.[0];
-  if (!port) return;
+  if (!port) {
+    if (event.data?.type === "CHAPTER") noteChapter(event);
+    return;
+  }
   event.waitUntil((async () => {
     try {
       if (!await trustedSource(event)) { port.postMessage({ok:false, error:"Untrusted client"}); return; }
@@ -126,6 +158,7 @@ self.addEventListener("message", event => {
       if (message?.type === "STATE") port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true});
       else if (message?.type === "UNLOCK") {
         const next = receiveFiles(message.files);
+        chapters.clear();
         files = next;
         port.postMessage({ok:true});
       } else if (message?.type === "LOCK") {
@@ -412,7 +445,7 @@ async function handle(request, path) {
       // Other chapters never download the simulator just to display a loader.
       const workshop = path === "stem.html";
       const skills = path === "skills.html";
-      const portfolio = shells.has(path) && path !== "404.html" && path !== "unlock.html";
+      const portfolio = isChapter(path);
       const chapters = ["experience.html","education.html","projects.html","contact.html"].includes(path);
       const film = ["photography.html","equipment.html","stem.html"].includes(path);
       const pictures = film || ["index.html","experience.html","education.html","projects.html"].includes(path);

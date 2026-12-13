@@ -358,8 +358,12 @@ documents cover their content before returning to the gate. A one-use
 message port acknowledges each navigation so a slow connection does not
 trigger another reload. The worker still accepts replies while it checks
 which original windows remain open. This avoids sending a busy tab back to
-its first chapter when the browser reports an old URL. Unresponsive tabs
-and older clients retain the same forced-navigation fallback.
+its first chapter when the browser reports an old URL. A frozen window
+cannot reply, so the worker can return it to the most recent chapter after
+a soft navigation. Only the current public chapter filename is kept per
+window in memory, for up to 64 windows. The worker discards the mapping
+on lock, archive replacement or shutdown. The fallback still runs for
+unresponsive windows and older clients.
 
 Installing a new version of the service worker can require a fresh human
 check in open tabs. The replacement worker starts with empty memory. The
