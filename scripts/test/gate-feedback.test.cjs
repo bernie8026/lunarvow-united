@@ -45,11 +45,14 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
   const names = ['verification-panel', 'verification-retry', 'gate-challenge', 'gate-status',
     'gate-loading', 'gate-loading-title', 'gate-loading-status', 'gate-loading-amount', 'gate-loading-progress', 'gate-loading-steps'];
   const elements = Object.fromEntries(names.map(name => [name, element()]));
+  const reload = elements['verification-reload'] = element({ disabled: true, dataset: { gateCopy: 'reload' } });
+  const helpTimers = [];
   if (artwork) elements['gate-poster'] = Object.assign(new EventTarget(), {
     src:'', naturalWidth:0, complete:false,
     hasAttribute(name) { return name === 'src' && !!this.src; },
   });
   const copies = ['title', 'heading', 'intro', 'footer', 'retry'].map(gateCopy => element({ dataset: { gateCopy } }));
+  copies.push(reload);
   const buttons = Object.keys(languages).map(gateLanguage => element({ dataset: { gateLanguage } }));
   const stages = Array.from({ length: 5 }, () => element());
   const location = new URL(base + page + '?lang=' + language + hash);
@@ -107,14 +110,27 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
       return verify ? verify() : response(200, grant);
     },
     requestAnimationFrame: fn => setImmediate(fn), MessageChannel, URL, URLSearchParams, DecompressionStream,
-    AbortController, Uint8Array, ArrayBuffer, TextDecoder, TextEncoder, Response, Blob, DOMException, atob, btoa, clearTimeout,
-    setTimeout: stallRegistration ? fn => { queueMicrotask(fn); } : setTimeout,
+    AbortController, Uint8Array, ArrayBuffer, TextDecoder, TextEncoder, Response, Blob, DOMException, atob, btoa,
+    setTimeout(fn, delay) {
+      if (delay === 20000) {
+        const timer = { run: fn, cancelled: false };
+        helpTimers.push(timer);
+        return timer;
+      }
+      if (stallRegistration) return queueMicrotask(fn);
+      return setTimeout(fn, delay);
+    },
+    clearTimeout(timer) {
+      if (helpTimers.includes(timer)) timer.cancelled = true;
+      else clearTimeout(timer);
+    },
   };
   vm.runInNewContext(source, context, { filename: 'protected-unlock.js' });
   const flush = async () => { for (let i = 0; i < 12; i++) await new Promise(setImmediate); };
   await flush();
   return {
     elements, copies, buttons, stages, context, flush, storage, scripts, messages, widgets, requests, navigations, registration,
+    reload, helpTimers,
     status: () => elements['gate-status'].textContent,
     phase: () => elements['gate-loading'].dataset.phase,
     retry: () => elements['verification-retry'].handlers.click(),
@@ -590,6 +606,77 @@ test('seven languages update the widget, retry and status text without reusing o
   for (const language of ['constructor', 'toString', '__proto__', 'invalid']) {
     assert.equal((await gate({language})).context.document.documentElement.lang, 'zh-HK');
   }
+});
+
+test('help for a silent widget only restarts verification on an explicit request', async () => {
+  const view = await gate({ page: 'skills.html', hash: '#detail' });
+  const initial = view.context.location.href;
+  const timer = view.helpTimers[0];
+  assert.equal(view.reload.disabled, true);
+  view.reload.handlers.click();
+  assert.equal(view.helpTimers.length, 1);
+  timer.run();
+  assert.equal(view.reload.disabled, false);
+  assert.equal(view.error(), false);
+  assert.equal(view.elements['verification-retry'].hidden, true);
+  assert.equal(view.widgets.length, 1);
+  assert.equal(view.requests.length, 1);
+  view.reload.handlers.click();
+  view.reload.handlers.click();
+  assert(timer.cancelled);
+  assert(view.reload.disabled);
+  await view.flush();
+  assert.equal(view.widgets.length, 2);
+  assert.equal(view.context.location.href, initial);
+  assert.deepEqual(view.requests.map(r => r.method), ['GET', 'GET']);
+  timer.run();
+  view.widgets[0].callback('obsolete');
+  view.widgets[0]['error-callback']('300005');
+  assert(view.reload.disabled);
+  assert.equal(view.error(), false);
+  view.complete();
+  await until(() => view.navigations.length);
+  assert.deepEqual(view.navigations, [initial]);
+  assert.equal(view.requests.filter(r => r.method === 'POST').length, 1);
+});
+
+test('a slow visitor can finish the original check and help stays hidden during the exchange', async () => {
+  let reply;
+  const view = await gate({ verify: () => new Promise(resolve => { reply = resolve; }) });
+  const timer = view.helpTimers[0];
+  timer.run();
+  assert.equal(view.reload.disabled, false);
+  view.complete();
+  assert(view.reload.disabled && timer.cancelled);
+  timer.run();
+  view.reload.handlers.click();
+  assert(view.reload.disabled);
+  assert.equal(view.widgets.length, 1);
+  assert.equal(view.requests.length, 2);
+  reply(response(200, grant));
+  await until(() => view.navigations.length);
+  assert.equal(view.messages.filter(m => m.type === 'UNLOCK').length, 1);
+});
+
+test('all seven help labels follow the current widget and disappear on provider errors', async () => {
+  const view = await gate();
+  const labels = new Set();
+  for (const button of view.buttons) {
+    const old = view.helpTimers.at(-1);
+    button.handlers.click();
+    assert(old.cancelled);
+    old.run();
+    assert(view.reload.disabled);
+    view.helpTimers.at(-1).run();
+    assert(!view.reload.disabled && view.reload.textContent.trim());
+    labels.add(view.reload.textContent);
+  }
+  assert.equal(labels.size, 7);
+  view.widgets.at(-1)['expired-callback']();
+  assert.equal(view.elements['verification-retry'].hidden, false);
+  assert(view.reload.disabled && view.helpTimers.at(-1).cancelled);
+  view.reload.handlers.click();
+  assert.equal(view.requests.length, 1);
 });
 
 test('a denied history update still changes the panel and the active check together', async () => {
