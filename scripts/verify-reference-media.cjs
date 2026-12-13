@@ -310,11 +310,43 @@ async function photoInteractions(page) {
 
 async function stemInteractions(page) {
   const root = page.locator('[data-reference-media="stem"]');
+  const points = root.locator('.ref-stem-point');
+  assert.equal(await points.count(), 4);
   for (const index of [1, 3, 0, 2]) {
     await root.locator('[data-stem-part="' + index + '"]').click();
     assert.equal(await root.locator('[data-stem-part][aria-pressed="true"]').count(), 1);
     assert.equal(await root.locator('[data-stem-marker][data-active="true"]').getAttribute('data-stem-marker'), String(index));
+    assert.equal(await points.nth(index).getAttribute('tabindex'), '0');
   }
+  const original = page.viewportSize();
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 800 });
+    const targets = await points.evaluateAll(nodes => nodes.map(node => {
+      const rect = node.getBoundingClientRect();
+      const name = node.getAttribute('aria-labelledby').split(' ').map(id => document.getElementById(id).textContent).join(' ');
+      return { left: rect.left, top: rect.top, w: rect.width, h: rect.height, name };
+    }));
+    for (const [i, a] of targets.entries()) {
+      assert(a.w >= 44 && a.h >= 44 && a.name.startsWith('0' + (i + 1) + ' ') && a.name.length > 4);
+      for (const b of targets.slice(i + 1)) {
+        assert(Math.abs(a.left - b.left) >= 43.9 || Math.abs(a.top - b.top) >= 43.9, 'distinct touch targets');
+      }
+    }
+    await points.last().click();
+    const selected = root.locator('[data-stem-part="3"][aria-pressed="true"] .ref-stem-part-copy');
+    assert(await selected.isVisible());
+    const rect = await selected.boundingBox();
+    assert(rect.y < page.viewportSize().height && rect.y + rect.height > 0);
+    assert.equal(await page.locator('.pv-viewer').count(), 0);
+    await points.last().focus();
+    for (const [key, index] of [['ArrowRight', 0], ['ArrowUp', 3], ['Home', 0], ['ArrowDown', 1], ['End', 3]]) {
+      await page.keyboard.press(key);
+      assert(await points.nth(index).evaluate(node => node === document.activeElement && node.getAttribute('aria-pressed') === 'true'));
+      assert.equal(await root.locator('.ref-stem-point[tabindex="0"]').count(), 1);
+      assert.equal(await root.locator('[data-stem-part][aria-pressed="true"]').getAttribute('data-stem-part'), String(index));
+    }
+  }
+  await page.setViewportSize(original);
   assert.equal(await root.locator('svg').count(), 0, 'new STEM uses actual photographs and footage');
 }
 

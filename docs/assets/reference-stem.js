@@ -27,6 +27,22 @@
         @media(max-width:900px){.ref-stem-hero-grid,.ref-stem-hardware-grid,.ref-stem-lab-grid{grid-template-columns:1fr}.ref-stem-section-head{grid-template-columns:1fr;gap:18px}.ref-stem-hero-title{max-width:680px}.ref-stem-parts{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}.ref-stem-lab-figure{order:2}}
         @media(max-width:540px){.ref-stem .ref-stem-hero-title{font-size:clamp(38px,10vw,55px)}.ref-stem-product figcaption{padding:13px 16px}.ref-stem-marker{width:29px;height:29px;font-size:10px}.ref-stem-parts{grid-template-columns:1fr}.ref-stem-part{padding:15px 0}.ref-stem-part-copy{font-size:12px}.ref-stem-tags{margin-top:22px}.ref-stem-flight figcaption{font-size:11px;gap:6px}}
         @media(prefers-reduced-motion:reduce){.ref-stem-marker{transition:none}}
+        .ref-stem-hardware-photo button.ref-stem-point {
+          position:absolute;left:var(--marker-x);top:var(--marker-y);transform:translate(-50%,-50%);
+          width:44px;height:44px;display:grid;place-items:center;box-sizing:border-box;border-radius:50%;
+          margin:0;padding:0;border:0;background:transparent;cursor:pointer;touch-action:manipulation;
+        }
+        .ref-stem-hardware-photo .ref-stem-point .ref-stem-marker {
+          position:static;transform:none;pointer-events:none;min-width:min(2rem,40px);min-height:min(2rem,40px);
+        }
+        .ref-stem-hardware-photo .ref-stem-point:focus-visible {
+          outline:3px solid #fff;outline-offset:1px;box-shadow:0 0 0 6px #07111f;z-index:2;
+        }
+        @media(hover:hover){.ref-stem-point:hover .ref-stem-marker{outline:2px solid #fff;outline-offset:2px}}
+        @media(forced-colors:active){
+          .ref-stem-hardware-photo .ref-stem-point:focus-visible{outline:3px solid Highlight}
+          .ref-stem-point[aria-pressed=true] .ref-stem-marker{border:3px solid Highlight}
+        }
       </style>
       <header class="ref-hero">
         <p class="ref-eyebrow">08 / AEROVATE — STEM STUDIES</p>
@@ -51,10 +67,12 @@
           <figure class="ref-figure">
             <div class="ref-stem-hardware-photo">
               <img data-stem-image="drone-components.jpg" data-ref-alt="componentsAlt" width="1280" height="960" loading="lazy" decoding="async">
-              <span class="ref-stem-marker" data-stem-marker="0" data-active="true" style="--marker-x:50%;--marker-y:51%" aria-hidden="true">01</span>
-              <span class="ref-stem-marker" data-stem-marker="1" style="--marker-x:23%;--marker-y:23%" aria-hidden="true">02</span>
-              <span class="ref-stem-marker" data-stem-marker="2" style="--marker-x:49%;--marker-y:31%" aria-hidden="true">03</span>
-              <span class="ref-stem-marker" data-stem-marker="3" style="--marker-x:54%;--marker-y:72%" aria-hidden="true">04</span>
+              <div role="group" aria-labelledby="ref-stem-hardware-title">
+                <button type="button" class="ref-stem-point" style="--marker-x:50%;--marker-y:51%"><span class="ref-stem-marker" data-stem-marker="0">01</span></button>
+                <button type="button" class="ref-stem-point" style="--marker-x:23%;--marker-y:23%"><span class="ref-stem-marker" data-stem-marker="1">02</span></button>
+                <button type="button" class="ref-stem-point" style="--marker-x:49%;--marker-y:min(31%,calc(51% - 44px))"><span class="ref-stem-marker" data-stem-marker="2">03</span></button>
+                <button type="button" class="ref-stem-point" style="--marker-x:54%;--marker-y:max(72%,calc(51% + 44px))"><span class="ref-stem-marker" data-stem-marker="3">04</span></button>
+              </div>
             </div>
             <figcaption class="ref-stem-photo-caption" data-ref-copy="componentsCaption"></figcaption>
           </figure>
@@ -152,13 +170,60 @@
     video.muted = true;
     video.defaultMuted = true;
 
-    const buttons = [...chapter.querySelectorAll("[data-stem-part]")];
-    const markers = [...chapter.querySelectorAll("[data-stem-marker]")];
-    for (const button of buttons) ctx.on(button, "click", () => {
-      const selected = button.getAttribute("data-stem-part");
-      for (const item of buttons) item.setAttribute("aria-pressed", String(item === button));
-      for (const marker of markers) marker.setAttribute("data-active", String(marker.getAttribute("data-stem-marker") === selected));
+    const cards = [...chapter.querySelectorAll("[data-stem-part]")];
+    const points = [...chapter.querySelectorAll(".ref-stem-point")];
+    function selectPart(index) {
+      cards.forEach((card, i) => {
+        const active = i === index;
+        card.setAttribute("aria-pressed", String(active));
+        points[i].setAttribute("aria-pressed", String(active));
+        points[i].tabIndex = active ? 0 : -1;
+        points[i].firstElementChild.dataset.active = String(active);
+      });
+    }
+    function revealPart(index, keyboard = false) {
+      const header = document.querySelector(".masthead")?.getBoundingClientRect();
+      const top = (header?.width >= document.documentElement.clientWidth - 2 ? header.bottom : 0) + 10;
+      const bottom = innerHeight - 12;
+      const point = points[index].getBoundingClientRect();
+      const card = cards[index].getBoundingClientRect();
+      // Keep arrow navigation on the photo. Activating a point takes the
+      // reader to its explanation if both cannot fit on a short screen.
+      const target = keyboard ? point : card;
+      const shift = Math.min(target.top - top, Math.max(0, target.bottom - bottom));
+      if (Math.abs(shift) < 1) return;
+      if (!keyboard && (point.top - shift < top || point.bottom - shift > bottom)) {
+        cards[index].focus({preventScroll:true});
+      }
+      window.scrollBy({top:shift, behavior:"instant"});
+    }
+    cards.forEach((card, i) => {
+      const point = points[i], marker = point.firstElementChild;
+      const title = card.querySelector(".ref-stem-part-heading [data-ref-copy]");
+      const detail = card.querySelector(".ref-stem-part-copy");
+      marker.id = "ref-stem-number-" + i;
+      title.id = "ref-stem-part-title-" + i;
+      detail.id = "ref-stem-part-copy-" + i;
+      point.setAttribute("aria-labelledby", marker.id + " " + title.id);
+      point.setAttribute("aria-describedby", detail.id);
+      point.setAttribute("aria-controls", detail.id);
+      ctx.on(card, "click", () => selectPart(i));
+      ctx.on(point, "click", () => { selectPart(i); revealPart(i); });
+      ctx.on(point, "keydown", event => {
+        if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+        let next;
+        if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = points.length - 1;
+        else if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (i + 1) % points.length;
+        else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (i + points.length - 1) % points.length;
+        else return;
+        event.preventDefault();
+        selectPart(next);
+        points[next].focus({preventScroll:true});
+        revealPart(next, true);
+      });
     });
+    selectPart(0);
     // The reference chapter replaces the older interactive STEM markup. Mount
     // the workshop in the document visitors actually see, on each route visit.
     const lab = window.PORTFOLIO_FLIGHT_LAB;
