@@ -11,9 +11,10 @@ const source = fs.readFileSync(path.join(root, 'protection/protected-session.js'
 const origin = 'https://fixture.test';
 const base = '/lunarvow-united/';
 const endedKey = 'portfolio-protected-ended';
+const initialTime = 1000000;
 
 async function session({ idleAfter = 30000, initiallyHidden = false, readyState = "complete" } = {}) {
-  let now = 1000000, timerId = 0;
+  let now = initialTime, timerId = 0;
   const timers = new Map(), storage = new Map(), messages = [], navigation = [], replayed = [];
   const handlers = { window: new Map(), document: new Map(), worker: new Map() };
   const on = (group, name, fn) => {
@@ -56,7 +57,10 @@ async function session({ idleAfter = 30000, initiallyHidden = false, readyState 
     hidden: initiallyHidden,
     currentScript: { src: origin + base + 'protected-session.js?v=foreground-1' },
     documentElement: html,
-    body: { classList: { contains: () => true } },
+    body: {
+      classList: { contains: () => true },
+      style: { setProperty(name, value, priority) { this[name] = { value, priority }; } },
+    },
     head: { append() {} },
     addEventListener: (name, fn) => on('document', name, fn),
     createElement: () => new Element(),
@@ -197,6 +201,30 @@ test('hidden/pagehide suspend heartbeats and visible/pageshow verify before rest
   assert.equal(page.heartbeatCount(), 1, 'repeated lifecycle events do not duplicate timers');
 });
 
+test('temporary checks retain the layout and the recovery action remains outside the retired page', async () => {
+  const page = await session();
+  const style = page.document.body.style;
+  await page.visibility(true);
+  await page.visibility(false);
+  page.emit('window', 'pagehide');
+  page.emit('window', 'pageshow');
+  await page.flush();
+  assert.equal(style.display, undefined);
+  assert.equal(page.heartbeatCount(), 1);
+
+  // A second visit to the same gate in close succession uses an explicit
+  // recovery action. It must remain reachable after hiding the old page.
+  page.storage.set('portfolio-protected-recovery', JSON.stringify({path:base, time:initialTime}));
+  await page.footer.querySelector().handlers.click();
+  assert.deepEqual(style.display, {value:'none', priority:'important'});
+  assert.deepEqual(page.navigation, []);
+  const panel = page.document.documentElement.children.find(node => node.attributes.role === 'alertdialog');
+  assert(panel);
+  panel.children.at(-1).handlers.click();
+  assert.deepEqual(page.navigation, [base + '?lang=en']);
+  assert.equal(page.heartbeatCount(), 0);
+});
+
 test('worker loss during a pending heartbeat keeps the clicked destination locked and does not replay navigation', async () => {
   const page = await session();
   const worker = page.serviceWorker.controller;
@@ -291,7 +319,10 @@ test('explicit lock cancels a pending click and heartbeat and does not label it 
   worker.hold = true;
   await page.click('projects.html?lang=en');
   page.storage.set(endedKey, 'stale fixture marker');
-  await page.footer.querySelector().handlers.click();
+  const locking = page.footer.querySelector().handlers.click();
+  assert.deepEqual(page.document.body.style.display, {value:'none', priority:'important'});
+  assert.equal(page.navigation.length, 0, 'the layout is retired before the lock acknowledgement');
+  await locking;
   worker.release(false);
   await page.flush();
   assert.deepEqual(page.navigation, [base + '?lang=en']);
@@ -308,7 +339,8 @@ test('only an active controller receives the return receipt after the cover and 
     const source=page.serviceWorker.controller;
     const sent=[];
     const port={
-      postMessage: message => sent.push([message,page.classes.has('portfolio-session-checking'),page.navigation.length]),
+      postMessage: message => sent.push([message, page.classes.has('portfolio-session-checking'),
+        page.document.body.style.display?.value, page.navigation.length]),
       close: () => sent.push('closed')
     };
     const notice={data:{type:'LOCKED'},ports:[port]};
@@ -320,7 +352,7 @@ test('only an active controller receives the return receipt after the cover and 
       await page.footer.querySelector().handlers.click();
     } else page.emit('worker','message',{...notice,source});
     await page.flush();
-    assert.deepEqual(sent,[['RETURNING',true,1],'closed']);
+    assert.deepEqual(sent,[['RETURNING',true,'none',1],'closed']);
     assert.equal(page.heartbeatCount(),0);
   }
 });

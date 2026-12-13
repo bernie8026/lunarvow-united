@@ -91,9 +91,17 @@
     if (forgetTarget) { pendingTarget = null; clickSequence++; }
   }
 
+  // A retiring page will never be uncovered. Skip its layout while closing
+  // overlays so both tabs can acknowledge the lock before the worker's
+  // fallback. Temporary status checks keep their layout and scroll position.
+  function retirePage() {
+    cover();
+    document.body?.style.setProperty("display", "none", "important");
+  }
+
   function returnToGate(target = pendingTarget, ended = true, receipt) {
     stopHeartbeat();
-    cover();
+    retirePage();
     if (redirecting) return;
     redirecting = true;
     let destination = new URL(location.href);
@@ -239,7 +247,7 @@
     async function lock() {
       button.disabled = true;
       invalidateCheck(true);
-      cover();
+      retirePage();
       let receipt;
       try { receipt = await ask("LOCK"); } catch {}
       returnToGate(null, false, receipt);
