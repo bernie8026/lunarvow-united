@@ -4,6 +4,7 @@
   const script = document.currentScript?.src;
   if (!script) return;
   const base = new URL("../", script);
+  const chapters = new Set(["photography", "equipment", "stem"]);
   const factories = new Map(), waiting = new Set(), requested = new Map();
   const sources = {"photo-gaze": {"file": "cosplay-sword-portrait.webp", "title": "Cosplayer with sword", "author": "taymtaym", "source": "https://commons.wikimedia.org/wiki/File:Cosplayer_with_sword.jpg", "license": "CC BY 2.0", "license_url": "https://creativecommons.org/licenses/by/2.0/", "changes": "Resized and converted from JPEG to WebP; original watermark retained."}, "photo-prop": {"file": "cosplay-keqing-prop.webp", "title": "Cosplay of Keqing with sword (ICIC, 2022)", "author": "Leiem", "source": "https://commons.wikimedia.org/wiki/File:Cosplay_of_Keqing_with_sword_(ICIC,_2022).jpg", "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/", "changes": "Resized and converted from JPEG to WebP. Image adaptation remains CC BY-SA 4.0."}, "photo-costume": {"file": "cosplay-raiden-costume.webp", "title": "Comikaze 2015 - Raiden (22467977698)", "author": "RyC - Behind The Lens", "source": "https://commons.wikimedia.org/wiki/File:Comikaze_2015_-_Raiden_(22467977698).jpg", "license": "CC BY 2.0", "license_url": "https://creativecommons.org/licenses/by/2.0/", "changes": "Resized and converted from JPEG to WebP."}, "studio-photo": {"file": "studio-lighting.webp", "title": "Behind the Scene Production of a Video Content", "author": "MART PRODUCTION", "source": "https://www.pexels.com/photo/behind-the-scene-production-of-a-video-content-7335420/", "license": "Pexels License", "license_url": "https://www.pexels.com/license/", "changes": "Resized and converted from JPEG to WebP."}, "studio-video": {"file": "studio-lighting-demo.mp4", "title": "Professional Portrait Photoshoot Behind the Scenes", "author": "Airam Dato-on", "source": "https://www.pexels.com/video/professional-portrait-photoshoot-behind-the-scenes-31512161/", "license": "Pexels License", "license_url": "https://www.pexels.com/license/", "changes": "Resized to 960x540, encoded H.264, audio omitted, entire 8.51 second footage retained. Poster extracted at 3 seconds."}, "tello": {"file": "tello-reference.jpg", "title": "Ryze Tello", "author": "SimonWaldherr", "source": "https://commons.wikimedia.org/wiki/File:Ryze_Tello.jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "classroom": {"file": "tello-classroom.jpg", "title": "Ryze Tello and Tello EDUs (1-19-2026)", "author": "ZLEA", "source": "https://commons.wikimedia.org/wiki/File:Ryze_Tello_and_Tello_EDUs_(1-19-2026).jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "components": {"file": "drone-components.jpg", "title": "S5go topview", "author": "SKsiddhartthan", "source": "https://commons.wikimedia.org/wiki/File:S5go_topview.jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "programming": {"file": "drone-programming.jpg", "title": "Autonomous Quadcopter Project 01", "author": "Mais Jamal, Youshaa Murhij, Zain Alabiden Ali", "source": "https://commons.wikimedia.org/wiki/File:Autonomous_Quadcopter_Project_01.jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "hover": {"file": "drone-hover.mp4", "title": "Quadcopter 20200202", "author": "Project Kei (Keita.Honda)", "source": "https://commons.wikimedia.org/wiki/File:Quadcopter_20200202.webm", "license": "CC BY-SA 4.0", "changes": "Converted WebM to H.264 MP4 at 960x540; original 10.243s retained; audio removed; no frame synthesis.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "hover-poster": {"file": "drone-hover-poster.jpg", "title": "Quadcopter 20200202 — poster frame", "author": "Project Kei (Keita.Honda)", "source": "https://commons.wikimedia.org/wiki/File:Quadcopter_20200202.webm", "license": "CC BY-SA 4.0", "changes": "Still frame extracted at 3s; resized 1280x720.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}};
   const labels = {
@@ -99,16 +100,72 @@
     return node;
   }
   let cssPromise, chapterStyle;
+  const attempts = new Map(), retired = new WeakSet();
+  // WebKit may retain a failed preload for the life of a document. A slow
+  // request can also remain in flight after its element is removed.
+  function referenceURL(name) {
+    const url = new URL("assets/reference-" + name + "?v=references-1", base);
+    if (attempts.has(name)) url.searchParams.set("retry", String(attempts.get(name)));
+    return url.href;
+  }
+  // Bound only these optional chapter resources. Keep the original page
+  // usable and leave the decision to retry to the reader.
+  function watchResource(node, name, loaded, failed) {
+    function fail() {
+      if (retired.has(node)) return;
+      clearTimeout(timer);
+      node.onload = node.onerror = null;
+      retired.add(node);
+      node.remove();
+      attempts.set(name, (attempts.get(name) || 0) + 1);
+      failed();
+    }
+    const timer = setTimeout(fail, 12000);
+    node.onload = () => {
+      clearTimeout(timer);
+      node.onload = null;
+      loaded(fail);
+    };
+    node.onerror = fail;
+    document.head.append(node);
+  }
+  // An active stylesheet can block the outgoing page's router in Firefox.
+  // Start the transfer now and attach its rules only on the chosen page.
+  let styleHint;
+  function releaseHint() {
+    styleHint?.remove();
+    styleHint = null;
+  }
+  function prepareStyle() {
+    if (cssPromise || styleHint) return;
+    const node = styleHint = document.createElement("link");
+    node.rel = "preload";
+    node.as = "style";
+    node.href = referenceURL("media.css");
+    node.onerror = () => {
+      if (styleHint !== node) return;
+      releaseHint();
+      if (!cssPromise) attempts.set("media.css", (attempts.get("media.css") || 0) + 1);
+    };
+    document.head.append(node);
+  }
   function stylesheet() {
     if (cssPromise) return cssPromise;
     cssPromise = new Promise((resolve, reject) => {
       const node = document.createElement("link");
       node.rel = "stylesheet";
-      node.href = new URL("assets/reference-media.css?v=references-1", base).href;
+      node.href = referenceURL("media.css");
       node.setAttribute("data-reference-styles", "");
-      node.onload = () => { chapterStyle = node; resolve(node); };
-      node.onerror = () => { node.remove(); cssPromise = null; reject(new Error("Reference styles unavailable")); };
-      document.head.append(node);
+      watchResource(node, "media.css", () => {
+        releaseHint();
+        chapterStyle = node;
+        resolve(node);
+      }, () => {
+        releaseHint();
+        if (chapterStyle === node) chapterStyle = null;
+        cssPromise = null;
+        reject(new Error("Reference styles unavailable"));
+      });
     });
     return cssPromise;
   }
@@ -117,23 +174,121 @@
     if (requested.has(page)) return requested.get(page);
     const promise = new Promise((resolve, reject) => {
       const node = document.createElement("script");
-      node.src = new URL("assets/reference-" + page + ".js?v=references-1", base).href;
+      node.src = referenceURL(page + ".js");
       node.async = true;
-      node.onload = () => factories.has(page) ? resolve() : reject(new Error("Reference module unavailable"));
-      node.onerror = () => { node.remove(); requested.delete(page); reject(new Error("Reference module unavailable")); };
-      document.head.append(node);
+      watchResource(node, page + ".js", fail => {
+        if (factories.has(page)) resolve();
+        else fail();
+      }, () => {
+        requested.delete(page);
+        reject(new Error("Reference module unavailable"));
+      });
     });
     requested.set(page, promise);
     return promise;
   }
   const api = {
     register(page, factory) {
-      if (!["photography", "equipment", "stem"].includes(page) || typeof factory !== "function") return;
+      // A late script can still run after removal. Ignore its registration.
+      if (retired.has(document.currentScript) || !chapters.has(page) || typeof factory !== "function") return;
       factories.set(page, factory);
       for (const install of waiting) install();
     }
   };
   window.PORTFOLIO_REFERENCE_MEDIA = api;
+
+  // Start only when a user has chosen a route. Preloads do not execute the
+  // controllers. The router still loads them in order after the stylesheets.
+  const pictures = ["portfolio-viewer"];
+  const illustrated = ["chapter-tools", ...pictures];
+  const films = [...pictures, "reference-film"];
+  const controllers = {
+    index: pictures, photography: films, equipment: films,
+    stem: [...films, "flight-engine", "flight-lab"], skills: ["skill-view"],
+    projects: illustrated, education: illustrated, experience: illustrated,
+    contact: ["chapter-tools"]
+  };
+  const hinted = new Set();
+  function prepareController(name) {
+    const href = new URL("assets/" + name + ".js", base).href;
+    if (hinted.has(href) || Array.from(document.scripts).some(node => node.src === href)) return;
+    const link = document.createElement("link");
+    link.rel = "preload"; link.as = "script"; link.href = href;
+    link.onerror = () => { link.remove(); hinted.delete(href); };
+    hinted.add(href);
+    document.head.append(link);
+  }
+  document.addEventListener("portfolio:navigation-start", event => {
+    if (!event.detail?.to) return;
+    let url;
+    try { url = new URL(event.detail.to, base); } catch { return; }
+    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
+    const path = url.pathname.slice(base.pathname.length);
+    if (path && !path.endsWith(".html")) return;
+    const name = path ? path.slice(0, -5) : "index";
+    if (!Object.hasOwn(controllers, name)) return;
+    // The original router must retry its exact controller URLs. On WebKit
+    // leave those requests to the router so a failed preload cannot block it.
+    if (window.navigator?.vendor !== "Apple Computer, Inc.") {
+      for (const controller of controllers[name]) prepareController(controller);
+    }
+    if (chapters.has(name)) {
+      // Each module only registers a factory. Mount owns all DOM changes,
+      // including on a cancelled navigation or a retry after a load failure.
+      prepareStyle();
+      load(name).catch(() => {});
+    }
+  });
+
+  const recoveryCopy = {
+    "zh-HK": ["暫時未能開啟下一頁。", "暫時未能載入互動內容。", "再試一次", "正在重試…", "關閉提示"],
+    en: ["Couldn’t load the next page.", "Interactive content couldn’t load.", "Try again", "Trying again…", "Dismiss message"],
+    "zh-CN": ["暂时无法打开下一页。", "暂时无法加载互动内容。", "重试", "正在重试…", "关闭提示"],
+    ja: ["次のページを開けませんでした。", "インタラクティブな要素を読み込めませんでした。", "再試行", "再試行中…", "メッセージを閉じる"],
+    ko: ["다음 페이지를 열 수 없습니다.", "대화형 콘텐츠를 불러올 수 없습니다.", "다시 시도", "다시 시도 중…", "메시지 닫기"],
+    th: ["เปิดหน้าถัดไปไม่ได้", "โหลดเนื้อหาแบบโต้ตอบไม่ได้", "ลองอีกครั้ง", "กำลังลองอีกครั้ง…", "ปิดข้อความ"],
+    ru: ["Не удалось открыть страницу.", "Не удалось загрузить интерактивные материалы.", "Повторить", "Повторяем…", "Закрыть сообщение"]
+  };
+  function recoveryControls(panel, message, retry, kind) {
+    const close = el("button", "pr-close");
+    close.type = "button";
+    panel.dataset.portfolioRecovery = kind;
+    retry.classList.add("pr-again");
+    panel.append(close);
+    function releaseFocus() {
+      if (panel.contains(document.activeElement)) document.querySelector("main#main")?.focus({preventScroll:true});
+    }
+    function dismiss() { releaseFocus(); panel.hidden = true; }
+    close.addEventListener("click", dismiss);
+    panel.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault(); event.stopPropagation(); dismiss();
+      }
+    });
+    function refresh() {
+      const [route, media, again, pending, label] = recoveryCopy[language()];
+      message.textContent = kind === "route" ? route : media;
+      retry.textContent = retry.getAttribute("aria-disabled") === "true" ? pending : again;
+      close.setAttribute("aria-label", label);
+    }
+    return { panel, retry, refresh, releaseFocus };
+  }
+
+  // The router retains its notice and its own retry listener across swaps.
+  // It writes its defaults just after dispatching the error, in the same task.
+  const notices = new WeakMap();
+  function routeNotice() {
+    const panel = document.querySelector('body[data-page] > .route-notice[role="status"]:not([hidden])');
+    if (!panel || location.pathname.slice(base.pathname.length).includes("/")) return;
+    if (!notices.has(panel)) {
+      const message = panel.querySelector("span"), button = panel.querySelector("button");
+      if (!message || !button) return;
+      notices.set(panel, recoveryControls(panel, message, button, "route"));
+    }
+    notices.get(panel).refresh();
+  }
+  document.addEventListener("portfolio:navigation-error", () => queueMicrotask(routeNotice));
+  document.addEventListener("portfolio:language", () => queueMicrotask(routeNotice));
 
   function lightingArea(main) {
     const handle = main.querySelector("[data-light-handle]");
@@ -178,11 +333,38 @@
       const header = document.querySelector(".masthead")?.getBoundingClientRect();
       return header?.width >= document.documentElement.clientWidth - 2 ? header.bottom : 0;
     }
+    function releasePosition() {
+      // A product photo above the studio may still be a short placeholder at
+      // the second frame. Re-enabling anchoring then adds its height twice.
+      // Do not delay navigation, fetch any extra images or fight user input.
+      if (page !== "equipment" || !savedY) return cancel();
+      const pending = [...main.querySelectorAll("[data-eq-stage] img[src]")].filter(image => {
+        if (image.complete || !image.getClientRects().length) return false;
+        const rect = image.getBoundingClientRect();
+        return rect.top < innerHeight && (rect.height < 1 ||
+          !image.hasAttribute("width") || !image.hasAttribute("height"));
+      });
+      let count = pending.length;
+      // Image load and error can fire just before the placeholder is laid out.
+      function afterLayout() {
+        frame = requestAnimationFrame(() => { frame = requestAnimationFrame(cancel); });
+      }
+      if (!count) return afterLayout();
+      const timeout = setTimeout(cancel, 1000);
+      signal.addEventListener("abort", () => clearTimeout(timeout), {once:true});
+      const settled = () => {
+        if (--count === 0) afterLayout();
+      };
+      for (const image of pending) {
+        image.addEventListener("load", settled, {signal, once:true});
+        image.addEventListener("error", settled, {signal, once:true});
+      }
+    }
     function reveal() {
       if (signal.aborted || !main.isConnected || location.hash !== hash) return cancel();
       if (returning) {
         if (Math.abs(scrollY - savedY) > 2) window.scrollTo({top:savedY, behavior:"instant"});
-        return cancel();
+        return releasePosition();
       }
       const node = document.getElementById(id);
       if (node && main.contains(node) && node.getClientRects().length) {
@@ -230,17 +412,18 @@
     // router can then position it itself, including a saved reading position.
     const prepared = chapterStyle?.isConnected && factories.has(page);
     const entry = history.state?.portfolioRoute;
-    // Rebuilt media can change the scroll anchor after the router restores it.
-    // Keep only recent vertical offsets in the existing in-memory page scope.
-    const positions = typeof entry === "string" && entry && scope?.memory ? (scope.memory.positions ??= new Map()) : null;
-    const fragment = followSection(main, page, positions?.get(entry), nestedReload);
+    // Back/Forward visits to the same chapter can be at different points.
+    // Keep a small number of offsets and control settings in this document.
+    const visits = typeof entry === "string" && entry && scope?.memory ? (scope.memory.visits ??= new Map()) : null;
+    const saved = visits?.get(entry), visit = {};
+    const fragment = followSection(main, page, saved?.top, nestedReload);
     const plain = () => {
       fragment?.ready();
       const dispose = () => fragment?.cancel();
       scope?.cleanup(dispose);
       return dispose;
     };
-    if (!["photography", "equipment", "stem"].includes(page) ||
+    if (!chapters.has(page) ||
         location.pathname !== new URL(page + ".html", base).pathname) return plain();
     const region = page === "equipment" ? lightingArea(main) : main;
     if (!region) return plain();
@@ -250,6 +433,12 @@
     function on(target, event, handler, options) {
       target.addEventListener(event, handler, options);
       cleanup(() => target.removeEventListener(event, handler, options));
+    }
+    // The original router replays inputs by page name just after mounting.
+    // Reconcile the current entry both on a late mount and after that replay.
+    function restore(apply) {
+      apply();
+      on(document, "portfolio:navigated", apply, {once:true});
     }
     function bindCopy(target, dictionary, after) {
       const apply = () => {
@@ -269,6 +458,8 @@
     }
     function credits(ids) {
       const details = el("details", "ref-credits");
+      restore(() => { details.open = saved?.credits === true; });
+      cleanup(() => { visit.credits = details.open; });
       const rows = [];
       details.classList.add("ref-sources");
       const summary = el("summary"); summary.setAttribute("data-ref-copy", "credits");
@@ -309,7 +500,8 @@
     const context = {
       main, page,
       asset: filename => new URL("assets/references/" + filename, base).href,
-      on, cleanup, bindCopy, credits
+      deferImage(image, src) { image.dataset.refSrc = src; },
+      on, cleanup, bindCopy, credits, visit, saved, restore
     };
     function hide(node) {
       originals.push({node, hidden:node.hasAttribute("hidden"), value:node.getAttribute("hidden")});
@@ -347,10 +539,10 @@
       }
       body.setAttribute("data-portfolio-media", page);
       installed = true;
-      manageVideos(root);
+      manageMedia(root);
       fragment?.ready();
     }
-    function manageVideos(target) {
+    function manageMedia(target) {
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
       const connection = navigator.connection;
       const conserve = () => connection?.saveData || ["slow-2g","2g","3g"].includes(connection?.effectiveType);
@@ -364,10 +556,10 @@
       }
       function refresh(video, state) {
         if (!alive || !state.visible || paused()) { stop(video, state); return; }
-        if (video.hasAttribute("data-ref-autoplay") && !reduced?.matches && !conserve() && !state.userPaused && video.paused) {
-          video.muted = true;
-          video.play()?.catch?.(() => {});
-        }
+        if (!video.hasAttribute("data-ref-autoplay") || reduced?.matches || conserve() || !video.paused) return;
+        if (state.userPaused) { state.showStill?.(); return; }
+        video.muted = true;
+        video.play()?.catch?.(() => {});
       }
       const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
         for (const entry of entries) {
@@ -376,20 +568,44 @@
           refresh(entry.target, state);
         }
       }, {threshold:[0,.1,.5]}) : null;
-      // A movie many screens down should not compete with the first photo.
-      // Each video reserves its final aspect ratio even before its poster.
-      const poster = video => {
-        if (video.dataset.refPoster && !video.poster && !video.readyState) video.poster = video.dataset.refPoster;
+      // Reserve dimensions, but let the active illustration arrive before
+      // fetching detailed plates and posters several screens further down.
+      const preview = node => {
+        if (node.dataset.refSrc) {
+          node.src = node.dataset.refSrc;
+          delete node.dataset.refSrc;
+        } else if (node.dataset.refPoster && !node.poster && !node.readyState) {
+          node.poster = node.dataset.refPoster;
+        }
       };
       const previews = observer ? new IntersectionObserver(entries => {
         for (const entry of entries) if (entry.isIntersecting) {
           previews.unobserve(entry.target);
-          if (alive) poster(entry.target);
+          if (alive) preview(entry.target);
         }
       }, {rootMargin:"460px 0px"}) : null;
+      const pictures = target.querySelectorAll("img[data-ref-src]");
+      for (const image of pictures) {
+        if (previews) previews.observe(image); else preview(image);
+      }
+      if (pictures.length) on(window, "beforeprint", () => {
+        for (const image of pictures) {
+          previews?.unobserve(image);
+          image.loading = "eager";
+          preview(image);
+        }
+      });
       for (const video of target.querySelectorAll("video[data-ref-video]")) {
         video.defaultMuted = video.muted = true; video.playsInline = true;
-        const state = {visible:!observer, userPaused:false, systemPause:false}; states.set(video, state);
+        if (saved?.rate) video.defaultPlaybackRate = video.playbackRate = saved.rate;
+        if (typeof saved?.loop === "boolean") video.loop = saved.loop;
+        const state = {visible:!observer, userPaused:saved?.paused === true, systemPause:false};
+        states.set(video, state);
+        cleanup(() => {
+          visit.rate = video.playbackRate;
+          visit.loop = video.loop;
+          visit.paused = state.userPaused && !video.error;
+        });
         on(video, "pause", () => {
           if (state.systemPause) state.systemPause = false;
           else if (video.paused) state.userPaused = true;
@@ -414,12 +630,15 @@
         on(video, "error", unavailable);
         on(video, "loadeddata", () => { if (notice) notice.hidden = true; });
         const study = window.PORTFOLIO_FILM_STUDY?.mount(video, {
-          on, cleanup, language, blocked:() => !alive || paused(),
+          on, cleanup, language, restore, blocked:() => !alive || paused(),
+          resumeFrame:state.userPaused ? saved?.frame : undefined,
+          remember(frame) { if (state.userPaused) visit.frame = frame; },
+          onVisible(callback) { state.showStill = callback; },
           pause() { state.userPaused = true; video.pause(); }
         });
         if (study) localizers.push(study);
         if (video.error) unavailable();
-        if (previews) previews.observe(video); else poster(video);
+        if (previews) previews.observe(video); else preview(video);
         observer?.observe(video); refresh(video, state);
       }
       const refreshAll = () => { for (const [video, state] of states) refresh(video, state); };
@@ -447,27 +666,77 @@
     waiting.add(install);
     function show(style) {
       if (!alive || !main.isConnected) return;
-      // A soft route swap disables stylesheets absent from the next HTML head.
-      // This shared sheet is loaded on demand, so restore it for each chapter.
-      if (style.media === "not all" || !style.isConnected) {
-        style.media = "all";
-        document.head.append(style);
+      // Keep the shared link in place. Moving it can unload the rule set and
+      // trigger a second download. An older router also changes link.media,
+      // which can cause WebKit to temporarily withdraw an already parsed sheet.
+      if (style.media === "not all") style.media = "all";
+      if (!style.isConnected) document.head.append(style);
+      if (!style.sheet || !Array.from(document.styleSheets).includes(style.sheet)) {
+        on(style, "load", () => show(style), {once:true});
+        on(style, "error", unavailable, {once:true});
+        return;
       }
       if (style.sheet?.disabled) style.sheet.disabled = false;
+      const y = recovery ? scrollY : 0;
       stylesReady = true;
       install();
+      if (installed && recovery) {
+        recovery.releaseFocus();
+        recovery.panel.remove();
+        if (Math.abs(scrollY - y) > 2) window.scrollTo({top:y, behavior:"instant"});
+      }
+    }
+    let recovery;
+    function unavailable() {
+      if (!alive || installed || !main.isConnected) return;
+      fragment?.ready();
+      if (!recovery) {
+        const panel = el("div"), message = el("span"), retry = el("button");
+        panel.setAttribute("role", "status");
+        retry.type = "button";
+        panel.append(message, retry);
+        recovery = recoveryControls(panel, message, retry, "media");
+        on(retry, "click", () => {
+          if (retry.getAttribute("aria-disabled") === "true") return;
+          retry.setAttribute("aria-disabled", "true");
+          recovery.refresh();
+          requestChapter();
+        });
+        localizers.push(recovery.refresh);
+        body.append(panel);
+        cleanup(() => panel.remove());
+      }
+      recovery.retry.removeAttribute("aria-disabled");
+      recovery.refresh();
+    }
+    function requestChapter() {
+      Promise.all([stylesheet(), load(page)]).then(([style]) => show(style), unavailable);
+    }
+    // WebKit can adjust scrollY to follow the outgoing slide even when
+    // anchoring is disabled on the loading frame. Sample before the slide,
+    // discard on cancellation, and use the live offset for immediate swaps.
+    if (visits) {
+      const html = document.documentElement;
+      const outgoing = new MutationObserver(changes => {
+        if (html.dataset.navigationState !== "loading") delete visit.top;
+        else if (changes.some(change => change.attributeName === "data-route-scene")) visit.top = scrollY;
+      });
+      outgoing.observe(html, {attributes:true, attributeFilter:["data-route-scene","data-navigation-state"]});
+      cleanup(() => outgoing.disconnect());
     }
     if (prepared) show(chapterStyle);
-    else Promise.all([stylesheet(), load(page)]).then(([style]) => show(style)).catch(() => fragment?.ready());
+    else requestChapter();
     const dispose = () => {
       if (!alive) return;
-      if (positions && main.isConnected) {
-        positions.set(entry, scrollY);
-        if (positions.size > 12) positions.delete(positions.keys().next().value);
-      }
+      if (visits && main.isConnected) visit.top ??= scrollY;
       alive = false; waiting.delete(install);
       fragment?.cancel();
       for (const fn of cleanups.reverse()) { try { fn(); } catch {} }
+      if (visits && main.isConnected && Number.isFinite(visit.top)) {
+        visits.delete(entry);
+        visits.set(entry, installed ? visit : {...saved, top:visit.top});
+        if (visits.size > 12) visits.delete(visits.keys().next().value);
+      }
       root?.remove();
       for (const {node, hidden, value} of originals) {
         if (hidden) node.setAttribute("hidden", value || ""); else node.removeAttribute("hidden");

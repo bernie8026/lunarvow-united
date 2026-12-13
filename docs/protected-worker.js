@@ -410,6 +410,12 @@ async function handle(request, path) {
       const router = portfolio ? source.slice(0, end).search(
         /<script\b[^>]*\ssrc\s*=\s*["'](?:[^"'<>\s]*\/)?assets\/navigation\.js(?=["'?#])/i
       ) : -1;
+      // A direct visit can start both files before the deferred media
+      // controller runs. Soft visits prepare their own selected route.
+      const reference = (name, type) =>
+        `<link rel="preload" as="${type}" href="${new URL("assets/reference-" + name, base).pathname}?v=references-1">`;
+      const hints = film && request.mode === "navigate"
+        ? reference("media.css", "style") + reference(path.replace(/\.html$/, ".js"), "script") : "";
       const additions = style("industrial.css") + style("transition-loading.css") +
         (portfolio ? style("portfolio-tools.css") : "") +
         (pictures ? style("portfolio-viewer.css") : "") +
@@ -423,7 +429,7 @@ async function handle(request, path) {
         (film ? script("assets/reference-film.js") : "") +
         (skills ? script("assets/skill-view.js") : "") +
         (workshop ? script("assets/flight-engine.js") + script("assets/flight-lab.js") : "") +
-        `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>`;
+        `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>` + hints;
       const headWithGuard = router < 0 ? source.slice(0, end) : source.slice(0, router) + session + source.slice(router, end);
       body = headWithGuard + additions + source.slice(end);
     }
@@ -448,8 +454,13 @@ self.addEventListener("fetch", event => {
   const path = pathFor(url);
   // Preserve the browser's byte ranges and native buffering for the three
   // public films. Rebuilding a no-cors request can discard its Range header.
-  // All other media still requires the in-memory archive and mediaResponse.
+  // Private films still use the in-memory archive and mediaResponse.
   if (bootstrap.has(path) && path.endsWith(".mp4")) return;
+  // Only canonical public artwork can reuse the browser's ordinary HTTP
+  // cache. Keep scripts, the archive and every private image on handle().
+  if (request.method === "GET" && request.destination === "image" && bootstrap.has(path) &&
+      /\.(?:jpg|webp|svg)$/.test(path) && url.pathname === base.pathname + path &&
+      !url.search && !request.headers.has("range")) return;
   // While unlocked, allow the browser to cancel an in-flight model request
   // when its chapter closes. Forwarding a cancelled stream through respondWith
   // produces a spurious network failure in Firefox. Locked requests still go

@@ -33,7 +33,167 @@ function loadWorker(relative) {
   return context;
 }
 
+function observePreparation(workerFile, loaded = [], vendor = '') {
+  const nodes = [], listeners = new Map();
+  const base = origin + basePath + 'assets/';
+  const document = {
+    currentScript: { src: base + 'protected-media.js?v=references-1' },
+    scripts: loaded.map(name => ({ src: base + name })),
+    head: { append(node) { nodes.push(node); } },
+    createElement(tag) {
+      return { tag, setAttribute() {}, remove() { nodes.splice(nodes.indexOf(this), 1); } };
+    },
+    addEventListener(type, listener) { listeners.set(type, listener); },
+  };
+  const window = { navigator: { vendor }, PORTFOLIO_PAGES: { register() {} } };
+  const filename = path.join(root, path.dirname(workerFile), 'assets/protected-media.js');
+  const timers = new Set();
+  const setTimeout = (fn, ms) => {
+    const timer = {fn, ms};
+    timers.add(timer);
+    return timer;
+  };
+  const clearTimeout = timer => timers.delete(timer);
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { URL, document, window, setTimeout, clearTimeout }, { filename });
+  const to = url => listeners.get('portfolio:navigation-start')({ detail: { to: url } });
+  const urls = () => nodes.map(node => node.href || node.src).sort();
+  return { nodes, to, urls, timers, document, register: window.PORTFOLIO_REFERENCE_MEDIA.register };
+}
+
 for (const relative of ['protection/protected-worker.js', 'docs/protected-worker.js']) {
+  test(relative + ': soft routes only prepare the resources their direct chapters actually use', async () => {
+    const pages = ['index', 'about', 'experience', 'education', 'skills', 'projects', 'photography',
+      'equipment', 'stem', 'contact', 'sitemap', 'lunarvow/stem', '404'];
+    const worker = loadWorker(relative);
+    const get = async (page, mode) => (await worker.handle({ method: 'GET', mode }, page + '.html')).text();
+    assert.doesNotMatch(await get('stem', 'navigate'), /rel="preload"/);
+    worker.fixtureFiles = pages.map(page => ({
+      path: page + '.html', type: 'text/html',
+      data: new TextEncoder().encode('<html><head></head><body><main></main></body></html>').buffer,
+    }));
+    vm.runInContext('files = receiveFiles(fixtureFiles)', worker);
+
+    for (const page of pages) {
+      const direct = await get(page, 'navigate');
+      assert.doesNotMatch(await get(page, 'cors'), /rel="preload"/);
+      const hints = [...direct.matchAll(/<link rel="preload" as="(script|style)" href="([^"]+)"/g)];
+      assert.equal(hints.length, ['photography', 'equipment', 'stem'].includes(page) ? 2 : 0);
+      const controllers = [...direct.matchAll(/<script src="([^"]+\/assets\/[^"]+)"/g)]
+        .map(match => match[1]).filter(url => !/\/(?:protected-ui|protected-media|portfolio-finder)\.js/.test(url));
+      const expected = [...controllers, ...hints.map(match => match[2])].map(value => origin + value).sort();
+      const { nodes, to, urls } = observePreparation(relative);
+      assert.equal(nodes.length, 0, 'initialisation never prepares a second chapter');
+      to(origin + basePath + page + '.html?lang=zh-HK#target');
+      to(page === 'index' ? './' : page + '.html');
+      assert.deepEqual(urls(), expected, page + ' should prepare each dependency once');
+      assert(!nodes.some(node => node.rel === 'stylesheet'), 'the chosen layout cannot block the outgoing page');
+      for (const node of nodes.filter(node => node.rel === 'preload')) {
+        assert.equal(node.as, node.href.includes('reference-media.css?') ? 'style' : 'script');
+      }
+    }
+  });
+
+  test(relative + ': cancelled or unavailable chapters allow a fresh attempt without duplicate controllers', () => {
+    const { nodes, to, urls, register } = observePreparation(relative, ['portfolio-viewer.js']);
+    for (const invalid of [null, '', 'https://other.test' + basePath + 'stem.html', 'https://[',
+      '/lunarvow/stem.html', 'lunarvow/photography.html', 'stem.php', 'constructor.html']) to(invalid);
+    assert.deepEqual(urls(), []);
+    to('photography.html');
+    assert.equal(nodes.length, 3);
+    const first = urls();
+    assert(!first.some(url => url.endsWith('portfolio-viewer.js')));
+    for (const node of [...nodes]) {
+      if (node.tag === 'script') node.onload(); // A response without the expected factory.
+      else node.onerror();
+    }
+    assert.deepEqual(urls(), []);
+    to('photography.html');
+    assert.deepEqual(urls(), first.map(url => url.includes('references-1') ? url + '&retry=1' : url));
+    register('photography', () => assert.fail('preparation may not mount anything'));
+    for (const node of nodes) node.onload?.();
+    to('equipment.html');
+    to('photography.html');
+    assert.equal(nodes.length, 4);
+    assert.equal(nodes.filter(node => node.rel === 'preload' && node.as === 'style').length, 1);
+    const webkit = observePreparation(relative, [], 'Apple Computer, Inc.');
+    webkit.to('stem.html');
+    assert.deepEqual(webkit.urls(), [
+      origin + basePath + 'assets/reference-media.css?v=references-1',
+      origin + basePath + 'assets/reference-stem.js?v=references-1',
+    ]);
+  });
+
+  test(relative + ': a timed-out chapter cannot replace a newer module or cancel its timer', () => {
+    const { nodes, to, timers, document, register } = observePreparation(relative);
+    const target = 'photography.html';
+    to(target);
+    const stale = nodes.find(node => node.tag === 'script');
+    const [first] = timers;
+    assert.equal(first.ms, 12000);
+    first.fn();
+    assert.equal(timers.size, 0);
+    assert(!nodes.includes(stale));
+    to(target);
+    const second = nodes.find(node => node.tag === 'script');
+    assert.match(second.src, /retry=1$/);
+    document.currentScript = stale;
+    register('photography', () => {});
+    second.onload();
+    assert(!nodes.includes(second), 'the late registration cannot satisfy the pending request');
+    assert.equal(timers.size, 0);
+    to(target);
+    const current = nodes.find(node => node.tag === 'script');
+    assert.match(current.src, /retry=2$/);
+    document.currentScript = current;
+    register('photography', () => {});
+    current.onload();
+    assert.equal(timers.size, 0);
+    to(target);
+    assert.deepEqual(nodes.filter(node => node.tag === 'script'), [current]);
+  });
+
+  test(`${relative}: only ordinary image requests for known public artwork can use the browser cache`, async () => {
+    const worker = loadWorker(relative);
+    const requests = [];
+    worker.fetch = async (request, options) => {
+      requests.push(options.cache);
+      return new Response('public');
+    };
+    function dispatch(name, { destination = 'image', ...init } = {}) {
+      const request = new Request(origin + basePath + name, init);
+      Object.defineProperty(request, 'destination', { value: destination });
+      let result;
+      worker.self.listeners.fetch({ request, respondWith(value) { result = value; } });
+      return result;
+    }
+    const cover = 'assets/references/tello-reference.jpg';
+    const privateImage = 'assets/references/portrait.jpg';
+    assert.equal((await dispatch(privateImage)).status, 401);
+    worker.fixtureFiles = ['index.html', privateImage].map(path => ({
+      path, type: path === privateImage ? 'image/jpeg' : 'text/html',
+      data: new TextEncoder().encode('in memory').buffer,
+    }));
+    for (const locked of [true, false]) {
+      if (!locked) vm.runInContext('files = receiveFiles(fixtureFiles)', worker);
+      for (const name of [cover, 'assets/anfield-anthem.webp', 'assets/liverpool-liver-bird-red.svg']) {
+        assert.equal(dispatch(name), undefined);
+      }
+      for (const [name, init] of [
+        [cover, { destination: '' }], [cover, { method: 'HEAD' }],
+        [cover, { headers: { Range: 'bytes=0-1' } }],
+        [cover + '?v=2'], [cover.replace('tello', '%74ello')],
+        ['assets/protected-ui.js'], ['protected-site.json'],
+      ]) {
+        assert.equal((await dispatch(name, init)).status, 200);
+      }
+      const image = await dispatch(privateImage);
+      assert.equal(image.status, locked ? 401 : 200);
+      assert.equal(image.headers.get('Cache-Control'), 'no-store');
+      if (!locked) assert.equal(await image.text(), 'in memory');
+    }
+    assert.deepEqual(requests, Array(14).fill('no-store'));
+  });
+
   test(`${relative}: only public films use native video range requests`, async () => {
     const worker = loadWorker(relative);
     function dispatch(name, method = 'GET') {

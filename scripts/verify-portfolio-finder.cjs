@@ -219,6 +219,14 @@ async function verifyFinder(browser, url) {
     await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
     await page.setViewportSize({width:360,height:780});
     await tapSearch();
+    for (const [term, number] of [['３Ｄ模型','04'], ['終末地','04'], ['cosplay','06'],
+      ['Nikon D5300','07'], ['Tello EDU','08'], ['無人機編程','08'], ['電郵','09']]) {
+      await input.fill(term);
+      assert.equal(await chosen.locator('.pf-symbol').textContent(), number, term);
+    }
+    await input.fill('ＦＬＡＳＨ studio');
+    assert.deepEqual(await chosen.locator('mark').allTextContents(), ['Studio','flash'],
+      'separate search terms keep the label in its original case and order');
     await input.fill('studio flash');
     assert.equal(await result.count(), 1);
     await result.first().tap();

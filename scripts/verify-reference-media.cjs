@@ -34,9 +34,11 @@ const trap=name=>{window.__sensitiveReads.push(name);throw new Error('Private AP
 for(const name of ['localStorage','sessionStorage'])Object.defineProperty(window,name,{configurable:true,get(){return trap(name)}});
 Object.defineProperty(document,'cookie',{configurable:true,get(){return trap('cookie')}});Object.defineProperty(navigator,'credentials',{configurable:true,get(){return trap('credentials')}});Object.defineProperty(document.querySelector('#site-password'),'value',{configurable:true,get(){return trap('password.value')}});
 window.fetch=()=>trap('fetch');window.XMLHttpRequest=function(){return trap('XMLHttpRequest')};
-function mount(record){const cleanups=[],scope={memory:{},cleanup(fn){cleanups.push(fn)},on(target,type,fn,options){target.addEventListener(type,fn,options);cleanups.push(()=>target.removeEventListener(type,fn,options))},requestAnimationFrame:requestAnimationFrame.bind(window),cancelAnimationFrame:cancelAnimationFrame.bind(window),setTimeout:setTimeout.bind(window),clearTimeout:clearTimeout.bind(window)};record.mount(scope);window.__fixtureScopeCleanups.push(()=>cleanups.reverse().forEach(fn=>fn()));}
+const visits=new Map();
+function mount(record){const key=document.body.dataset.page+':'+record.name;if(!visits.has(key))visits.set(key,{});
+const cleanups=[],scope={memory:visits.get(key),cleanup(fn){cleanups.push(fn)},on(target,type,fn,options){target.addEventListener(type,fn,options);cleanups.push(()=>target.removeEventListener(type,fn,options))},requestAnimationFrame:requestAnimationFrame.bind(window),cancelAnimationFrame:cancelAnimationFrame.bind(window),setTimeout:setTimeout.bind(window),clearTimeout:clearTimeout.bind(window)};record.mount(scope);window.__fixtureScopeCleanups.push(()=>cleanups.reverse().forEach(fn=>fn()));}
 window.PORTFOLIO_PAGES={register(name,src,factory){const record={name,src,mount:factory};window.__fixtureModules.push(record);mount(record)}};
-window.__fixtureNavigate=name=>{for(const clean of window.__fixtureScopeCleanups.splice(0))clean();document.body.dataset.page=name;history.pushState({},'',name+'.html');document.querySelector('#main').innerHTML=window.__fixtureMarkup[name];window.__fixtureOldReferences=[...document.querySelector('#main').children];window.__fixtureEqOriginal=document.querySelector('[data-eq-stage]')?.outerHTML;for(const record of window.__fixtureModules)mount(record);document.dispatchEvent(new CustomEvent('portfolio:navigated'));};
+window.__fixtureNavigate=(name,entry)=>{for(const clean of window.__fixtureScopeCleanups.splice(0))clean();document.body.dataset.page=name;history.pushState(entry?{portfolioRoute:entry}:{},'',name+'.html');document.querySelector('#main').innerHTML=window.__fixtureMarkup[name];window.__fixtureOldReferences=[...document.querySelector('#main').children];window.__fixtureEqOriginal=document.querySelector('[data-eq-stage]')?.outerHTML;for(const record of window.__fixtureModules)mount(record);document.dispatchEvent(new CustomEvent('portfolio:navigated'));};
 window.__fixtureLanguage=lang=>{document.documentElement.lang=lang;document.dispatchEvent(new CustomEvent('portfolio:language',{detail:{language:lang}}));};
 </script></body></html>`;
 }
@@ -44,6 +46,8 @@ window.__fixtureLanguage=lang=>{document.documentElement.lang=lang;document.disp
 const frame = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const mount = (page, name) => page.locator('[data-reference-media="' + name + '"]').waitFor();
 async function decoded(page, selector = 'main img') {
+  // Include the offscreen plates in checks of the complete printed chapter.
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
   await page.locator('[data-reference-media] img').evaluateAll(nodes => nodes.forEach(node => { node.loading = 'eager'; }));
   await page.waitForFunction(selector => [...document.querySelectorAll(selector)].filter(n => n.getClientRects().length).every(n => n.complete && n.naturalWidth > 0), selector);
 }
@@ -308,12 +312,87 @@ async function photoInteractions(page) {
 
 async function stemInteractions(page) {
   const root = page.locator('[data-reference-media="stem"]');
+  const points = root.locator('.ref-stem-point');
+  assert.equal(await points.count(), 4);
   for (const index of [1, 3, 0, 2]) {
     await root.locator('[data-stem-part="' + index + '"]').click();
     assert.equal(await root.locator('[data-stem-part][aria-pressed="true"]').count(), 1);
     assert.equal(await root.locator('[data-stem-marker][data-active="true"]').getAttribute('data-stem-marker'), String(index));
+    assert.equal(await points.nth(index).getAttribute('tabindex'), '0');
   }
+  const original = page.viewportSize();
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 800 });
+    const targets = await points.evaluateAll(nodes => nodes.map(node => {
+      const rect = node.getBoundingClientRect();
+      const name = node.getAttribute('aria-labelledby').split(' ').map(id => document.getElementById(id).textContent).join(' ');
+      return { left: rect.left, top: rect.top, w: rect.width, h: rect.height, name };
+    }));
+    for (const [i, a] of targets.entries()) {
+      assert(a.w >= 44 && a.h >= 44 && a.name.startsWith('0' + (i + 1) + ' ') && a.name.length > 4);
+      for (const b of targets.slice(i + 1)) {
+        assert(Math.abs(a.left - b.left) >= 43.9 || Math.abs(a.top - b.top) >= 43.9, 'distinct touch targets');
+      }
+    }
+    await points.last().click();
+    const selected = root.locator('[data-stem-part="3"][aria-pressed="true"] .ref-stem-part-copy');
+    assert(await selected.isVisible());
+    const rect = await selected.boundingBox();
+    assert(rect.y < page.viewportSize().height && rect.y + rect.height > 0);
+    assert.equal(await page.locator('.pv-viewer').count(), 0);
+    await points.last().focus();
+    for (const [key, index] of [['ArrowRight', 0], ['ArrowUp', 3], ['Home', 0], ['ArrowDown', 1], ['End', 3]]) {
+      await page.keyboard.press(key);
+      assert(await points.nth(index).evaluate(node => node === document.activeElement && node.getAttribute('aria-pressed') === 'true'));
+      assert.equal(await root.locator('.ref-stem-point[tabindex="0"]').count(), 1);
+      assert.equal(await root.locator('[data-stem-part][aria-pressed="true"]').getAttribute('data-stem-part'), String(index));
+    }
+  }
+  await page.setViewportSize(original);
   assert.equal(await root.locator('svg').count(), 0, 'new STEM uses actual photographs and footage');
+}
+
+async function interruptedStep(page) {
+  // A real decoder may report the previous frame only sporadically. Simulate
+  // the event order as well, including a native scrub and a queued step.
+  const cases = await page.evaluate(() => {
+    function sequence(kind) {
+      const host = document.createElement('div'), v = document.createElement('video');
+      v.controls = true;
+      v.dataset.refFrames = '25';
+      host.append(v);
+      const writes = [], cleanups = [];
+      let time = 5.35 / 25;
+      Object.defineProperties(v, {
+        readyState: {value:4}, duration: {value:1}, requestVideoFrameCallback: {value:undefined},
+        currentTime: {
+          get:() => time,
+          set:value => { time = value; writes.push(Math.floor(value * 25)); }
+        }
+      });
+      window.PORTFOLIO_FILM_STUDY.mount(v, {
+        on:(node, name, fn) => node.addEventListener(name, fn),
+        cleanup:fn => cleanups.push(fn), language:() => 'en', blocked:() => false, pause() {}
+      });
+      const next = host.querySelector('[data-film="next"]');
+      const emit = type => v.dispatchEvent(new Event(type));
+      next.click();
+      emit('seeking');
+      if (kind === 'queued') next.click();
+      time = 5.35 / 25;
+      if (kind === 'scrub') emit('seeking');
+      emit('seeked');
+      if (kind === 'miss') {
+        emit('seeking');
+        time = 5.35 / 25;
+        emit('seeked');
+      }
+      for (const clean of cleanups) clean();
+      return writes;
+    }
+    return ['miss', 'scrub', 'queued'].map(sequence);
+  });
+  assert.deepEqual(cases, [[6, 6], [6], [6, 7]], 'correct once and yield to newer input');
 }
 
 async function frameControls(page, name, video) {
@@ -454,7 +533,8 @@ async function cleanupAndNavigate(page, next) {
     await mount(page, next);
     assert.equal(await page.locator('[data-reference-media]').count(), 1, 'one helper mounts after soft navigation');
     assert.equal(await page.locator('link[data-reference-styles]').evaluate(link =>
-      (!link.media || matchMedia(link.media).matches) && link.sheet?.disabled === false),
+      (!link.media || matchMedia(link.media).matches) && link.sheet?.disabled === false &&
+      Array.from(document.styleSheets).includes(link.sheet)),
       true, 'the shared reference styles are active on the new page');
   }
 }
@@ -556,6 +636,291 @@ async function sectionsAfterLoad(page, base) {
   await page.setViewportSize({width:1440, height:1000});
 }
 
+async function mediaVisits(page, base) {
+  await page.goto(base + 'about.html');
+  const visit = async (name, entry, replay = false) => {
+    await page.evaluate(({ name, entry, replay }) => {
+      if (replay) {
+        // Older routers replay the last form values for the whole chapter.
+        // The individual history entry should take precedence.
+        document.addEventListener('portfolio:navigated', () => {
+          const split = document.querySelector('#ref-photo-compare');
+          if (split) { split.value = '61'; split.dispatchEvent(new Event('input')); }
+          document.querySelector('[data-film="speed"]').value = '2';
+          document.querySelector('.ref-credits').open = false;
+        }, { capture: true, once: true });
+      }
+      window.__fixtureNavigate(name, entry);
+    }, { name, entry, replay });
+    await mount(page, name);
+    await frame(page);
+  };
+  const read = () => page.evaluate(() => {
+    const root = document.querySelector('[data-reference-media]');
+    const video = root.querySelector('video');
+    return {
+      page: root.dataset.referenceMedia,
+      heading: root.querySelector('.ref-photo-position')?.textContent,
+      photo: root.querySelector('[data-ref-photo-select][aria-pressed="true"]')?.dataset.refPhotoSelect,
+      split: root.querySelector('#ref-photo-compare')?.value,
+      part: root.querySelector('[data-stem-part][aria-pressed="true"]')?.dataset.stemPart,
+      rate: video.playbackRate,
+      shown: root.querySelector('[data-film="speed"]').value,
+      loop: video.loop,
+      pressed: root.querySelector('[data-film="repeat"]').getAttribute('aria-pressed'),
+      credits: root.querySelector('.ref-credits').open,
+    };
+  });
+  const expected = [];
+  for (const [index, name] of ['photography', 'stem', 'photography', 'stem'].entries()) {
+    await visit(name, 'entry-' + index);
+    await page.evaluate(i => {
+      const root = document.querySelector('[data-reference-media]');
+      const buttons = root.querySelectorAll('[data-ref-photo-select], [data-stem-part]');
+      buttons[i < 2 ? 2 : 1].click();
+      const split = root.querySelector('#ref-photo-compare');
+      if (split) { split.value = i < 2 ? '22' : '86'; split.dispatchEvent(new Event('input')); }
+      const rate = root.querySelector('[data-film="speed"]');
+      rate.value = i < 2 ? '0.5' : '0.25';
+      rate.dispatchEvent(new Event('change'));
+      if (i < 2) root.querySelector('[data-film="repeat"]').click();
+      root.querySelector('.ref-credits').open = i < 2;
+    }, index);
+    await frame(page);
+    const state = await read();
+    assert.equal(state.rate, index < 2 ? 0.5 : 0.25);
+    assert.equal(state.shown, String(state.rate));
+    expected.push(state);
+  }
+  for (const i of [2, 1, 0, 1, 2, 3]) {
+    await visit(expected[i].page, 'entry-' + i, true);
+    assert.deepEqual(await read(), expected[i]);
+  }
+  // Model a browser anchoring to the outgoing slide between the router's
+  // scene selection and disposal, then returning to the same visit.
+  await page.evaluate(() => {
+    document.body.dataset.navigation = 'soft';
+    scrollTo({top:280, behavior:'instant'});
+    document.documentElement.dataset.navigationState = 'loading';
+    document.documentElement.dataset.routeScene = 'slide';
+  });
+  await frame(page);
+  assert.equal(await page.evaluate(() => scrollY), 280);
+  await page.evaluate(() => {
+    scrollBy({top:-12, behavior:'instant'});
+    window.__fixtureNavigate('about', 'elsewhere');
+    document.documentElement.dataset.navigationState = 'idle';
+    scrollTo({top:0, behavior:'instant'});
+  });
+  await visit('stem', 'entry-3', true);
+  assert.equal(await page.evaluate(() => scrollY), 280, 'the slide cannot change the saved reading position');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await visit('photography', 'paused');
+  const film = page.locator('video[data-ref-video]');
+  const next = page.locator('[data-film="next"]');
+  const atFrame = index => page.waitForFunction(index => {
+    const v = document.querySelector('video[data-ref-video]');
+    return v.muted && v.paused && !v.seeking && v.readyState >= 2 &&
+      Math.floor(v.currentTime / v.duration * Number(v.dataset.refFrames)) === index;
+  }, index);
+  await next.focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await atFrame(5);
+  await visit('stem', 'different');
+  await visit('photography', 'paused', true);
+  await film.scrollIntoViewIfNeeded();
+  await frame(page);
+  assert.equal(await page.locator('.ref-film-counter span').first().textContent(), '6 / 204');
+  assert.deepEqual(await film.evaluate(v => [v.preload, v.paused, v.readyState]), ['none', true, 0]);
+  await next.click();
+  await atFrame(6);
+  await visit('stem', 'different');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await visit('photography', 'paused', true);
+  await film.scrollIntoViewIfNeeded();
+  await atFrame(6);
+  assert.equal(await page.locator('.ref-film-counter span').first().textContent(), '7 / 204');
+  assert.deepEqual(await page.evaluate(() => Object.keys(history.state)), ['portfolioRoute']);
+  assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
+}
+
+async function findInChapter(page, base) {
+  await page.goto(base + 'photography.html');
+  await mount(page, 'photography');
+  await page.addStyleTag({url:base+'assets/portfolio-tools.css'});
+  await page.addScriptTag({url:base+'assets/portfolio-finder.js'});
+  const find = async term => {
+    await page.keyboard.press('Control+k');
+    await page.locator('.pf-input').fill(term);
+    return page.locator('.pf-option[aria-selected=true] .pf-label').textContent();
+  };
+  const initial = page.url();
+  assert.equal(await find('服裝'), '02 / 全身與服裝');
+  await page.keyboard.press('Enter');
+  assert.equal(page.url(), initial);
+  assert(await page.locator('[data-ref-photo-slide="1"]').isVisible());
+  assert(await page.evaluate(() => document.activeElement.matches('.ref-photo-gallery')));
+  await page.evaluate(() => window.__fixtureNavigate('stem', 'stem-finder'));
+  await mount(page, 'stem');
+  const part = page.locator('[data-stem-part="3"]');
+  const label = await part.locator('.ref-stem-part-heading [data-ref-copy]').textContent();
+  assert.equal(await find(label), label);
+  await page.keyboard.press('Enter');
+  assert.equal(await part.getAttribute('aria-pressed'), 'true');
+  assert(await part.evaluate(node => document.activeElement === node));
+  const unavailable = page.locator('[data-stem-part="1"]');
+  await find(await unavailable.locator('.ref-stem-part-heading [data-ref-copy]').textContent());
+  await unavailable.evaluate(node => { node.disabled = true; });
+  await page.keyboard.press('Enter');
+  assert.equal(await part.getAttribute('aria-pressed'), 'true', 'ignore a disabled result');
+  assert.equal(await page.locator('.pf-input').inputValue(), '');
+  assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
+}
+
+async function deferredPlates(page, base) {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await page.goto(base + 'stem.html', { waitUntil: 'load' });
+  await mount(page, 'stem');
+  const pictures = page.locator('[data-reference-media] img[data-stem-image]');
+  await pictures.first().evaluate(image => image.decode());
+  await frame(page);
+  const classroom = pictures.last();
+  const before = await classroom.boundingBox();
+  assert(before.y > 1160 && before.height > 0);
+  assert.equal(await classroom.getAttribute('src'), null, 'reserve space without starting an offscreen request');
+  await page.locator('[data-reference-media] .pv-launch').first().click();
+  const viewer = page.locator('dialog.pv-viewer[open]');
+  await viewer.locator('[data-pv="prev"]').click();
+  await viewer.locator('.pv-image[src$="tello-classroom.jpg"]').evaluate(node => node.decode());
+  assert((await viewer.locator('.pv-attribution').textContent()).includes('ZLEA'));
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({ state: 'detached' });
+  await classroom.scrollIntoViewIfNeeded();
+  await page.locator('[data-stem-image="tello-classroom.jpg"][src]').evaluate(node => node.decode());
+  assert(Math.abs((await classroom.boundingBox()).height - before.height) < 2);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+}
+
+async function stalledResources(browser, base) {
+  for (const name of ['reference-media.css', 'reference-photography.js']) {
+    const page = await browser.newPage({ reducedMotion:'reduce' });
+    const errors = [], attempts = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(6500);
+    let resume;
+    const delayed = new Promise(resolve => { resume = resolve; });
+    try {
+      await page.clock.install();
+      await page.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== new URL(base).origin) return route.abort('blockedbyclient');
+        if (url.pathname.endsWith('/' + name)) {
+          attempts.push(url.searchParams.get('retry'));
+          if (attempts.length === 1) await delayed;
+        }
+        await route.continue();
+      });
+      const first = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/' + name));
+      await page.goto(base + 'photography.html', { waitUntil:'commit' });
+      await first;
+      await page.clock.fastForward(12500);
+      const recovery = page.locator('[data-portfolio-recovery="media"]');
+      await recovery.waitFor();
+      assert(await page.locator('[data-fixture-old="photo"]').isVisible());
+      assert.equal(await page.locator('[data-reference-media]').count(), 0);
+      assert.deepEqual(attempts, [null], 'retry only on request');
+      await recovery.locator('.pr-again').press('Enter');
+      await mount(page, 'photography');
+      assert.deepEqual(attempts, [null, '1']);
+      resume();
+      await page.waitForLoadState('load');
+      await frame(page);
+      assert.equal(await recovery.count(), 0);
+      assert.equal(await page.locator('[data-reference-media="photography"]').count(), 1);
+      assert.equal(await page.locator('link[data-reference-styles]').count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      resume();
+      await page.close();
+    }
+  }
+}
+
+async function recoveryNotices(page, base) {
+  await page.setViewportSize({ width: 320, height: 480 });
+  const attempts = [];
+  const target = base + 'assets/reference-photography.js?*';
+  const interrupted = async route => {
+    const url = new URL(route.request().url());
+    attempts.push(url.searchParams.get('retry'));
+    if (attempts.length < 3) return route.fulfill({ status: 503, body: '' });
+    return route.fallback();
+  };
+  await page.route(target, interrupted);
+  try {
+    await page.goto(base + 'photography.html', { waitUntil: 'load' });
+    await page.addStyleTag({ url: base + 'assets/transition-loading.css' });
+    const media = page.locator('[data-portfolio-recovery="media"]');
+    await media.waitFor();
+    assert(await page.locator('[data-fixture-old="photo"]').isVisible());
+    const route = page.locator('[data-portfolio-recovery="route"]');
+    await page.evaluate(() => {
+      const panel = document.createElement('div');
+      panel.className = 'route-notice';
+      panel.setAttribute('role', 'status');
+      panel.append(document.createElement('span'), document.createElement('button'));
+      document.body.append(panel);
+      // The original router supplies default text after the event.
+      document.dispatchEvent(new CustomEvent('portfolio:navigation-error'));
+      panel.firstChild.textContent = 'Router default';
+    });
+    await route.waitFor();
+    assert(!await media.isVisible(), 'do not stack two notices');
+    for (const notice of [route, media]) {
+      const messages = new Set();
+      for (const lang of locales) {
+        await page.evaluate(lang => {
+          document.documentElement.style.fontSize = '200%';
+          window.__fixtureLanguage(lang);
+        }, lang);
+        await frame(page);
+        const state = await notice.evaluate(node => ({
+          text: node.querySelector('span').textContent,
+          fits: node.scrollWidth <= node.clientWidth + 1 && node.getBoundingClientRect().right <= innerWidth,
+          buttons: [...node.querySelectorAll('button')].map(button => {
+            const box = button.getBoundingClientRect();
+            return box.width >= 44 && box.height >= 44 && !!(button.textContent || button.getAttribute('aria-label'));
+          }),
+        }));
+        assert(state.fits, lang + ' enlarged retry notice stays inside the viewport');
+        assert.deepEqual(state.buttons, [true, true]);
+        messages.add(state.text);
+      }
+      assert.equal(messages.size, locales.length);
+      if (notice === route) {
+        await notice.locator('.pr-close').press('Escape');
+        assert(!await notice.isVisible());
+        assert(await media.isVisible());
+      }
+    }
+    const retry = media.locator('.pr-again');
+    await retry.click();
+    await media.locator('.pr-again:not([aria-disabled])').waitFor();
+    assert(await page.locator('[data-fixture-old="photo"]').isVisible());
+    await retry.focus();
+    await page.keyboard.press('Enter');
+    await mount(page, 'photography');
+    assert.deepEqual(attempts, [null, '1', '2']);
+    assert.equal(await media.count(), 0);
+    assert(await page.locator('main#main:focus').count());
+    assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
+  } finally {
+    await page.unroute(target, interrupted);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  }
+}
+
 async function run() {
   let browser, server; const errors = [], blocked = [], missing = []; let cases = 0;
   server = http.createServer((request, response) => {
@@ -583,6 +948,12 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });
     await context.route('**/*', route => { const url = new URL(route.request().url()); if (url.origin === origin) return route.continue(); blocked.push(route.request().method() + ' ' + url.href); return route.abort('blockedbyclient'); });
     const page = await context.newPage(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
+    await stalledResources(browser, origin + prefix);
+    await recoveryNotices(page, origin + prefix);
+    await mediaVisits(page, origin + prefix);
+    await interruptedStep(page);
+    await findInChapter(page, origin + prefix);
+    await deferredPlates(page, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
     await interruptedFilm(page, origin + prefix);
     for (const name of pages) {

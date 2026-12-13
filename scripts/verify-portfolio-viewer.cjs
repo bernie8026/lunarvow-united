@@ -49,6 +49,38 @@ async function viewerInteractions(page, chapter) {
   assert.equal(await image.getAttribute('src'), source, 'an enlarged image pans in place');
   await page.keyboard.press('0');
   assert.equal(await control('reset').textContent(), '100%');
+  if (chapter === 'photography') {
+    const burst = await dialog.evaluate(async dialog => {
+      const plane = dialog.querySelector('.pv-plane');
+      const image = dialog.querySelector('.pv-image');
+      const reset = dialog.querySelector('[data-pv="reset"]');
+      const box = plane.getBoundingClientRect();
+      let transforms = 0, percentages = 0;
+      const changes = new MutationObserver(list => {
+        for (const entry of list) {
+          if (entry.target === image) transforms++;
+          if (entry.target === reset) percentages++;
+        }
+      });
+      changes.observe(image, {attributes:true, attributeFilter:['style']});
+      changes.observe(reset, {childList:true});
+      const wheel = () => plane.dispatchEvent(new WheelEvent('wheel', {
+        deltaY:-12, clientX:box.x + box.width / 2, clientY:box.y + box.height / 2,
+        bubbles:true, cancelable:true
+      }));
+      const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      for (let i=0; i<40; i++) wheel();
+      await paint();
+      const result = [transforms, percentages, reset.textContent];
+      changes.disconnect();
+      wheel();
+      reset.click();
+      await paint();
+      return [...result, reset.textContent];
+    });
+    assert.deepEqual(burst, [1, 1, Math.round(Math.exp(480/360) * 100) + '%', '100%'],
+      'apply every wheel delta in one paint and let reset supersede pending input');
+  }
   if (series) {
     await page.keyboard.press('ArrowRight');
     await loaded();

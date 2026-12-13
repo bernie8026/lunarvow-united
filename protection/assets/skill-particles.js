@@ -234,9 +234,26 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     progress += dt / (phase === 'morph' ? .64 : .74);
     if (progress >= 1) label('orbit');
   }
+  // Continuous input can arrive several times between paints. With motion
+  // paused there is no animation loop, so request only one still per frame.
+  let stillFrame = null;
+  function cancelStill() {
+    if (stillFrame !== null) cancelAnimationFrame(stillFrame);
+    stillFrame = null;
+  }
+  function scheduleStill() {
+    if (stillFrame !== null || enabled()) return;
+    stillFrame = requestAnimationFrame(() => {
+      stillFrame = null;
+      if (interactive() && !enabled()) draw();
+    });
+  }
   function draw() {
+    if (stillFrame !== null) cancelStill();
     if (!image || stopped) return;
-    canvas.dataset.yaw = (rotation / degree).toFixed(3);
+    publishZoom();
+    const yaw = (rotation / degree).toFixed(3);
+    if (canvas.dataset.yaw !== yaw) canvas.dataset.yaw = yaw;
     if (canvas.dataset.elevation !== elevation.toFixed(2)) canvas.dataset.elevation = elevation.toFixed(2);
     updateTransforms();
     const moving = phase === 'morph' || phase === 'assemble';
@@ -334,30 +351,43 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     }
     canvas.style.cursor = interactive() ? drag?.held ? 'grabbing' : 'grab' : 'default';
     canvas.dataset.running = String(run);
-    draw();
+    if (interactive()) draw();
+    else cancelStill();
   }
-  function resize() {
+  function resize(force = false) {
     if (stopped) return;
     const rect = canvas.getBoundingClientRect(), ring = dial.getBoundingClientRect();
     // When a chapter returns in WebKit the canvas can briefly report its
     // intrinsic size while the SVG is already as wide as the viewport. Let
     // the observer deliver the fitted boxes before allocating the raster.
     if (!rect.width || !ring.width || ring.width > rect.width + 1 || ring.height > rect.height + 1) return;
-    diameter = ring.width;
     // Limit the backing store on high-DPI and ultra-wide displays. Only the
     // dial's square region is rasterised or transferred on each frame.
     const ratio = Math.min(devicePixelRatio || 1, 2, 900 / ring.width);
     const width = Math.round(rect.width * ratio), height = Math.round(rect.height * ratio);
+    const extent = Math.ceil(ring.width * ratio * 1.04);
+    const left = Math.round((ring.left + ring.width * .5 - rect.left) * ratio - extent / 2);
+    const top = Math.round((ring.top + ring.height * .5 - rect.top) * ratio - extent / 2);
+    const projection = ring.width * ratio / 1254;
+    const points = Math.min(mobile.matches ? 51200 : size, Math.max(24576, Math.round(extent * extent * .21)));
+    // ResizeObserver, the viewport and a breakpoint can all report one
+    // rotation. Mobile browser chrome can change height without moving the
+    // dial at all. Never clear a valid, unchanged backing store.
+    if (image && width === canvas.width && height === canvas.height && diameter === ring.width &&
+        side === extent && cx === left && cy === top && scale === projection && count === points) {
+      if (force) sync();
+      return;
+    }
     if (width !== canvas.width || height !== canvas.height) {
       canvas.width = width;
       canvas.height = height;
     } else if (image) ctx.clearRect(cx, cy, side, side);
-    side = Math.ceil(ring.width * ratio * 1.04);
-    cx = Math.round((ring.left + ring.width * .5 - rect.left) * ratio - side / 2);
-    cy = Math.round((ring.top + ring.height * .5 - rect.top) * ratio - side / 2);
-    scale = ring.width * ratio / 1254;
-    count = Math.min(mobile.matches ? 51200 : size, Math.max(24576, Math.round(side * side * .21)));
-    canvas.dataset.activePoints = String(count);
+    diameter = ring.width;
+    side = extent;
+    cx = left; cy = top;
+    scale = projection;
+    count = points;
+    if (canvas.dataset.activePoints !== String(count)) canvas.dataset.activePoints = String(count);
     if (!image || image.width !== side) {
       image = ctx.createImageData(side, side);
       pixels = new Uint32Array(image.data.buffer);
@@ -381,20 +411,28 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     offsetY = Math.min(edge, Math.max(-edge, y));
   }
   function setZoom(value, point = {x:0,y:0}, start = {point, offsetX, offsetY, zoom:magnification}) {
+    const previous = magnification, x = offsetX, y = offsetY;
     magnification = expanded ? Math.min(2, Math.max(1, value)) : 1;
     const ratio = magnification / start.zoom;
     // Project around the point between the fingers, in dial coordinates.
     position(point.x - (start.point.x - start.offsetX) * ratio, point.y - (start.point.y - start.offsetY) * ratio);
-    canvas.dataset.zoom = String(Math.round(magnification * 100));
+    return previous !== magnification || x !== offsetX || y !== offsetY;
   }
-  function turn(yaw, pitch) {
+  // The enlarged viewer observes this value. Avoid updating its controls
+  // more often than the canvas, except for direct button and keyboard input.
+  function publishZoom() {
+    const zoom = String(Math.round(magnification * 100));
+    if (canvas.dataset.zoom !== zoom) canvas.dataset.zoom = zoom;
+  }
+  function turn(yaw, pitch, continuous = false) {
     rotation += yaw * degree;
     // Keep the camera clear of the poles. The model's initial angle differs
     // for each object and the horizon can turn through any number of laps.
     const start = elevations[model];
     elevation = Math.min(82 - start, Math.max(-82 - start, elevation + pitch));
     wait = 1.5;
-    if (!enabled()) draw();
+    if (continuous) scheduleStill();
+    else if (!enabled()) draw();
   }
   function finish(cancel) {
     if (!drag) return;
@@ -405,6 +443,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     for (const id of ids) if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
     canvas.dataset.dragging = 'false';
     canvas.style.cursor = interactive() ? 'grab' : 'default';
+    if (!cancel && stillFrame !== null && interactive()) draw();
   }
   function grab() {
     canvas.setPointerCapture?.(drag.id);
@@ -446,8 +485,8 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       finger.x = e.clientX;
       finger.y = e.clientY;
       const distance = Math.hypot(drag.x - drag.second.x, drag.y - drag.second.y);
-      setZoom(drag.zoom * distance / drag.distance, anchor((drag.x + drag.second.x) / 2, (drag.y + drag.second.y) / 2), drag);
-      if (!enabled()) draw();
+      const point = anchor((drag.x + drag.second.x) / 2, (drag.y + drag.second.y) / 2);
+      if (setZoom(drag.zoom * distance / drag.distance, point, drag)) scheduleStill();
       return;
     }
     if (drag.id !== e.pointerId) return;
@@ -462,10 +501,10 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     drag.y = e.clientY;
     if (e.shiftKey && expanded && magnification > 1) {
       position(offsetX + dx / (diameter * 1.04), offsetY + dy / (diameter * 1.04));
-      if (!enabled()) draw();
+      scheduleStill();
       return;
     }
-    turn(dx * 360 / (.75 * diameter), expanded || e.pointerType !== 'touch' ? dy * 160 / diameter : 0);
+    turn(dx * 360 / (.75 * diameter), expanded || e.pointerType !== 'touch' ? dy * 160 / diameter : 0, true);
   }, { passive:true });
   on(canvas, 'pointerleave', () => { pointer = 0; });
   for (const type of ['pointerup','pointercancel','lostpointercapture']) {
@@ -477,17 +516,19 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     if (!interactive() || !expanded || e.ctrlKey || e.metaKey || !e.deltaY) return;
     e.preventDefault();
     const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? diameter : 1);
-    setZoom(magnification * Math.exp(-Math.max(-150, Math.min(150, delta)) / 400), anchor(e.clientX, e.clientY));
-    if (!enabled()) draw();
+    const next = magnification * Math.exp(-Math.max(-150, Math.min(150, delta)) / 400);
+    if (setZoom(next, anchor(e.clientX, e.clientY))) scheduleStill();
   }, { passive:false });
   on(window, 'blur', () => finish(true));
   on(document, 'portfolio:theme', () => { setPalette(); sync(); });
   on(document, 'portfolio:motion', sync);
   on(document, 'visibilitychange', sync);
   on(reduced, 'change', sync);
-  on(mobile, 'change', resize);
-  on(window, 'resize', resize);
-  const ro = scope.ResizeObserver && new scope.ResizeObserver(resize);
+  const fit = () => resize();
+  on(mobile, 'change', fit);
+  on(window, 'resize', fit);
+  on(canvas, 'contextrestored', () => resize(true));
+  const ro = scope.ResizeObserver && new scope.ResizeObserver(fit);
   ro?.observe(canvas);
   ro?.observe(dial);
   const io = scope.IntersectionObserver && new scope.IntersectionObserver(entries => {
@@ -512,6 +553,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       if (!expanded || stopped || covered() || !Number.isFinite(step)) return;
       setZoom(magnification + step);
       if (!enabled()) draw();
+      else publishZoom();
     },
     pan(x, y) {
       if (!expanded || stopped || covered() || !Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -532,7 +574,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       expanded = !!value;
       setZoom(1);
       canvas.style.touchAction = expanded ? 'none' : 'pan-y pinch-zoom';
-      resize();
+      resize(true);
     },
     destroy() {
       if (stopped) return;
@@ -541,6 +583,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       controller.abort();
       loads.clear();
       finish(true);
+      cancelStill();
       if (frame) cancelAnimationFrame(frame);
       ro?.disconnect(); io?.disconnect(); mo.disconnect();
       canvas.style.touchAction = originalTouch;

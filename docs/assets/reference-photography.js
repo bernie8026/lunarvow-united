@@ -373,6 +373,15 @@
     ctx.on(comparison, "lostpointercapture", clear);
     root.querySelector("[data-ref-photo-credits]").append(ctx.credits(["photo-gaze", "photo-costume", "photo-prop", "studio-photo", "studio-video"]));
     ctx.bindCopy(root, dictionaries, renderSplit);
+    if (Number.isInteger(ctx.saved?.photo)) show(ctx.saved.photo);
+    ctx.restore?.(() => {
+      range.value = ctx.saved?.split ?? range.defaultValue;
+      renderSplit();
+    });
+    if (ctx.visit) ctx.cleanup(() => {
+      ctx.visit.photo = current;
+      ctx.visit.split = range.value;
+    });
     return root;
   });
 })();

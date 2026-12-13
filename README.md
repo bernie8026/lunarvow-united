@@ -24,8 +24,10 @@ Use the footer verification button to close the session across tabs.
 | Review a STEM route | Edit the grid instructions, step through them, scrub the timeline or change playback speed. Use Undo and Redo to revisit recent edits. |
 
 Escape closes the active viewer or search. The search works locally with
-chapter links, headings and course titles. Queries stay out of URLs and
-browser storage. Keyboard shortcuts leave text fields alone.
+chapter links, headings and course titles. On Photography, search for a
+photo title to select the image in the gallery. On STEM, choose a part by
+name to focus its description and highlight its marker. Queries stay out
+of URLs and browser storage. Keyboard shortcuts leave text fields alone.
 
 ## Local source and access configuration
 
@@ -157,6 +159,13 @@ It reuses the existing links so language choices, history and section
 destinations survive a search. The browser's Back and Forward controls can
 restore recent reading positions during the same visit.
 
+On Photography, Equipment and STEM, each history entry also retains its
+selected photograph and comparison split, hardware selection, credits and
+film settings where applicable. The most recent 12 visits per chapter stay
+in the current document's memory. This adds no cookies or saved browser data.
+Page transitions temporarily turn off scroll anchoring so the exit animation
+does not change the recorded reading position.
+
 `chapter-tools.js` loads only on the pages it enhances. Education can expand
 or collapse courses and reveal a course found by search. Projects can clear
 the current filters and keep the close button reachable in a long detail
@@ -189,7 +198,11 @@ points into the next shape over 640 ms, even when interrupted. The propellers,
 clock hands (12× display time) and other moving parts use local pivots.
 Reduced motion keeps manual rotation and skips automatic movement. The
 expanded viewer reuses the original canvas and the active model. The renderer
-pauses behind foreground overlays and releases resources on exit.
+pauses behind foreground overlays and releases resources on exit. While
+paused or in reduced motion, continuous drags and zoom gestures update the
+model once per display frame. Repeated resize events reuse the current
+image until the dial geometry or display resolution changes. Restoring the
+canvas context always redraws the scene.
 
 The public artwork in `assets/skills-01.bin` through `skills-08.bin` contains
 geometry, intensity and component IDs. Each gzip payload starts with LVP2,
@@ -319,6 +332,19 @@ progress display follow the device's colour scheme. If the locked worker cannot
 reach the entry page, the seven-language offline view offers a reload that keeps
 the requested page and fragment. It never caches a decrypted page.
 
+The progress display counts every received byte and refreshes at most once
+per animation frame during a download. After verification the browser decodes
+large base64 fields in 128 KiB slices and yields between slices or files on
+slower devices. It checks the entire archive before sending any files to
+the same service worker that was active when verification began. A worker
+replacement during this step requires a fresh check.
+
+On a return visit, the browser can reuse fresh copies of the public posters,
+illustrations and reference photographs under the host's HTTP cache rules.
+This applies only to image requests for exact public filenames. Private images
+remain in memory, and the gate scripts and encrypted package still bypass the
+HTTP cache.
+
 ## Browser behaviour and limits
 
 After unlock, the site is served at its existing URLs from Service Worker
@@ -423,6 +449,21 @@ worker permits only exact public asset filenames; authentication, archive cipher
 and private asset rules are unchanged. Fold this presentation layer into the
 canonical private source when the complete current source is available.
 
+After a destination is selected, the browser can prepare that chapter's
+controllers alongside its styles. The router keeps control of script execution,
+and each reference layout is attached only to its active chapter. Direct visits
+to Photography, Equipment and STEM also hint their two reference files.
+Hovering over links does not start these downloads.
+
+Failed transitions keep the current page available. A seven-language notice
+offers the router's original retry action and can be dismissed with Escape
+while focused. If a reference module or its stylesheet fails or stalls for
+12 seconds, visitors can read the original page and retry that resource
+without repeating the human check. The browser ignores a late response
+from the discarded attempt. WebKit
+loads route controllers through the router alone to keep retries functional
+after a failed preload.
+
 Public reference files are self-hosted in `protection/assets/references/` and mirrored
 in `docs/assets/references/`. Each chapter includes author, source, licence and
 adaptation credits. `sources.json` records the original metadata. The source and
@@ -432,6 +473,10 @@ Wikimedia CC BY / CC BY-SA and Pexels materials are external references.
 MP4 clips use H.264 and native byte-range playback. Loading is deferred until
 the clip is in view or the visitor requests it. Automatic playback is muted
 and respects reduced motion, data saving, visibility and foreground dialogs.
+Returning to a manually paused clip restores the selected frame without
+starting playback. If the browser reports reduced motion, data saving or a
+slow connection, the frame counter remembers the position. Playing the clip
+or stepping a frame then loads the footage on demand.
 
 Run `node scripts/verify-reference-media.cjs` for real media decoding, controls,
 cleanup, soft navigation, source boundaries and 84 responsive language/theme cases.
