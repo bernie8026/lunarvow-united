@@ -47,10 +47,17 @@ function observePreparation(workerFile, loaded = [], vendor = '') {
   };
   const window = { navigator: { vendor }, PORTFOLIO_PAGES: { register() {} } };
   const filename = path.join(root, path.dirname(workerFile), 'assets/protected-media.js');
-  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { URL, document, window }, { filename });
+  const timers = new Set();
+  const setTimeout = (fn, ms) => {
+    const timer = {fn, ms};
+    timers.add(timer);
+    return timer;
+  };
+  const clearTimeout = timer => timers.delete(timer);
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { URL, document, window, setTimeout, clearTimeout }, { filename });
   const to = url => listeners.get('portfolio:navigation-start')({ detail: { to: url } });
   const urls = () => nodes.map(node => node.href || node.src).sort();
-  return { nodes, to, urls, register: window.PORTFOLIO_REFERENCE_MEDIA.register };
+  return { nodes, to, urls, timers, document, register: window.PORTFOLIO_REFERENCE_MEDIA.register };
 }
 
 for (const relative of ['protection/protected-worker.js', 'docs/protected-worker.js']) {
@@ -79,7 +86,10 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       to(origin + basePath + page + '.html?lang=zh-HK#target');
       to(page === 'index' ? './' : page + '.html');
       assert.deepEqual(urls(), expected, page + ' should prepare each dependency once');
-      for (const node of nodes.filter(node => node.rel === 'preload')) assert.equal(node.as, 'script');
+      assert(!nodes.some(node => node.rel === 'stylesheet'), 'the chosen layout cannot block the outgoing page');
+      for (const node of nodes.filter(node => node.rel === 'preload')) {
+        assert.equal(node.as, node.href.includes('reference-media.css?') ? 'style' : 'script');
+      }
     }
   });
 
@@ -104,13 +114,42 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     to('equipment.html');
     to('photography.html');
     assert.equal(nodes.length, 4);
-    assert.equal(nodes.filter(node => node.rel === 'stylesheet').length, 1);
+    assert.equal(nodes.filter(node => node.rel === 'preload' && node.as === 'style').length, 1);
     const webkit = observePreparation(relative, [], 'Apple Computer, Inc.');
     webkit.to('stem.html');
     assert.deepEqual(webkit.urls(), [
       origin + basePath + 'assets/reference-media.css?v=references-1',
       origin + basePath + 'assets/reference-stem.js?v=references-1',
     ]);
+  });
+
+  test(relative + ': a timed-out chapter cannot replace a newer module or cancel its timer', () => {
+    const { nodes, to, timers, document, register } = observePreparation(relative);
+    const target = 'photography.html';
+    to(target);
+    const stale = nodes.find(node => node.tag === 'script');
+    const [first] = timers;
+    assert.equal(first.ms, 12000);
+    first.fn();
+    assert.equal(timers.size, 0);
+    assert(!nodes.includes(stale));
+    to(target);
+    const second = nodes.find(node => node.tag === 'script');
+    assert.match(second.src, /retry=1$/);
+    document.currentScript = stale;
+    register('photography', () => {});
+    second.onload();
+    assert(!nodes.includes(second), 'the late registration cannot satisfy the pending request');
+    assert.equal(timers.size, 0);
+    to(target);
+    const current = nodes.find(node => node.tag === 'script');
+    assert.match(current.src, /retry=2$/);
+    document.currentScript = current;
+    register('photography', () => {});
+    current.onload();
+    assert.equal(timers.size, 0);
+    to(target);
+    assert.deepEqual(nodes.filter(node => node.tag === 'script'), [current]);
   });
 
   test(`${relative}: only ordinary image requests for known public artwork can use the browser cache`, async () => {

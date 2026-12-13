@@ -457,8 +457,10 @@ Hovering over links does not start these downloads.
 
 Failed transitions keep the current page available. A seven-language notice
 offers the router's original retry action and can be dismissed with Escape
-while focused. If just a reference module or its stylesheet fails, visitors
-can retry it on the same page without repeating the human check. WebKit
+while focused. If a reference module or its stylesheet fails or stalls for
+12 seconds, visitors can read the original page and retry that resource
+without repeating the human check. The browser ignores a late response
+from the discarded attempt. WebKit
 loads route controllers through the router alone to keep retries functional
 after a failed preload.
 

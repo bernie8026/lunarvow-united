@@ -100,13 +100,54 @@
     return node;
   }
   let cssPromise, chapterStyle;
-  const failedHints = new Set();
-  // WebKit can reuse a failed <link rel=preload> for the life of a document,
-  // even after removing the link. Use a non-preloaded URL after a failure.
+  const attempts = new Map(), retired = new WeakSet();
+  // WebKit may retain a failed preload for the life of a document. A slow
+  // request can also remain in flight after its element is removed.
   function referenceURL(name) {
     const url = new URL("assets/reference-" + name + "?v=references-1", base);
-    if (failedHints.has(name)) url.searchParams.set("retry", "1");
+    if (attempts.has(name)) url.searchParams.set("retry", String(attempts.get(name)));
     return url.href;
+  }
+  // Bound only these optional chapter resources. Keep the original page
+  // usable and leave the decision to retry to the reader.
+  function watchResource(node, name, loaded, failed) {
+    function fail() {
+      if (retired.has(node)) return;
+      clearTimeout(timer);
+      node.onload = node.onerror = null;
+      retired.add(node);
+      node.remove();
+      attempts.set(name, (attempts.get(name) || 0) + 1);
+      failed();
+    }
+    const timer = setTimeout(fail, 12000);
+    node.onload = () => {
+      clearTimeout(timer);
+      node.onload = null;
+      loaded(fail);
+    };
+    node.onerror = fail;
+    document.head.append(node);
+  }
+  // An active stylesheet can block the outgoing page's router in Firefox.
+  // Start the transfer now and attach its rules only on the chosen page.
+  let styleHint;
+  function releaseHint() {
+    styleHint?.remove();
+    styleHint = null;
+  }
+  function prepareStyle() {
+    if (cssPromise || styleHint) return;
+    const node = styleHint = document.createElement("link");
+    node.rel = "preload";
+    node.as = "style";
+    node.href = referenceURL("media.css");
+    node.onerror = () => {
+      if (styleHint !== node) return;
+      releaseHint();
+      if (!cssPromise) attempts.set("media.css", (attempts.get("media.css") || 0) + 1);
+    };
+    document.head.append(node);
   }
   function stylesheet() {
     if (cssPromise) return cssPromise;
@@ -115,13 +156,16 @@
       node.rel = "stylesheet";
       node.href = referenceURL("media.css");
       node.setAttribute("data-reference-styles", "");
-      node.onload = () => { chapterStyle = node; resolve(node); };
-      node.onerror = () => {
+      watchResource(node, "media.css", () => {
+        releaseHint();
+        chapterStyle = node;
+        resolve(node);
+      }, () => {
+        releaseHint();
         if (chapterStyle === node) chapterStyle = null;
-        node.remove(); cssPromise = null; failedHints.add("media.css");
+        cssPromise = null;
         reject(new Error("Reference styles unavailable"));
-      };
-      document.head.append(node);
+      });
     });
     return cssPromise;
   }
@@ -132,20 +176,21 @@
       const node = document.createElement("script");
       node.src = referenceURL(page + ".js");
       node.async = true;
-      const fail = () => {
-        node.remove(); requested.delete(page); failedHints.add(page + ".js");
+      watchResource(node, page + ".js", fail => {
+        if (factories.has(page)) resolve();
+        else fail();
+      }, () => {
+        requested.delete(page);
         reject(new Error("Reference module unavailable"));
-      };
-      node.onload = () => factories.has(page) ? resolve() : fail();
-      node.onerror = fail;
-      document.head.append(node);
+      });
     });
     requested.set(page, promise);
     return promise;
   }
   const api = {
     register(page, factory) {
-      if (!chapters.has(page) || typeof factory !== "function") return;
+      // A late script can still run after removal. Ignore its registration.
+      if (retired.has(document.currentScript) || !chapters.has(page) || typeof factory !== "function") return;
       factories.set(page, factory);
       for (const install of waiting) install();
     }
@@ -190,7 +235,8 @@
     if (chapters.has(name)) {
       // Each module only registers a factory. Mount owns all DOM changes,
       // including on a cancelled navigation or a retry after a load failure.
-      Promise.all([stylesheet(), load(name)]).catch(() => {});
+      prepareStyle();
+      load(name).catch(() => {});
     }
   });
 

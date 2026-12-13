@@ -802,6 +802,51 @@ async function deferredPlates(page, base) {
   await page.setViewportSize({ width: 1440, height: 1000 });
 }
 
+async function stalledResources(browser, base) {
+  for (const name of ['reference-media.css', 'reference-photography.js']) {
+    const page = await browser.newPage({ reducedMotion:'reduce' });
+    const errors = [], attempts = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(6500);
+    let resume;
+    const delayed = new Promise(resolve => { resume = resolve; });
+    try {
+      await page.clock.install();
+      await page.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== new URL(base).origin) return route.abort('blockedbyclient');
+        if (url.pathname.endsWith('/' + name)) {
+          attempts.push(url.searchParams.get('retry'));
+          if (attempts.length === 1) await delayed;
+        }
+        await route.continue();
+      });
+      const first = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/' + name));
+      await page.goto(base + 'photography.html', { waitUntil:'commit' });
+      await first;
+      await page.clock.fastForward(12500);
+      const recovery = page.locator('[data-portfolio-recovery="media"]');
+      await recovery.waitFor();
+      assert(await page.locator('[data-fixture-old="photo"]').isVisible());
+      assert.equal(await page.locator('[data-reference-media]').count(), 0);
+      assert.deepEqual(attempts, [null], 'retry only on request');
+      await recovery.locator('.pr-again').press('Enter');
+      await mount(page, 'photography');
+      assert.deepEqual(attempts, [null, '1']);
+      resume();
+      await page.waitForLoadState('load');
+      await frame(page);
+      assert.equal(await recovery.count(), 0);
+      assert.equal(await page.locator('[data-reference-media="photography"]').count(), 1);
+      assert.equal(await page.locator('link[data-reference-styles]').count(), 1);
+      assert.deepEqual(errors, []);
+    } finally {
+      resume();
+      await page.close();
+    }
+  }
+}
+
 async function recoveryNotices(page, base) {
   await page.setViewportSize({ width: 320, height: 480 });
   const attempts = [];
@@ -866,7 +911,7 @@ async function recoveryNotices(page, base) {
     await retry.focus();
     await page.keyboard.press('Enter');
     await mount(page, 'photography');
-    assert.deepEqual(attempts, [null, '1', '1']);
+    assert.deepEqual(attempts, [null, '1', '2']);
     assert.equal(await media.count(), 0);
     assert(await page.locator('main#main:focus').count());
     assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
@@ -903,6 +948,7 @@ async function run() {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'no-preference' });
     await context.route('**/*', route => { const url = new URL(route.request().url()); if (url.origin === origin) return route.continue(); blocked.push(route.request().method() + ' ' + url.href); return route.abort('blockedbyclient'); });
     const page = await context.newPage(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
+    await stalledResources(browser, origin + prefix);
     await recoveryNotices(page, origin + prefix);
     await mediaVisits(page, origin + prefix);
     await interruptedStep(page);
