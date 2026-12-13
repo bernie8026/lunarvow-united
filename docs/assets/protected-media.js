@@ -586,6 +586,9 @@
       // fetching detailed plates and posters several screens further down.
       const preview = node => {
         if (node.dataset.refSrc) {
+          if (node.dataset.refSmall && node.loading === "lazy") {
+            node.srcset = node.dataset.refSmall + " 352w, " + node.dataset.refSrc + " " + node.getAttribute("width") + "w";
+          }
           node.src = node.dataset.refSrc;
           delete node.dataset.refSrc;
         } else if (node.dataset.refPoster && !node.poster && !node.readyState) {
@@ -606,6 +609,7 @@
         for (const image of pictures) {
           previews?.unobserve(image);
           image.loading = "eager";
+          if (image.dataset.refSmall) image.removeAttribute("srcset");
           preview(image);
         }
       });

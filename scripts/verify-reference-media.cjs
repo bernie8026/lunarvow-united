@@ -812,6 +812,89 @@ async function deferredPlates(page, base) {
   await page.setViewportSize({ width: 1440, height: 1000 });
 }
 
+async function progressivePhotos(page, base) {
+  await page.setViewportSize({ width:390, height:740 });
+  await page.goto(base + 'photography.html');
+  await mount(page, 'photography');
+  const target = base + 'assets/references/cosplay-keqing-prop.webp';
+  const preview = base + 'assets/references/preview-cosplay-keqing-prop.webp';
+  const select = page.locator('[data-ref-photo-select="2"]');
+  await select.scrollIntoViewIfNeeded();
+  await select.locator('img').evaluate(img => img.decode());
+  const inline = page.locator('[data-ref-photo-slide="2"] > img');
+  const viewer = page.locator('dialog.pv-viewer[open]');
+  const plane = viewer.locator('.pv-plane');
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const fail = async route => {
+    await pending;
+    await route.fulfill({status:503, body:'Unavailable'});
+  };
+  await page.route(target, fail);
+  try {
+    const request = page.waitForRequest(target);
+    await select.click();
+    await request;
+    assert((await inline.evaluate(img => getComputedStyle(img).backgroundImage)).includes(preview));
+    release();
+    await page.waitForFunction(url => {
+      const img = document.querySelector('[data-ref-photo-slide="2"] > img');
+      return img.currentSrc === url && img.complete && img.naturalWidth;
+    }, preview);
+    await page.locator('[data-ref-photo-slide="2"] .pv-launch').click();
+    await viewer.locator('[data-pv="retry"]').waitFor();
+    assert.equal(await plane.locator('.pv-preview').getAttribute('src'), preview);
+    assert.match(await viewer.locator('.pv-message').textContent(), /預覽/);
+    await page.setViewportSize({width:480, height:300});
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+      window.__fixtureLanguage('ru');
+    });
+    await frame(page);
+    assert(await viewer.locator('[data-pv="retry"]').evaluate(button => {
+      const r = button.getBoundingClientRect();
+      return button.textContent === 'Повторить' && r.height >= 44 && r.width >= 44 &&
+        r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1 &&
+        button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    }), 'retry stays reachable with large text in landscape');
+    assert(await plane.evaluate(node => {
+      const photo = node.querySelector('.pv-preview').getBoundingClientRect();
+      return photo.height > 50 && photo.bottom <= node.querySelector('.pv-message').getBoundingClientRect().top + 1;
+    }), 'the message has its own space below the preview');
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('font-size');
+      window.__fixtureLanguage('zh-HK');
+    });
+    await page.setViewportSize({width:390, height:740});
+  } finally {
+    release();
+    await page.unroute(target, fail);
+  }
+  await viewer.locator('[data-pv="retry"]').click();
+  const picture = viewer.locator('.pv-image');
+  await picture.evaluate(img => img.decode());
+  assert.equal(await picture.evaluate(img => img.currentSrc), target);
+  assert.equal(await plane.locator('.pv-preview').count(), 0);
+  assert.equal(await viewer.locator('.pv-message').textContent(), '');
+  assert(await viewer.locator('[data-pv="plus"]').isVisible());
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({state:'detached'});
+  const detail = page.locator('.ref-photo-observations .ref-card').nth(1);
+  await detail.scrollIntoViewIfNeeded();
+  const portrait = detail.locator('img[srcset]');
+  await portrait.evaluate(img => img.decode());
+  assert.match(await portrait.evaluate(img => img.currentSrc), /preview-cosplay-raiden-costume\.webp$/);
+  await detail.locator('.pv-launch').click();
+  await picture.evaluate(img => img.decode());
+  assert.equal(await picture.evaluate(img => img.naturalWidth), 858);
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({state:'detached'});
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  await detail.locator('img').evaluate(img => img.decode());
+  assert.equal(await detail.locator('img').evaluate(img => img.currentSrc === img.src), true);
+  await page.setViewportSize({width:1440, height:1000});
+}
+
 async function stalledResources(browser, base) {
   for (const name of ['reference-media.css', 'reference-photography.js']) {
     const page = await browser.newPage({ reducedMotion:'reduce' });
@@ -964,6 +1047,7 @@ async function run() {
     await interruptedStep(page);
     await findInChapter(page, origin + prefix);
     await deferredPlates(page, origin + prefix);
+    await progressivePhotos(page, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
     await interruptedFilm(page, origin + prefix);
     for (const name of pages) {

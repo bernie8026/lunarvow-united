@@ -287,6 +287,8 @@
 
     const slides = Array.from(root.querySelectorAll("[data-ref-photo-slide]"));
     const thumbnails = Array.from(root.querySelectorAll("[data-ref-photo-select]"));
+    const details = root.querySelectorAll(".ref-photo-observations img");
+    const smallPhotos = thumbnails.map(button => button.querySelector("img").src);
     const position = root.querySelector(".ref-photo-position");
     const gallery = root.querySelector(".ref-photo-gallery");
     let current = 0;
@@ -297,6 +299,12 @@
       // visitor returns from the full-screen viewer or restores a history entry.
       const image = slides[current].querySelector("img");
       if (image.dataset.refSrc) {
+        const preview = thumbnails[current].querySelector("img");
+        if (preview.complete && preview.naturalWidth && preview.currentSrc === smallPhotos[current]) {
+          // Reuse only the thumbnail already displayed beside this slide.
+          image.style.background = 'var(--ap-surface, #080b10) url("' + smallPhotos[current] + '") center / contain no-repeat';
+          image.setAttribute("aria-busy", "true");
+        }
         image.src = image.dataset.refSrc;
         delete image.dataset.refSrc;
       }
@@ -316,9 +324,31 @@
       if (!index) return;
       const preview = button.querySelector("img");
       const image = slides[index].querySelector("img");
+      const full = image.dataset.refSrc;
+      const small = smallPhotos[index];
+      // A 280px-high card contains at most 201px of the portrait. Let the
+      // browser measure the landscape card and account for display density.
+      const detail = details[index];
+      detail.dataset.refSmall = small;
+      detail.sizes = index === 1 ? "201px" : "auto, 373px";
+      ctx.on(detail, "error", () => {
+        if (detail.currentSrc === small) detail.removeAttribute("srcset");
+      });
       ctx.on(preview, "error", () => {
-        preview.src = image.dataset.refSrc || image.src;
+        preview.src = full;
       }, {once:true});
+      const settle = () => {
+        image.style.removeProperty("background");
+        image.removeAttribute("aria-busy");
+      };
+      ctx.on(image, "load", settle);
+      ctx.on(image, "error", () => {
+        settle();
+        if (image.src !== full || !preview.complete || !preview.naturalWidth || preview.currentSrc !== small) return;
+        // The next selection or print can try the original again.
+        image.dataset.refSrc = full;
+        image.src = small;
+      });
     });
     ctx.on(gallery, "keydown", event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

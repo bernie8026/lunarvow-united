@@ -17,6 +17,11 @@
     "zh-HK":"再試一次", en:"Try again", "zh-CN":"重试", ja:"再試行",
     ko:"다시 시도", th:"ลองอีกครั้ง", ru:"Повторить"
   };
+  const previewOnly = {
+    "zh-HK":"暫時只睇到預覽圖。", en:"Only a preview is available.", "zh-CN":"暂时只能显示预览图。",
+    ja:"プレビューのみ表示できます。", ko:"미리보기만 표시할 수 있습니다.",
+    th:"แสดงได้เฉพาะภาพตัวอย่าง", ru:"Доступно только превью."
+  };
   const overviewText = {
     "zh-HK":["圖片總覽","返回原圖","用方向鍵揀圖，按 Enter 查看，按 Esc 返回原圖。"],
     en:["Image overview","Back to image","Use the arrow keys to browse, Enter to view and Escape to return to the image."],
@@ -37,7 +42,7 @@
     if (!source) return null;
     try {
       const url = new URL(source, image.baseURI);
-      if (url.origin === base.origin && url.pathname.startsWith(base.pathname)) return url.href;
+      if (url.origin === base.origin && url.pathname.startsWith(base.pathname)) return originals.get(url.href) || url.href;
       if (/^data:image\//i.test(source)) return url.href;
     } catch { /* An invalid image should not interrupt browsing. */ }
     return null;
@@ -50,6 +55,7 @@
     const original = new URL("assets/references/" + file, base);
     return [original.href, new URL("preview-" + file.split(".")[0] + ".webp", original).href];
   }));
+  const originals = new Map([...previewSources].map(([full, small]) => [small, full]));
   const iconPaths = {
     close:"M6 6l12 12M18 6 6 18", prev:"M15 5l-7 7 7 7", next:"M9 5l7 7-7 7",
     back:"M20 12H4m7-7-7 7 7 7", overview:"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
@@ -209,10 +215,11 @@
         '<button type="button" data-pv="info" aria-controls="pv-details" aria-expanded="true"></button>' +
         '<button type="button" data-pv="close" autofocus></button></div></div>' +
         '<div class="pv-plane"><img class="pv-image" draggable="false" alt="">' +
-        '<div class="pv-fallback" hidden><p class="pv-message" role="status"></p><button type="button" data-pv="retry"></button></div></div>' +
+        '<div class="pv-fallback"><p class="pv-message" id="pv-message" role="status"></p></div></div>' +
         '<div id="pv-details" tabindex="0"><p class="pv-caption"></p><p class="pv-attribution"></p></div>' +
         '<div class="pv-tools"><div class="pv-browse"><button type="button" data-pv="prev"></button>' +
         '<button type="button" data-pv="overview" aria-controls="pv-board"></button><button type="button" data-pv="next"></button></div>' +
+        '<button type="button" data-pv="retry" aria-describedby="pv-message" hidden></button>' +
         '<div class="pv-zoom"><button type="button" data-pv="minus"></button><button type="button" data-pv="reset"></button>' +
         '<button type="button" data-pv="plus"></button></div></div>' +
         '<div id="pv-board" class="pv-board" hidden><div class="pv-tiles"></div></div><p id="pv-instructions"></p>';
@@ -223,7 +230,10 @@
       }
       const plane = find(".pv-plane"), picture = find(".pv-image"), details = find("#pv-details");
       const board = find("#pv-board"), tiles = find(".pv-tiles"), tools = find(".pv-tools");
-      const fallback = find(".pv-fallback"), count = document.createElement("span");
+      const message = find(".pv-message"), zoomTools = find(".pv-zoom"), count = document.createElement("span");
+      const sample = new Image();
+      sample.className = "pv-preview";
+      sample.draggable = false;
       count.className = "pv-count";
       count.setAttribute("aria-live", "polite");
       count.setAttribute("aria-atomic", "true");
@@ -247,8 +257,8 @@
         const attribution = find(".pv-attribution");
         attribution.textContent = creditFor(item.image);
         attribution.hidden = !attribution.textContent;
-        picture.alt = item.image.alt || data.title;
-        find(".pv-message").textContent = copy[8];
+        sample.alt = picture.alt = item.image.alt || data.title;
+        showStatus();
         controls.retry.textContent = retry[locale()];
         const position = (index + 1) + " / " + batch.length;
         if (count.textContent !== position) count.textContent = position;
@@ -318,10 +328,37 @@
         y = focus.y - (start.focus.y - start.y) * scale / start.scale;
         redraw(continuous);
       }
+      const available = new Set();
+      function remember(thumb) {
+        if (thumb?.complete && thumb.naturalWidth && originals.has(thumb.currentSrc)) available.add(thumb.currentSrc);
+      }
+      function showStatus() {
+        const status = controls.retry.hidden ? "" : sample.isConnected ? previewOnly[locale()] : words()[8];
+        if (message.textContent !== status) message.textContent = status;
+      }
+      function showPreview(source) {
+        const small = previewSources.get(source);
+        if (available.has(small)) {
+          if (sample.src !== small) sample.src = small;
+          if (!sample.parentNode) plane.prepend(sample);
+        } else {
+          sample.remove();
+          sample.removeAttribute("src");
+        }
+      }
+      on(sample, "error", () => {
+        available.delete(sample.src);
+        showPreview(null);
+        showStatus();
+      });
       function finishImage(success) {
+        if (success) showPreview(null);
         picture.hidden = !success;
-        fallback.hidden = success;
+        controls.retry.hidden = success;
+        if (!success && zoomTools.contains(document.activeElement)) controls.retry.focus({preventScroll:true});
+        zoomTools.hidden = !success;
         plane.removeAttribute("aria-busy");
+        showStatus();
         redraw();
       }
       function display(i) {
@@ -330,15 +367,21 @@
         index = next;
         pointers.clear(); gesture = null;
         x = y = 0; scale = 1;
-        refresh();
+        const source = imageURL(image);
+        if (references && previewSources.has(source)) {
+          remember(image);
+          if (batch[next].slide) remember(main.querySelector('[data-ref-photo-select="' + next + '"] img'));
+        }
         details.scrollTop = 0;
         if (document.activeElement === controls.retry) controls.close.focus({preventScroll:true});
-        fallback.hidden = true;
+        controls.retry.hidden = true;
+        zoomTools.hidden = false;
         picture.hidden = true;
         plane.setAttribute("aria-busy", "true");
+        showPreview(source);
+        refresh();
         // Use only the image already selected by this site. No third-party
         // viewer, content export, object URL or history entry is needed.
-        const source = imageURL(image);
         if (source) {
           picture.src = source;
           if (picture.complete && picture.naturalWidth) finishImage(true);
@@ -369,7 +412,8 @@
           // An index must work without fetching the rest of a chapter.
           // Keep a numbered entry even for a deferred or unavailable image.
           const ready = i === index && !picture.hidden ? picture : image;
-          const source = ready.complete && ready.naturalWidth ? imageURL(ready) :
+          const source = ready.complete && ready.naturalWidth ?
+            (originals.has(ready.currentSrc) ? ready.currentSrc : imageURL(ready)) :
             references && previewSources.get(imageURL(image));
           if (source) {
             const thumbnail = new Image();
@@ -397,6 +441,7 @@
         controls.back.hidden = board.hidden = true;
         plane.hidden = tools.hidden = false;
         dialog.removeAttribute("data-overview");
+        tiles.querySelectorAll("img").forEach(remember);
         tiles.replaceChildren();
         // Browsing the index or selecting the current plate keeps its crop.
         if (next === index) { refresh(); redraw(); }

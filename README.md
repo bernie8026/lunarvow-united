@@ -490,8 +490,11 @@ licence links preserve those URLs, creator names and titles across languages.
 Four small WebP previews use the originals' credits and licences. To regenerate
 them after a source update, run `node scripts/build-reference-previews.cjs`
 with FFmpeg and libwebp installed, then sync the verification gate. Neither
-tool is needed to view the site. The full-size source stays available when a
-visitor opens an image, reaches its card, or prints the chapter.
+tool is needed to view the site. Photography cards reuse a preview where
+its resolution fits the display. The viewer and print layout request the
+full-size source. While it loads, the gallery and viewer can display an
+already loaded preview of the selected reference. If the transfer fails,
+the viewer offers a localised retry control in place of the zoom controls.
 The notes describe resizing, encoding and poster frames in all seven languages.
 Wikimedia CC BY / CC BY-SA and Pexels materials are external references.
 MP4 clips use H.264 and native byte-range playback. Loading is deferred until
