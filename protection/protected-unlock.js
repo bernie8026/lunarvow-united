@@ -760,16 +760,23 @@
   initialise();
 })();
 
-// Keep connection hints local. They affect only automatic background playback.
+// Keep device preferences local and separate from verification.
 (() => {
   const stage = document.getElementById('gate-video-stage');
   if (!stage) return;
   const connection = navigator.connection;
-  if (connection?.saveData || ['slow-2g', '2g', '3g'].includes(connection?.effectiveType) ||
-      window.matchMedia?.('(prefers-reduced-data: reduce)').matches ||
-      window.matchMedia?.('(forced-colors: active)').matches) {
-    stage.setAttribute('data-manual-playback', '');
+  const saving = window.matchMedia?.('(prefers-reduced-data: reduce)');
+  const contrast = window.matchMedia?.('(forced-colors: active)');
+  function applyPreferences() {
+    const reason = connection?.saveData || saving?.matches || contrast?.matches ? 'preference'
+      : ['slow-2g', '2g', '3g'].includes(connection?.effectiveType) ? 'network' : null;
+    // A change event can also mean a minor fluctuation in measured speed.
+    if (stage.getAttribute('data-manual-playback') === reason) return;
+    if (reason) stage.setAttribute('data-manual-playback', reason);
+    else stage.removeAttribute('data-manual-playback');
   }
+  applyPreferences();
+  for (const input of [connection, saving, contrast]) input?.addEventListener?.('change', applyPreferences);
 })();
 
 // Public gate media bootstrap: isolated from the authentication closure.

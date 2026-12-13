@@ -199,7 +199,7 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     const page = await context.newPage(); page.setDefaultTimeout(7000);
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => Object.defineProperty(navigator, 'connection', {
-      configurable: true, value: { effectiveType: '4g', saveData: false },
+      configurable: true, value: Object.assign(new EventTarget(), { effectiveType: '4g', saveData: false }),
     }));
     await page.goto(origin + prefix + '?lang=zh-HK#work', { waitUntil: 'load' });
     await page.waitForFunction(() => document.querySelector('#gate-challenge button') && !document.querySelector('#gate-video-toggle').disabled, null, { timeout: 15000 });
@@ -262,6 +262,28 @@ async function assertLayout(page, width, height, locale, scale = 100) {
       await page.waitForFunction(() => { const v = document.querySelector('#gate-video-background'); return v.paused && v.muted; });
       assert.equal(await page.locator('#gate-video-sound').getAttribute('aria-pressed'), 'false');
     }
+    async function connection(effectiveType, saveData) {
+      await page.evaluate(next => {
+        Object.assign(navigator.connection, next);
+        navigator.connection.dispatchEvent(new Event('change'));
+      }, { effectiveType, saveData });
+      await frames(page);
+    }
+    const checksBefore = await page.evaluate(() => window.fixtureChallenges.length);
+    await connection('3g', false);
+    await mutedPause();
+    await connection('4g', false);
+    assert(await video.evaluate(node => node.paused), 'a faster link never restarts playback');
+    await resume();
+    await connection('2g', false);
+    assert(await video.evaluate(node => !node.paused), 'a speed estimate respects explicit playback');
+    await connection('2g', true);
+    await mutedPause();
+    await resume();
+    await connection('3g', true);
+    assert(await video.evaluate(node => !node.paused), 'repeated network reports leave the play button usable');
+    await connection('4g', false);
+    assert.equal(await page.evaluate(() => window.fixtureChallenges.length), checksBefore, 'playback preferences preserve the check');
     await page.locator('#gate-video-sound').click();
     assert.equal(await video.evaluate(node => node.muted), false, 'user gesture enables audio');
     assert.equal(await page.locator('#gate-video-sound').getAttribute('aria-pressed'), 'true');

@@ -45,8 +45,13 @@ function gate({ language = 'en', reduced = false, manual = false, hidden = false
   };
   const context = { URL, document, window, MutationObserver: class {
     constructor(fn) { this.callback = fn; this.targets = new Map(); observers.push(this); }
-    observe(target, options) { const name = target === documentElement ? 'lang' : target === main ? 'inert' : target === loading ? 'hidden' : null;
-      assert(name, 'only public language/visibility attributes may be observed'); assert.deepEqual(JSON.parse(JSON.stringify(options)), { attributes: true, attributeFilter: [name] }); this.targets.set(target, name); }
+    observe(target, options) {
+      const name = target === documentElement ? 'lang' : target === main ? 'inert' : target === loading ? 'hidden'
+        : target === stage ? 'data-manual-playback' : null;
+      assert(name, 'only public language, visibility and playback preferences may be observed');
+      assert.deepEqual(JSON.parse(JSON.stringify(options)), { attributes: true, attributeFilter: [name] });
+      this.targets.set(target, name);
+    }
   } };
   for (const name of ['localStorage', 'sessionStorage', 'navigator', 'location', 'fetch', 'XMLHttpRequest', 'WebSocket', 'postMessage']) {
     Object.defineProperty(context, name, { get() { return forbidden(name); } }); Object.defineProperty(window, name, { get() { return forbidden('window.' + name); } });
@@ -54,6 +59,11 @@ function gate({ language = 'en', reduced = false, manual = false, hidden = false
   const run = () => vm.runInNewContext(source, context, { filename: 'gate-background.js' }); run();
   function notify(target, name) { for (const observer of observers) if (observer.targets.get(target) === name) observer.callback([{ target, type: 'attributes', attributeName: name }]); }
   return { stage, video, toggle, sound, status, link, label, group, observers, plays, run,
+    policy(reason) {
+      if (reason) stage.setAttribute('data-manual-playback', reason);
+      else stage.removeAttribute('data-manual-playback');
+      notify(stage, 'data-manual-playback');
+    },
     click() { toggle.dispatch('click'); }, soundClick() { sound.dispatch('click'); }, playing() { video.paused = false; video.dispatch('playing'); }, event(name) { video.dispatch(name); },
     language(value) { documentElement.lang = value; notify(documentElement, 'lang'); }, visibility(value) { document.visibilityState = value; documentEvents.get('visibilitychange')?.(); },
     page(name) { windowEvents.get(name)?.(); }, reduced(value) { media.matches = value; media.callback?.({ matches: value }); },
@@ -122,6 +132,52 @@ test('hidden and departed pages silence media without automatic restart', () => 
 test('auth overlay visibility stops media without reading its contents', () => {
   for (const cover of ['coverMain', 'coverLoading']) { const p = gate(); p.playing(); p.soundClick(); p[cover](true); assert.equal(p.video.paused, true); assert.equal(p.video.muted, true);
     p.click(); p.soundClick(); assert.equal(p.plays.length, 1); p[cover](false); assert.equal(p.plays.length, 1); p.click(); assert.equal(p.plays.length, 2); assert.equal(p.video.muted, true); }
+});
+test('hidden pages and new motion or data preferences release a partial film exactly once', () => {
+  for (const suspend of [
+    p => p.visibility('hidden'), p => p.page('pagehide'), p => p.reduced(true),
+    p => p.policy('network'), p => p.policy('preference'),
+  ]) {
+    const p = gate();
+    p.playing();
+    Object.assign(p.video, { currentTime: 15.75, duration: 168, networkState: 1,
+      buffered: { length: 1, start: () => 0, end: () => 24 } });
+    suspend(p);
+    assert(p.video.muted && p.video.paused);
+    assert.equal(p.video.src, null);
+    assert(!p.stage.hasAttribute('data-video-visible'));
+    p.video.currentTime = 0;
+    p.page('pagehide');
+    p.visibility('hidden');
+    p.coverLoading(true);
+    assert.equal(p.video.loadCalls, 1);
+    p.page('pageshow');
+    p.visibility('visible');
+    p.coverLoading(false);
+    p.reduced(false);
+    p.policy(null);
+    assert.equal(p.plays.length, 1, 'foregrounding or preference changes do not restart the film');
+    p.click();
+    assert.equal(p.video.currentTime, 15.75);
+    assert(p.video.muted);
+    assert.equal(p.plays.length, 2);
+  }
+});
+test('network estimates respect deliberate playback but enabling data saving still suspends', () => {
+  for (const useSound of [false, true]) {
+    const p = gate({ manual: true });
+    if (useSound) p.soundClick(); else p.click();
+    p.playing();
+    p.policy('network');
+    assert.equal(p.video.paused, false);
+    assert.equal(p.video.muted, !useSound);
+    assert.equal(p.video.loadCalls, 0);
+    p.policy('preference');
+    assert(p.video.muted && p.video.paused);
+    assert.equal(p.video.loadCalls, 1);
+    p.policy(null);
+    assert.equal(p.plays.length, 1);
+  }
 });
 test('release a partially buffered film behind verification and resume only on request', () => {
   const p = gate();

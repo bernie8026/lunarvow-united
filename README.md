@@ -316,13 +316,16 @@ The original upload is not included. `gate-background.js` owns only the public
 media controls and has no access to credentials, keys or browser storage.
 
 Playback starts muted when the browser permits it. Sound requires pressing the
-sound button. Pause, leaving the tab or page, reduced-motion changes and the verification
-loading overlay pause the clip and mute it. On verification, the player also
-releases a partially buffered transfer so the encrypted download can use the
-connection. A complete video stays buffered. If verification fails, the visitor
-can explicitly resume playback. Returning never restores sound automatically.
-Reduced motion, data saving, forced colours and connections reported
-as 3G or slower wait for an explicit play or sound action. Failed playback keeps verification available and
+sound button. A normal pause retains the current frame. Leaving the tab or
+page, starting verification or enabling reduced motion or data saving pauses
+and mutes the film. The player stops an unfinished transfer and remembers
+the playback position. A fully buffered film stays available. Returning
+never restarts playback or restores sound automatically.
+
+Reduced motion, data saving, forced colours and connections reported as 3G
+or slower wait for an explicit play or sound action. If a connection slows
+down during autoplay, the player pauses. An estimated speed change leaves
+deliberate playback alone. Failed playback keeps verification available and
 offers a retry and an independent YouTube link. The seven language choices
 update both media buttons and playback status.
 
