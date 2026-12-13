@@ -814,27 +814,36 @@ async function deferredPlates(page, base) {
 
 async function progressivePhotos(page, base) {
   await page.setViewportSize({ width:390, height:740 });
-  await page.goto(base + 'photography.html');
-  await mount(page, 'photography');
   const target = base + 'assets/references/cosplay-keqing-prop.webp';
   const preview = base + 'assets/references/preview-cosplay-keqing-prop.webp';
   const select = page.locator('[data-ref-photo-select="2"]');
-  await select.scrollIntoViewIfNeeded();
-  await select.locator('img').evaluate(img => img.decode());
   const inline = page.locator('[data-ref-photo-slide="2"] > img');
   const viewer = page.locator('dialog.pv-viewer[open]');
   const plane = viewer.locator('.pv-plane');
-  let release;
+  let release, showThumbnail;
   const pending = new Promise(resolve => { release = resolve; });
+  const pendingThumbnail = new Promise(resolve => { showThumbnail = resolve; });
+  const delayed = async route => {
+    await pendingThumbnail;
+    await route.continue();
+  };
   const fail = async route => {
     await pending;
     await route.fulfill({status:503, body:'Unavailable'});
   };
   await page.route(target, fail);
+  await page.route(preview, delayed);
   try {
+    await page.goto(base + 'photography.html', {waitUntil:'domcontentloaded'});
+    await mount(page, 'photography');
+    await select.scrollIntoViewIfNeeded();
+    assert(await select.locator('img').evaluate(img => !img.complete));
     const request = page.waitForRequest(target);
     await select.click();
     await request;
+    showThumbnail();
+    await select.locator('img').evaluate(img => img.decode());
+    await frame(page);
     assert((await inline.evaluate(img => getComputedStyle(img).backgroundImage)).includes(preview));
     release();
     await page.waitForFunction(url => {
@@ -844,6 +853,8 @@ async function progressivePhotos(page, base) {
     await page.locator('[data-ref-photo-slide="2"] .pv-launch').click();
     await viewer.locator('[data-pv="retry"]').waitFor();
     assert.equal(await plane.locator('.pv-preview').getAttribute('src'), preview);
+    await plane.locator('.pv-preview').evaluate(img => img.decode());
+    await frame(page);
     assert.match(await viewer.locator('.pv-message').textContent(), /預覽/);
     await page.setViewportSize({width:480, height:300});
     await page.evaluate(() => {
@@ -868,7 +879,9 @@ async function progressivePhotos(page, base) {
     await page.setViewportSize({width:390, height:740});
   } finally {
     release();
+    showThumbnail();
     await page.unroute(target, fail);
+    await page.unroute(preview, delayed);
   }
   await viewer.locator('[data-pv="retry"]').click();
   const picture = viewer.locator('.pv-image');

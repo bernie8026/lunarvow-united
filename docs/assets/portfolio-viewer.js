@@ -328,17 +328,22 @@
         y = focus.y - (start.focus.y - start.y) * scale / start.scale;
         redraw(continuous);
       }
-      const available = new Set();
+      const requested = new Set();
       function remember(thumb) {
-        if (thumb?.complete && thumb.naturalWidth && originals.has(thumb.currentSrc)) available.add(thumb.currentSrc);
+        if (!thumb || (thumb.complete && !thumb.naturalWidth)) return;
+        // Keep an in-flight thumbnail usable when the visitor selects its
+        // tile before the network response arrives.
+        const small = thumb.currentSrc || thumb.src;
+        if (originals.has(small)) requested.add(small);
       }
       function showStatus() {
-        const status = controls.retry.hidden ? "" : sample.isConnected ? previewOnly[locale()] : words()[8];
+        const ready = sample.isConnected && sample.complete && sample.naturalWidth;
+        const status = controls.retry.hidden ? "" : ready ? previewOnly[locale()] : words()[8];
         if (message.textContent !== status) message.textContent = status;
       }
       function showPreview(source) {
         const small = previewSources.get(source);
-        if (available.has(small)) {
+        if (requested.has(small)) {
           if (sample.src !== small) sample.src = small;
           if (!sample.parentNode) plane.prepend(sample);
         } else {
@@ -346,8 +351,10 @@
           sample.removeAttribute("src");
         }
       }
+      on(sample, "load", showStatus);
       on(sample, "error", () => {
-        available.delete(sample.src);
+        if (!sample.hasAttribute("src") || !sample.complete || sample.naturalWidth) return;
+        requested.delete(sample.src);
         showPreview(null);
         showStatus();
       });
@@ -442,10 +449,10 @@
         plane.hidden = tools.hidden = false;
         dialog.removeAttribute("data-overview");
         tiles.querySelectorAll("img").forEach(remember);
-        tiles.replaceChildren();
         // Browsing the index or selecting the current plate keeps its crop.
         if (next === index) { refresh(); redraw(); }
         else display(next);
+        tiles.replaceChildren();
         controls.overview.focus({preventScroll:true});
       }
       function escape() {

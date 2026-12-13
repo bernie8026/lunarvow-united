@@ -288,7 +288,7 @@
     const slides = Array.from(root.querySelectorAll("[data-ref-photo-slide]"));
     const thumbnails = Array.from(root.querySelectorAll("[data-ref-photo-select]"));
     const details = root.querySelectorAll(".ref-photo-observations img");
-    const smallPhotos = thumbnails.map(button => button.querySelector("img").src);
+    const previews = [];
     const position = root.querySelector(".ref-photo-position");
     const gallery = root.querySelector(".ref-photo-gallery");
     let current = 0;
@@ -299,14 +299,9 @@
       // visitor returns from the full-screen viewer or restores a history entry.
       const image = slides[current].querySelector("img");
       if (image.dataset.refSrc) {
-        const preview = thumbnails[current].querySelector("img");
-        if (preview.complete && preview.naturalWidth && preview.currentSrc === smallPhotos[current]) {
-          // Reuse only the thumbnail already displayed beside this slide.
-          image.style.background = 'var(--ap-surface, #080b10) url("' + smallPhotos[current] + '") center / contain no-repeat';
-          image.setAttribute("aria-busy", "true");
-        }
         image.src = image.dataset.refSrc;
         delete image.dataset.refSrc;
+        previews[current]?.();
       }
       slides.forEach((slide, index) => { slide.hidden = index !== current; });
       thumbnails.forEach((button, index) => { button.setAttribute("aria-pressed", String(index === current)); });
@@ -325,7 +320,7 @@
       const preview = button.querySelector("img");
       const image = slides[index].querySelector("img");
       const full = image.dataset.refSrc;
-      const small = smallPhotos[index];
+      const small = preview.src;
       // A 280px-high card contains at most 201px of the portrait. Let the
       // browser measure the landscape card and account for display density.
       const detail = details[index];
@@ -341,13 +336,25 @@
         image.style.removeProperty("background");
         image.removeAttribute("aria-busy");
       };
+      // Either request can finish first. A late thumbnail belongs only to
+      // its own slide and never replaces an original that already loaded.
+      const showPreview = () => {
+        if (image.src !== full || !preview.complete || !preview.naturalWidth || preview.currentSrc !== small) return;
+        if (!image.complete) {
+          image.style.background = 'var(--ap-surface, #080b10) url("' + small + '") center / contain no-repeat';
+          image.setAttribute("aria-busy", "true");
+        } else if (!image.naturalWidth) {
+          // The next selection or print can try the original again.
+          image.dataset.refSrc = full;
+          image.src = small;
+        }
+      };
+      previews[index] = showPreview;
+      ctx.on(preview, "load", showPreview);
       ctx.on(image, "load", settle);
       ctx.on(image, "error", () => {
         settle();
-        if (image.src !== full || !preview.complete || !preview.naturalWidth || preview.currentSrc !== small) return;
-        // The next selection or print can try the original again.
-        image.dataset.refSrc = full;
-        image.src = small;
+        showPreview();
       });
     });
     ctx.on(gallery, "keydown", event => {
