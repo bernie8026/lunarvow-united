@@ -4,6 +4,7 @@
   const script = document.currentScript?.src;
   if (!script) return;
   const base = new URL("../", script);
+  const chapters = new Set(["photography", "equipment", "stem"]);
   const factories = new Map(), waiting = new Set(), requested = new Map();
   const sources = {"photo-gaze": {"file": "cosplay-sword-portrait.webp", "title": "Cosplayer with sword", "author": "taymtaym", "source": "https://commons.wikimedia.org/wiki/File:Cosplayer_with_sword.jpg", "license": "CC BY 2.0", "license_url": "https://creativecommons.org/licenses/by/2.0/", "changes": "Resized and converted from JPEG to WebP; original watermark retained."}, "photo-prop": {"file": "cosplay-keqing-prop.webp", "title": "Cosplay of Keqing with sword (ICIC, 2022)", "author": "Leiem", "source": "https://commons.wikimedia.org/wiki/File:Cosplay_of_Keqing_with_sword_(ICIC,_2022).jpg", "license": "CC BY-SA 4.0", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/", "changes": "Resized and converted from JPEG to WebP. Image adaptation remains CC BY-SA 4.0."}, "photo-costume": {"file": "cosplay-raiden-costume.webp", "title": "Comikaze 2015 - Raiden (22467977698)", "author": "RyC - Behind The Lens", "source": "https://commons.wikimedia.org/wiki/File:Comikaze_2015_-_Raiden_(22467977698).jpg", "license": "CC BY 2.0", "license_url": "https://creativecommons.org/licenses/by/2.0/", "changes": "Resized and converted from JPEG to WebP."}, "studio-photo": {"file": "studio-lighting.webp", "title": "Behind the Scene Production of a Video Content", "author": "MART PRODUCTION", "source": "https://www.pexels.com/photo/behind-the-scene-production-of-a-video-content-7335420/", "license": "Pexels License", "license_url": "https://www.pexels.com/license/", "changes": "Resized and converted from JPEG to WebP."}, "studio-video": {"file": "studio-lighting-demo.mp4", "title": "Professional Portrait Photoshoot Behind the Scenes", "author": "Airam Dato-on", "source": "https://www.pexels.com/video/professional-portrait-photoshoot-behind-the-scenes-31512161/", "license": "Pexels License", "license_url": "https://www.pexels.com/license/", "changes": "Resized to 960x540, encoded H.264, audio omitted, entire 8.51 second footage retained. Poster extracted at 3 seconds."}, "tello": {"file": "tello-reference.jpg", "title": "Ryze Tello", "author": "SimonWaldherr", "source": "https://commons.wikimedia.org/wiki/File:Ryze_Tello.jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "classroom": {"file": "tello-classroom.jpg", "title": "Ryze Tello and Tello EDUs (1-19-2026)", "author": "ZLEA", "source": "https://commons.wikimedia.org/wiki/File:Ryze_Tello_and_Tello_EDUs_(1-19-2026).jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "components": {"file": "drone-components.jpg", "title": "S5go topview", "author": "SKsiddhartthan", "source": "https://commons.wikimedia.org/wiki/File:S5go_topview.jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "programming": {"file": "drone-programming.jpg", "title": "Autonomous Quadcopter Project 01", "author": "Mais Jamal, Youshaa Murhij, Zain Alabiden Ali", "source": "https://commons.wikimedia.org/wiki/File:Autonomous_Quadcopter_Project_01.jpg", "license": "CC BY-SA 4.0", "changes": "Resized to 1280px via Wikimedia thumbnail; otherwise unaltered.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "hover": {"file": "drone-hover.mp4", "title": "Quadcopter 20200202", "author": "Project Kei (Keita.Honda)", "source": "https://commons.wikimedia.org/wiki/File:Quadcopter_20200202.webm", "license": "CC BY-SA 4.0", "changes": "Converted WebM to H.264 MP4 at 960x540; original 10.243s retained; audio removed; no frame synthesis.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}, "hover-poster": {"file": "drone-hover-poster.jpg", "title": "Quadcopter 20200202 — poster frame", "author": "Project Kei (Keita.Honda)", "source": "https://commons.wikimedia.org/wiki/File:Quadcopter_20200202.webm", "license": "CC BY-SA 4.0", "changes": "Still frame extracted at 3s; resized 1280x720.", "license_url": "https://creativecommons.org/licenses/by-sa/4.0/"}};
   const labels = {
@@ -119,8 +120,9 @@
       const node = document.createElement("script");
       node.src = new URL("assets/reference-" + page + ".js?v=references-1", base).href;
       node.async = true;
-      node.onload = () => factories.has(page) ? resolve() : reject(new Error("Reference module unavailable"));
-      node.onerror = () => { node.remove(); requested.delete(page); reject(new Error("Reference module unavailable")); };
+      const fail = () => { node.remove(); requested.delete(page); reject(new Error("Reference module unavailable")); };
+      node.onload = () => factories.has(page) ? resolve() : fail();
+      node.onerror = fail;
       document.head.append(node);
     });
     requested.set(page, promise);
@@ -128,12 +130,50 @@
   }
   const api = {
     register(page, factory) {
-      if (!["photography", "equipment", "stem"].includes(page) || typeof factory !== "function") return;
+      if (!chapters.has(page) || typeof factory !== "function") return;
       factories.set(page, factory);
       for (const install of waiting) install();
     }
   };
   window.PORTFOLIO_REFERENCE_MEDIA = api;
+
+  // Start only when a user has chosen a route. Preloads do not execute the
+  // controllers. The router still loads them in order after the stylesheets.
+  const pictures = ["portfolio-viewer"];
+  const illustrated = ["chapter-tools", ...pictures];
+  const films = [...pictures, "reference-film"];
+  const controllers = {
+    index: pictures, photography: films, equipment: films,
+    stem: [...films, "flight-engine", "flight-lab"], skills: ["skill-view"],
+    projects: illustrated, education: illustrated, experience: illustrated,
+    contact: ["chapter-tools"]
+  };
+  const hinted = new Set();
+  function prepareController(name) {
+    const href = new URL("assets/" + name + ".js", base).href;
+    if (hinted.has(href) || Array.from(document.scripts).some(node => node.src === href)) return;
+    const link = document.createElement("link");
+    link.rel = "preload"; link.as = "script"; link.href = href;
+    link.onerror = () => { link.remove(); hinted.delete(href); };
+    hinted.add(href);
+    document.head.append(link);
+  }
+  document.addEventListener("portfolio:navigation-start", event => {
+    if (!event.detail?.to) return;
+    let url;
+    try { url = new URL(event.detail.to, base); } catch { return; }
+    if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
+    const path = url.pathname.slice(base.pathname.length);
+    if (path && !path.endsWith(".html")) return;
+    const name = path ? path.slice(0, -5) : "index";
+    if (!Object.hasOwn(controllers, name)) return;
+    for (const controller of controllers[name]) prepareController(controller);
+    if (chapters.has(name)) {
+      // Each module only registers a factory. Mount owns all DOM changes,
+      // including on a cancelled navigation or a retry after a load failure.
+      Promise.all([stylesheet(), load(name)]).catch(() => {});
+    }
+  });
 
   function lightingArea(main) {
     const handle = main.querySelector("[data-light-handle]");
@@ -240,7 +280,7 @@
       scope?.cleanup(dispose);
       return dispose;
     };
-    if (!["photography", "equipment", "stem"].includes(page) ||
+    if (!chapters.has(page) ||
         location.pathname !== new URL(page + ".html", base).pathname) return plain();
     const region = page === "equipment" ? lightingArea(main) : main;
     if (!region) return plain();

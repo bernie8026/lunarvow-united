@@ -429,6 +429,12 @@ worker permits only exact public asset filenames; authentication, archive cipher
 and private asset rules are unchanged. Fold this presentation layer into the
 canonical private source when the complete current source is available.
 
+After a destination is selected, the browser can prepare that chapter's
+controllers alongside its styles. The router keeps control of script execution,
+and each reference layout is attached only to its active chapter. Direct visits
+to Photography, Equipment and STEM also hint their two reference files.
+Hovering over links does not start these downloads.
+
 Public reference files are self-hosted in `protection/assets/references/` and mirrored
 in `docs/assets/references/`. Each chapter includes author, source, licence and
 adaptation credits. `sources.json` records the original metadata. The source and

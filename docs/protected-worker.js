@@ -410,6 +410,12 @@ async function handle(request, path) {
       const router = portfolio ? source.slice(0, end).search(
         /<script\b[^>]*\ssrc\s*=\s*["'](?:[^"'<>\s]*\/)?assets\/navigation\.js(?=["'?#])/i
       ) : -1;
+      // A direct visit can start both files before the deferred media
+      // controller runs. Soft visits prepare their own selected route.
+      const reference = (name, type) =>
+        `<link rel="preload" as="${type}" href="${new URL("assets/reference-" + name, base).pathname}?v=references-1">`;
+      const hints = film && request.mode === "navigate"
+        ? reference("media.css", "style") + reference(path.replace(/\.html$/, ".js"), "script") : "";
       const additions = style("industrial.css") + style("transition-loading.css") +
         (portfolio ? style("portfolio-tools.css") : "") +
         (pictures ? style("portfolio-viewer.css") : "") +
@@ -423,7 +429,7 @@ async function handle(request, path) {
         (film ? script("assets/reference-film.js") : "") +
         (skills ? script("assets/skill-view.js") : "") +
         (workshop ? script("assets/flight-engine.js") + script("assets/flight-lab.js") : "") +
-        `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>`;
+        `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>` + hints;
       const headWithGuard = router < 0 ? source.slice(0, end) : source.slice(0, router) + session + source.slice(router, end);
       body = headWithGuard + additions + source.slice(end);
     }
