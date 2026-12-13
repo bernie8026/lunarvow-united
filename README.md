@@ -319,6 +319,12 @@ progress display follow the device's colour scheme. If the locked worker cannot
 reach the entry page, the seven-language offline view offers a reload that keeps
 the requested page and fragment. It never caches a decrypted page.
 
+On a return visit, the browser can reuse fresh copies of the public posters,
+illustrations and reference photographs under the host's HTTP cache rules.
+This applies only to image requests for exact public filenames. Private images
+remain in memory, and the gate scripts and encrypted package still bypass the
+HTTP cache.
+
 ## Browser behaviour and limits
 
 After unlock, the site is served at its existing URLs from Service Worker

@@ -448,8 +448,13 @@ self.addEventListener("fetch", event => {
   const path = pathFor(url);
   // Preserve the browser's byte ranges and native buffering for the three
   // public films. Rebuilding a no-cors request can discard its Range header.
-  // All other media still requires the in-memory archive and mediaResponse.
+  // Private films still use the in-memory archive and mediaResponse.
   if (bootstrap.has(path) && path.endsWith(".mp4")) return;
+  // Only canonical public artwork can reuse the browser's ordinary HTTP
+  // cache. Keep scripts, the archive and every private image on handle().
+  if (request.method === "GET" && request.destination === "image" && bootstrap.has(path) &&
+      /\.(?:jpg|webp|svg)$/.test(path) && url.pathname === base.pathname + path &&
+      !url.search && !request.headers.has("range")) return;
   // While unlocked, allow the browser to cancel an in-flight model request
   // when its chapter closes. Forwarding a cancelled stream through respondWith
   // produces a spurious network failure in Firefox. Locked requests still go

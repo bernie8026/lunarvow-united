@@ -34,6 +34,48 @@ function loadWorker(relative) {
 }
 
 for (const relative of ['protection/protected-worker.js', 'docs/protected-worker.js']) {
+  test(`${relative}: only ordinary image requests for known public artwork can use the browser cache`, async () => {
+    const worker = loadWorker(relative);
+    const requests = [];
+    worker.fetch = async (request, options) => {
+      requests.push(options.cache);
+      return new Response('public');
+    };
+    function dispatch(name, { destination = 'image', ...init } = {}) {
+      const request = new Request(origin + basePath + name, init);
+      Object.defineProperty(request, 'destination', { value: destination });
+      let result;
+      worker.self.listeners.fetch({ request, respondWith(value) { result = value; } });
+      return result;
+    }
+    const cover = 'assets/references/tello-reference.jpg';
+    const privateImage = 'assets/references/portrait.jpg';
+    assert.equal((await dispatch(privateImage)).status, 401);
+    worker.fixtureFiles = ['index.html', privateImage].map(path => ({
+      path, type: path === privateImage ? 'image/jpeg' : 'text/html',
+      data: new TextEncoder().encode('in memory').buffer,
+    }));
+    for (const locked of [true, false]) {
+      if (!locked) vm.runInContext('files = receiveFiles(fixtureFiles)', worker);
+      for (const name of [cover, 'assets/anfield-anthem.webp', 'assets/liverpool-liver-bird-red.svg']) {
+        assert.equal(dispatch(name), undefined);
+      }
+      for (const [name, init] of [
+        [cover, { destination: '' }], [cover, { method: 'HEAD' }],
+        [cover, { headers: { Range: 'bytes=0-1' } }],
+        [cover + '?v=2'], [cover.replace('tello', '%74ello')],
+        ['assets/protected-ui.js'], ['protected-site.json'],
+      ]) {
+        assert.equal((await dispatch(name, init)).status, 200);
+      }
+      const image = await dispatch(privateImage);
+      assert.equal(image.status, locked ? 401 : 200);
+      assert.equal(image.headers.get('Cache-Control'), 'no-store');
+      if (!locked) assert.equal(await image.text(), 'in memory');
+    }
+    assert.deepEqual(requests, Array(14).fill('no-store'));
+  });
+
   test(`${relative}: only public films use native video range requests`, async () => {
     const worker = loadWorker(relative);
     function dispatch(name, method = 'GET') {
