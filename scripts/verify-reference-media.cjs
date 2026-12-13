@@ -883,11 +883,28 @@ async function progressivePhotos(page, base) {
     await page.unroute(target, fail);
     await page.unroute(preview, delayed);
   }
+  await plane.evaluate(node => {
+    const sample = node.querySelector('.pv-preview');
+    const observer = new MutationObserver(records => {
+      for (const change of records) {
+        if (change.target === sample && change.attributeName === 'src' && !sample.hasAttribute('src')) {
+          node.dataset.previewCleared = 'yes';
+        }
+        if ([...change.removedNodes].includes(sample)) {
+          node.dataset.previewReleased = node.dataset.previewCleared || 'no';
+          observer.disconnect();
+          break;
+        }
+      }
+    });
+    observer.observe(node, {childList:true, subtree:true, attributeFilter:['src']});
+  });
   await viewer.locator('[data-pv="retry"]').click();
   const picture = viewer.locator('.pv-image');
   await picture.evaluate(img => img.decode());
   assert.equal(await picture.evaluate(img => img.currentSrc), target);
   assert.equal(await plane.locator('.pv-preview').count(), 0);
+  assert.equal(await plane.getAttribute('data-preview-released'), 'yes', 'clear the preview source before detaching it');
   assert.equal(await viewer.locator('.pv-message').textContent(), '');
   assert(await viewer.locator('[data-pv="plus"]').isVisible());
   await page.keyboard.press('Escape');

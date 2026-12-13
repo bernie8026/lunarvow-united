@@ -347,8 +347,10 @@
           if (sample.src !== small) sample.src = small;
           if (!sample.parentNode) plane.prepend(sample);
         } else {
-          sample.remove();
+          // Clear the source while attached. Chromium can retain a detached
+          // preview if its image request is reset after removal.
           sample.removeAttribute("src");
+          sample.remove();
         }
       }
       on(sample, "load", showStatus);
