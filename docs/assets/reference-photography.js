@@ -359,10 +359,15 @@
     });
     ctx.on(gallery, "keydown", event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const directions = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: slides.length - 1 };
+      // A visitor can tab onto a thumbnail without selecting it. Start there
+      // and move focus with the photo so Enter or Space keeps the new choice.
+      const thumb = thumbnails.indexOf(event.target);
+      const origin = thumb < 0 ? current : thumb;
+      const directions = { ArrowLeft: origin - 1, ArrowRight: origin + 1, Home: 0, End: slides.length - 1 };
       if (!Object.prototype.hasOwnProperty.call(directions, event.key)) return;
       event.preventDefault();
       show(directions[event.key]);
+      if (thumb >= 0) thumbnails[current].focus();
     });
     const range = root.querySelector("#ref-photo-compare");
     const comparison = root.querySelector(".ref-photo-comparison");

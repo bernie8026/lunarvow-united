@@ -160,8 +160,14 @@ These styles leave the print layout and the nested archive alone.
 The worker adds `portfolio-finder.js` and `portfolio-tools.css` to portfolio
 pages. The finder reads the current navigation, footer and visible headings.
 It reuses the existing links so language choices, history and section
-destinations survive a search. The browser's Back and Forward controls can
-restore recent reading positions during the same visit.
+destinations survive a search. Visitors can search for the topics on the
+welcome screen in any of its seven languages, even after switching languages.
+The browser's Back and Forward controls can restore recent reading positions
+during the same visit.
+
+In the photo gallery, Tab moves focus without selecting a thumbnail. The
+arrow keys, Home and End move both selection and focus from that thumbnail.
+Pressing Enter or Space then keeps the chosen photo.
 
 On Photography, Equipment and STEM, each history entry also retains its
 selected photograph and comparison split, hardware selection, credits and

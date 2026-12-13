@@ -83,6 +83,20 @@
   const compact = value => String(value || "").replace(/\s+/gu, " ").trim();
   const fold = value => value.normalize("NFKC").toLowerCase();
   const normalize = value => fold(compact(value)).replace(/[\p{P}\p{Z}]/gu, " ").replace(/\s+/gu, " ").trim();
+  // Visitors may type a topic from the welcome screen in any language.
+  // Match the whole phrase so "projects" alone still means the portfolio.
+  const chapterPhrases = new Map();
+  const phraseKey = phrase => phrase.replaceAll(" ", "");
+  for (const [chapter, phrases] of Object.entries({
+    photography: ["攝影", "Photography", "摄影", "写真", "사진", "ภาพถ่าย", "Фотография"],
+    projects: ["網頁設計", "web design", "网页设计", "ウェブデザイン", "웹 디자인", "การออกแบบเว็บ", "веб-дизайн",
+      "網站設計", "网站设计", "website design"],
+    stem: ["STEM 創作", "STEM projects", "STEM 创作", "STEM 作品", "STEM 프로젝트", "โครงการ STEM", "проекты STEM"],
+    equipment: ["攝影器材", "摄影器材"],
+    contact: ["聯絡我", "联系我", "聯繫我", "contact me"],
+  })) {
+    for (const phrase of phrases) chapterPhrases.set(phraseKey(normalize(phrase)), chapter);
+  }
   const node = (tag, className, attrs = {}, text = "") => {
     const el = document.createElement(tag);
     if (className) el.className = className;
@@ -228,11 +242,13 @@
   function matches(entries, phrase) {
     if (!phrase) return entries;
     const words = phrase.split(" ");
+    const chapter = chapterPhrases.get(phraseKey(phrase));
     const ranked = [];
     for (const entry of entries) {
+      const direct = chapter && entry.link && !entry.hash && entry.name === chapter;
       const combined = entry.text + " " + entry.tokens;
-      if (!words.every(word => combined.includes(word))) continue;
-      const score = entry.text === phrase || entry.number === phrase || entry.alias === phrase ? 0 : entry.text.startsWith(phrase) ? 1 :
+      if (!direct && !words.every(word => combined.includes(word))) continue;
+      const score = direct || entry.text === phrase || entry.number === phrase || entry.alias === phrase ? 0 : entry.text.startsWith(phrase) ? 1 :
         entry.text.includes(phrase) ? 2 : entry.name === phrase ? 3 : 4;
       ranked.push({entry, score});
     }

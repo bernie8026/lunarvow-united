@@ -285,10 +285,20 @@ async function verifyFinder(browser, url) {
     await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
     await page.setViewportSize({width:360,height:780});
     await tapSearch();
-    for (const [term, number] of [['３Ｄ模型','04'], ['終末地','04'], ['cosplay','06'],
-      ['Nikon D5300','07'], ['Tello EDU','08'], ['無人機編程','08'], ['電郵','09']]) {
-      await input.fill(term);
-      assert.equal(await chosen.locator('.pf-symbol').textContent(), number, term);
+    for (const [number, terms] of Object.entries({
+      '04': ['３Ｄ模型','終末地'],
+      '05': ['網頁設計','web design','网页设计','ウェブデザイン','웹 디자인','การออกแบบเว็บ','веб-дизайн',
+        '網站設計','网 站 设计','website design','projects'],
+      '06': ['攝影','Photography','摄影','写真','사진','ภาพถ่าย','Фотография','cosplay'],
+      '07': ['Nikon D5300','攝影器材','摄影器材'],
+      '08': ['STEM 創作','STEM projects','STEM 创作','STEM 作品','STEM 프로젝트','โครงการ STEM','проекты STEM',
+        'ＳＴＥＭ創作','Tello EDU','無人機編程'],
+      '09': ['電郵','聯絡我','联系我','聯繫我','contact me'],
+    })) {
+      for (const term of terms) {
+        await input.fill(term);
+        assert.equal(await chosen.locator('.pf-symbol').textContent(), number, term);
+      }
     }
     await input.fill('ＦＬＡＳＨ studio');
     assert.deepEqual(await chosen.locator('mark').allTextContents(), ['Studio','flash'],
@@ -357,6 +367,10 @@ async function verifyFinder(browser, url) {
     await page.evaluate(() => document.querySelector('#main-nav a:last-child').setAttribute('href','https://example.org/stem.html'));
     await page.keyboard.press('Enter');
     assert.deepEqual(await page.evaluate(() => window.visits), [], 'changed target must not be visited');
+    await trigger.tap();
+    await input.fill('STEM 創作');
+    assert.equal(await result.count(), 0, 'a welcome phrase cannot add a missing chapter link');
+    await input.press('Escape');
     await page.evaluate(() => {
       document.querySelector('#main-nav a:last-child').setAttribute('href','stem.html');
       for (let i = 0; i < 8; i++) document.dispatchEvent(new Event('portfolio:navigated'));
