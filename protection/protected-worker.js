@@ -239,20 +239,20 @@ function mediaResponse(request, file, head) {
 // any response from the archive in the generated document.
 function offlineGate(request, head) {
   const copy = {
-    "zh-HK": ["暫時未能連線", "請檢查網絡連線，再試一次人機驗證。", "重新載入"],
-    en: ["Can’t reach the portfolio", "Check your connection and reload to verify you’re human.", "Reload"],
-    "zh-CN": ["暂时无法连接", "请检查网络连接，重新加载后再进行人机验证。", "重新加载"],
-    ja: ["接続できません", "接続を確認し、再読み込みして認証を行ってください。", "再読み込み"],
-    ko: ["연결할 수 없습니다", "인터넷 연결을 확인한 후 페이지를 새로고침해 인증을 진행하세요.", "새로고침"],
-    th: ["เชื่อมต่อไม่ได้", "ตรวจสอบการเชื่อมต่ออินเทอร์เน็ต แล้วโหลดหน้าเว็บใหม่เพื่อยืนยันว่าคุณเป็นมนุษย์", "โหลดใหม่"],
-    ru: ["Нет соединения", "Проверьте подключение к интернету и обновите страницу для проверки.", "Обновить"],
+    "zh-HK": ["未能載入驗證頁", "請檢查網絡，再重新載入。通過人機驗證後，就可以返到原本嗰頁。", "重新載入", "正在載入驗證頁…", "裝置已重新連線，可以再試。"],
+    en: ["Can’t load verification", "Check your connection and reload. After the human check, you’ll return to the page you were on.", "Reload", "Loading verification…", "Your device is back online. You can try again."],
+    "zh-CN": ["无法加载验证页面", "请检查网络连接后重新加载。通过人机验证后，即可返回原来的页面。", "重新加载", "正在加载验证页面…", "设备已重新联网，可以再试一次。"],
+    ja: ["認証画面を表示できません", "接続を確認し、再読み込みしてください。認証が完了すると元のページに戻ります。", "再読み込み", "認証画面を読み込んでいます…", "接続が復旧しました。もう一度お試しください。"],
+    ko: ["인증 페이지를 불러올 수 없습니다", "연결을 확인하고 새로고침하세요. 사람임을 확인하면 원래 페이지로 돌아갑니다.", "새로고침", "인증 페이지를 불러오는 중…", "다시 연결되었습니다. 한 번 더 시도해 보세요."],
+    th: ["โหลดหน้ายืนยันไม่ได้", "ตรวจสอบการเชื่อมต่อแล้วโหลดใหม่ เมื่อยืนยันว่าเป็นมนุษย์แล้ว ระบบจะพาคุณกลับไปยังหน้าเดิม", "โหลดใหม่", "กำลังโหลดหน้ายืนยัน…", "อุปกรณ์กลับมาออนไลน์แล้ว ลองอีกครั้งได้เลย"],
+    ru: ["Проверка недоступна", "Проверьте подключение и обновите страницу. Подтвердите, что вы человек, чтобы вернуться на прежнюю страницу.", "Обновить", "Загрузка страницы проверки…", "Соединение восстановлено. Попробуйте ещё раз."],
   };
   const requested = new URL(request.url || base.href, base).searchParams.get("lang");
   const locale = request.headers?.get("Accept-Language")?.split(/[,;]/)[0].trim().toLowerCase() || "";
   const preferred = /^zh-(cn|hans|sg)/.test(locale) ? "zh-CN" : locale.split("-")[0];
   const language = Object.hasOwn(copy, requested) ? requested :
     Object.hasOwn(copy, preferred) ? preferred : "zh-HK";
-  const [title, hint, retry] = copy[language];
+  const [title, hint, retry, loading, connected] = copy[language];
   // An empty link works without JavaScript. With scripting, reload in place
   // so that even a fragment unknown to the worker survives being offline.
   // The policy below permits only this fixed handler, checked by the tests.
@@ -261,19 +261,66 @@ function offlineGate(request, head) {
 <meta name="robots" content="noindex,nofollow,noarchive">
 <title>${title} · Bernie Leung</title>
 <style>
-:root { color-scheme: light dark; font: 100%/1.6 -apple-system, system-ui, sans-serif; }
-body { display: grid; place-items: center; margin: 0; min-height: 100vh; min-height: 100svh; background: #fafafc; color: #191a1d; }
-main { max-width: 30rem; padding: 8vw; overflow-wrap: anywhere; }
-h1 { font-size: clamp(1.75rem, 6vw, 2.7rem); margin: 1.5rem 0 .75rem; line-height: 1.22; letter-spacing: -.035em; }
-a { display: inline-flex; align-items: center; min-height: 44px; padding: .2rem 1.3rem; margin-top: 1rem;
-  border-radius: 2rem; background: #a80d26; color: white; font-weight: 600; text-decoration: none; }
+:root { color-scheme: light dark; font: 100%/1.6 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --paper: #fafafc; --ink: #191a1d; --muted: #51525a; --accent: #aa112d; --button: white; }
+* { box-sizing: border-box; }
+body { display: grid; place-items: center; margin: 0; min-height: 100vh; min-height: 100svh; background: var(--paper); color: var(--ink); }
+main { width: min(100%, 33rem); padding: clamp(1.25rem, 6vw, 3rem); overflow-wrap: anywhere; }
+header { display: flex; align-items: center; gap: .825rem; line-height: 1.25; }
+b { display: block; font-size: 1.125rem; letter-spacing: -.02em; }
+small { font-size: .6875rem; color: var(--muted); font-weight: 550; letter-spacing: .15em; text-transform: uppercase; }
+svg { flex: none; width: 2.5rem; height: 2.5rem; color: var(--accent); }
+h1 { font-size: clamp(1.7rem, 6vw, 2.55rem); margin: 2rem 0 .85rem; line-height: 1.2; letter-spacing: -.035em; text-wrap: balance; }
+p { color: var(--muted); margin: 0 0 1.55rem; text-wrap: pretty; }
+a { display: inline-flex; align-items: center; min-height: 48px; padding: .55rem 1.5rem; border-radius: 2rem;
+  background: var(--accent); color: var(--button); font-weight: 600; text-decoration: none; border: 1px solid transparent; }
 a:hover { text-decoration: underline; } a:focus-visible { outline: 3px solid CanvasText; outline-offset: 4px; }
-@media (prefers-color-scheme: dark) { body { background: #151519; color: #fafafa; } a { color: #201318; background: #ff8393; } }
-</style></head><body><main><b lang="en">Bernie Leung</b><h1>${title}</h1><p>${hint}</p><a href="">${retry}</a></main>
-<script>document.querySelector("a").addEventListener("click",e=>{e.preventDefault();location.reload()})</script></body></html>`;
+a[aria-busy] { cursor: progress; }
+a[aria-busy]::before { content: ""; width: .95em; height: .95em; border-radius: 50%; margin-right: .6em;
+  border: 2px solid currentColor; border-right-color: transparent; }
+[role=status] { min-height: 3em; font-size: .875rem; line-height: 1.5; margin: .85rem 0 0; }
+@media (prefers-reduced-motion: no-preference) {
+  a[aria-busy]::before { animation: wait .85s linear infinite; }
+  @keyframes wait { to { transform: rotate(1turn); } }
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #141417; --ink: #fafafa; --muted: #cbcbd1; --accent: #ff8393; --button: #201318; }
+}
+@media (max-height: 440px) {
+  main { padding-block: .875rem; width: min(100%, 44rem); }
+  h1 { margin: .85rem 0 .25rem; font-size: 1.55rem; }
+  p { margin-bottom: .8rem; } [role=status] { margin-top: .5rem; min-height: 1.5em; }
+}
+</style></head><body><main>
+<header lang="en"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+<rect x="7" y="16" width="26" height="21" rx="6"/><path d="M12 16v-5a8 8 0 0 1 16 0v5M20 25v4"/></svg>
+<div><b>Bernie Leung</b><small>Lunar Vow United</small></div></header>
+<h1>${title}</h1><p>${hint}</p><a href="">${retry}</a>
+<p role="status" data-loading="${loading}" data-connected="${connected}"></p>
+</main>
+<script>
+const link=document.querySelector("a"),statusLine=document.querySelector("[role=status]");
+let timer;
+function reset(text=""){
+  clearTimeout(timer);
+  link.removeAttribute("aria-busy");
+  statusLine.textContent=text;
+}
+link.addEventListener("click",event=>{
+  event.preventDefault();
+  if(link.hasAttribute("aria-busy"))return;
+  link.setAttribute("aria-busy","true");
+  statusLine.textContent=statusLine.dataset.loading;
+  timer=setTimeout(reset,10000);
+  location.reload();
+});
+addEventListener("online",()=>{if(!link.hasAttribute("aria-busy"))reset(statusLine.dataset.connected)});
+addEventListener("offline",()=>reset());
+addEventListener("pageshow",event=>{if(event.persisted)reset()});
+</script></body></html>`;
   return response(html, 503, "text/html; charset=utf-8", head, {
     "X-Portfolio-Locked": "1",
-    "Content-Security-Policy": "default-src 'none'; script-src 'sha256-q+ppom1C1DYMV7B6S6n5ne2ID8rkvJKInjkJMP4Zj/w='; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'",
+    "Content-Security-Policy": "default-src 'none'; script-src 'sha256-bgbNapom4DW8Q2LnOEjrUbiBPDCJ1zZnhJ+lRkCbfTE='; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'",
     "Referrer-Policy": "no-referrer",
   });
 }
@@ -282,9 +329,30 @@ a:hover { text-decoration: underline; } a:focus-visible { outline: 3px solid Can
 // Share only an in-flight request. Never persist a response or a failure.
 let entrance = null;
 async function fetchEntrance() {
-  const source = await fetch(new URL("index.html", base), {cache:"no-store", credentials:"same-origin"});
-  if (!source.ok) throw new Error("Gate unavailable");
-  return source.arrayBuffer();
+  // A stalled response here would hold every locked tab on its cover.
+  // Limit only this small, public HTML request, including the body read.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7500);
+  try {
+    const source = await fetch(new URL("index.html", base), {
+      cache:"no-store", credentials:"same-origin", redirect:"error", signal:controller.signal
+    });
+    if (source.status !== 200 || !/^text\/html(?:\s*;|$)/i.test(source.headers.get("Content-Type") || "")) {
+      controller.abort();
+      throw new Error("Gate unavailable");
+    }
+    // Some interrupted connections return a blank or partial page with a
+    // successful status. Keep the local reload link usable in that case.
+    const body = await source.arrayBuffer();
+    const html = new TextDecoder("utf-8", {fatal:true}).decode(body);
+    if (!html.includes("data-protected-gate") || !html.includes('id="gate-challenge"') ||
+        !html.includes("protected-unlock.js") || !html.includes("</html>")) {
+      throw new Error("Incomplete gate");
+    }
+    return body;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 async function gate(request, head) {
   try {

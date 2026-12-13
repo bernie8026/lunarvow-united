@@ -16,16 +16,21 @@ const origin = 'https://bernie8026.github.io';
 const basePath = '/lunarvow-united/';
 const cli = path.join(root, 'scripts/prepare-protected-site.cjs');
 
+function entranceFixture(label) {
+  return '<html><head><script src="protected-unlock.js" defer></script></head>' +
+    '<body data-protected-gate><main id="gate-challenge">' + label + '</main></body></html>';
+}
+
 function loadWorker(relative) {
   const listeners = {};
   const context = vm.createContext({
-    URL, Response, Headers, TextDecoder, TextEncoder, ArrayBuffer,
+    URL, Response, Headers, TextDecoder, TextEncoder, ArrayBuffer, AbortController, setTimeout, clearTimeout,
     self: {
       registration: { scope: origin + basePath },
       addEventListener(name, handler) { listeners[name] = handler; },
       listeners,
     },
-    fetch: async () => new Response('<h1>Locked fixture</h1>', {
+    fetch: async () => new Response(entranceFixture('Locked fixture'), {
       headers: { 'Content-Type': 'text/html' },
     }),
   });
@@ -515,7 +520,7 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     const requests = [];
     worker.fetch = async (url,options) => {
       requests.push([url.href,options.cache]);
-      return new Response('gate '+requests.length);
+      return new Response(entranceFixture('gate '+requests.length), {headers:{'Content-Type':'text/html'}});
     };
     const request = {method:'GET',mode:'navigate',headers:new Headers()};
     const [one,two,head]=await Promise.all([
@@ -523,18 +528,79 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       worker.handle({...request,method:'HEAD'},'about.html')
     ]);
     assert.deepEqual(requests,[[origin+basePath+'index.html','no-store']]);
-    assert.equal(await one.text(),'gate 1');
-    assert.equal(await two.text(),'gate 1');
+    assert.equal(await one.text(),entranceFixture('gate 1'));
+    assert.equal(await two.text(),entranceFixture('gate 1'));
     assert.equal(await head.text(),'');
     assert.equal(one.headers.get('X-Portfolio-Locked'),'1');
     assert.equal(two.headers.get('Cache-Control'),'no-store');
-    assert.equal(await (await worker.handle(request,'index.html')).text(),'gate 2');
+    assert.equal(await (await worker.handle(request,'index.html')).text(),entranceFixture('gate 2'));
     const fetch = worker.fetch;
     worker.fetch = async () => { throw Error('Offline'); };
     const failed=await worker.handle(request,'index.html');
     assert.equal(failed.status,503);
     worker.fetch=fetch;
-    assert.equal(await (await worker.handle(request,'index.html')).text(),'gate 3');
+    assert.equal(await (await worker.handle(request,'index.html')).text(),entranceFixture('gate 3'));
+  });
+
+  test(`${relative}: a stalled public request or body releases all waiting tabs and permits a fresh retry`, async () => {
+    for (const stage of ['headers','body']) {
+      const worker = loadWorker(relative);
+      const normal = worker.fetch;
+      let expire, reads = 0, aborts = 0, cleared = 0, elapsed;
+      let started;
+      const pending = new Promise(resolve => { started = resolve; });
+      worker.setTimeout = (fn, ms) => { expire = fn; elapsed = ms; return 14; };
+      worker.clearTimeout = id => { assert.equal(id,14); cleared++; };
+      worker.fetch = async (url, options) => {
+        reads++;
+        assert.equal(url.href,origin + basePath + 'index.html');
+        assert.equal(options.cache,'no-store');
+        assert.equal(options.redirect,'error');
+        const hang = () => new Promise((resolve,reject) => {
+          options.signal.addEventListener('abort', () => { aborts++; reject(new Error('Closed')); });
+          started();
+        });
+        return stage === 'headers' ? hang() : {
+          status:200, headers:new Headers({'Content-Type':'text/html'}), arrayBuffer:hang
+        };
+      };
+      const navigate = lang => worker.handle({
+        method:'GET',mode:'navigate',url:origin + basePath + 'stem.html?lang=' + lang
+      },'stem.html');
+      const first = navigate('en'), second = navigate('ko');
+      await pending;
+      assert.equal(elapsed,7500);
+      expire();
+      for (const [result,lang] of [[await first,'en'],[await second,'ko']]) {
+        assert.equal(result.status,503);
+        assert.equal(result.headers.get('X-Portfolio-Locked'),'1');
+        assert((await result.text()).includes('<html lang="' + lang + '">'));
+      }
+      assert.deepEqual([reads,aborts,cleared],[1,1,1]);
+      worker.fetch = normal;
+      assert.equal((await navigate('en')).status,200);
+      assert.equal(cleared,2);
+    }
+  });
+
+  test(`${relative}: incomplete or unrelated documents never replace the locked recovery view`, async () => {
+    const worker = loadWorker(relative);
+    const valid = entranceFixture('complete');
+    const navigate = () => worker.handle({method:'GET',mode:'navigate'},'skills.html');
+    for (const [text,mime = 'text/html',status = 200] of [
+      ['', 'text/html'], [valid, 'text/plain'], [valid, 'text/html', 206],
+      [valid.replace('protected-unlock.js','unrelated.js')], [valid.replace('id="gate-challenge"','')],
+      [valid.replace('data-protected-gate','')], [valid.slice(0,-3)],
+      ['<html><main>UNEXPECTED CONTENT</main></html>']
+    ]) {
+      worker.fetch = async () => new Response(text,{status,headers:{'Content-Type':mime}});
+      const result = await navigate();
+      assert.equal(result.status,503);
+      assert.equal(result.headers.get('Cache-Control'),'no-store');
+      assert.doesNotMatch(await result.text(), /UNEXPECTED CONTENT|protected-unlock\.js/);
+    }
+    worker.fetch = async () => new Response(valid,{headers:{'Content-Type':'Text/HTML; charset=utf-8'}});
+    assert.equal(await (await navigate()).text(),valid);
   });
 
   test(`${relative}: native model loads apply only to the eight canonical paths while unlocked`, async () => {
@@ -1042,6 +1108,48 @@ async function navigate(animate, url) {
       assert(result.headers.get('Content-Security-Policy').includes("script-src 'sha256-" + hash + "';"));
       assert.equal(await (await worker.handle({ ...request, method: 'HEAD' }, 'projects.html')).text(), '');
     }
+  });
+
+  test(`${relative}: reconnecting updates the local hint and only one deliberate reload starts`, async () => {
+    const worker = loadWorker(relative);
+    const result = worker.offlineGate({url:origin + basePath + 'index.html?lang=en'},false);
+    const html = await result.text();
+    const events = {}, attrs = new Map();
+    const link = {
+      addEventListener: (type,listener) => { events[type] = listener; },
+      setAttribute: (key,value) => attrs.set(key,value),
+      hasAttribute: key => attrs.has(key),
+      removeAttribute: key => attrs.delete(key)
+    };
+    const status = {textContent:'',dataset:{
+      loading:html.match(/data-loading="([^"]+)"/)[1],
+      connected:html.match(/data-connected="([^"]+)"/)[1]
+    }};
+    let reloads = 0, timer = null;
+    vm.runInNewContext(html.match(/<script>([^<]*)<\/script>/)[1], {
+      document:{querySelector:selector => selector === 'a' ? link : status},
+      addEventListener:(type,listener) => { events[type] = listener; },
+      location:{reload:() => { reloads++; }},
+      setTimeout:listener => { timer = listener; return 3; },
+      clearTimeout:() => { timer = null; }
+    });
+    events.online();
+    assert.equal(status.textContent,status.dataset.connected);
+    events.offline();
+    assert.equal(status.textContent,'');
+    assert.equal(reloads,0);
+    const click = () => events.click({preventDefault() {}});
+    click(); click(); events.online();
+    assert.equal(status.textContent,status.dataset.loading);
+    assert.equal(reloads,1);
+    assert.equal(attrs.get('aria-busy'),'true');
+    timer();
+    assert.equal(attrs.size,0);
+    click();
+    assert.equal(reloads,2);
+    events.pageshow({persisted:true});
+    assert.equal(timer,null);
+    assert.equal(attrs.size,0);
   });
 
   test(`${relative}: directory links resolve and serve the nested index after unlock`, async () => {

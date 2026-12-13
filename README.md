@@ -331,9 +331,13 @@ private assets. Rebuilds require all background assets before replacing output.
 The first keyboard stop skips to verification. Arrow keys, Home and End move
 focus among the language choices. Enter or Space selects a language. Both the
 compact and flexible widgets have reserved space while they load. The panel and
-progress display follow the device's colour scheme. If the locked worker cannot
-reach the entry page, the seven-language offline view offers a reload that keeps
-the requested page and fragment. It never caches a decrypted page.
+progress display follow the device's colour scheme. While locked, the worker
+allows 7.5 seconds to receive the complete public entry document. This limit
+applies only to the HTML request. Challenge, archive and session timings are
+unchanged. Missing or incomplete replies show a seven-language retry view
+that keeps the requested page and fragment. A connection change can update
+its status. Only an explicit reload retries the page, and no decrypted content
+is cached.
 
 The progress display counts every received byte and refreshes at most once
 per animation frame during a download. After verification the browser decodes
