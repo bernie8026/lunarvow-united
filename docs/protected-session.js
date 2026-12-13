@@ -63,7 +63,7 @@
       channel.port1.onmessage = event => {
         if (controller() !== worker) finish(new Error("Protected controller changed"));
         else if (!event.data?.ok) finish(new Error("Session unavailable"));
-        else finish(null, type === "LOCK" ? event.ports?.[0] : event.data);
+        else finish(null, type === "LOCK" ? event : event.data);
       };
       try { worker.postMessage({type}, [channel.port2]); } catch (error) { finish(error); }
     });
@@ -99,7 +99,8 @@
     document.body?.style.setProperty("display", "none", "important");
   }
 
-  function returnToGate(target = pendingTarget, ended = true, receipt) {
+  function returnToGate(target = pendingTarget, ended = true, notice) {
+    const receipt = notice?.ports?.[0];
     stopHeartbeat();
     retirePage();
     if (redirecting) return;
@@ -134,7 +135,27 @@
       recent = last?.path === destination.pathname && Date.now() - last.time < 10000;
       sessionStorage.setItem(key, JSON.stringify({path:destination.pathname, time:Date.now()}));
     } catch {}
-    if (!recent) { navigate(); return; }
+    if (!recent) {
+      // A busy tab may receive this notice only after the worker has taken
+      // over its navigation. Stay covered and let that request finish.
+      // A missing or older controller cannot defer a normal reload.
+      const deadline = notice?.data?.fallbackAt;
+      if (!receipt || !Number.isFinite(deadline) || Date.now() < deadline) {
+        navigate();
+        return;
+      }
+      const resume = () => {
+        if (receipt.onmessage === null) return;
+        clearTimeout(timer);
+        receipt.onmessage = null;
+        if (pageActive) navigate();
+        else receipt.close();
+      };
+      // A worker can disappear without signalling a failed navigation.
+      const timer = setTimeout(resume, 8000);
+      receipt.onmessage = event => { if (event.data === "RELOAD") resume(); };
+      return;
+    }
     // Keep any old private DOM hidden while offering an explicit recovery.
     const panel = document.createElement("div");
     panel.setAttribute("role", "alertdialog");
@@ -200,15 +221,32 @@
     });
   }, true);
 
-  // A suspended tab may have to return to the gate without running page code.
-  // Send only the committed chapter. The worker validates the name against
-  // the public entry points and discards it with the session.
-  document.addEventListener("portfolio:navigated", () => {
+  // Keep only known public destinations in the worker, even when a visitor
+  // follows a link containing other query parameters or a custom fragment.
+  const returnSections = {
+    "index.html": ["selected-work"],
+    "education.html": ["courses"],
+    "projects.html": ["lunar"],
+    "photography.html": ["ref-photo-title", "ref-photo-compare-title", "ref-photo-details-title", "ref-photo-workflow-title"],
+    "equipment.html": ["lighting-notes", "camera-specs"],
+    "stem.html": ["drone-reference", "flight-lab"],
+    "contact.html": ["contact-form"],
+  };
+  function noteChapter() {
     if (redirecting || !scoped(location)) return;
     const name = location.pathname.slice(base.pathname.length) || "index.html";
     if (!/^[a-z]+\.html$/.test(name)) return;
-    try { controller()?.postMessage({type:"CHAPTER", name}); } catch {}
-  });
+    const message = {type:"CHAPTER", name};
+    const language = /^\?lang=([a-zA-Z-]+)$/.exec(location.search)?.[1];
+    const section = location.hash.slice(1);
+    if (Object.hasOwn(sessionCopy, language)) message.language = language;
+    if (returnSections[name]?.includes(section)) message.section = section;
+    try { controller()?.postMessage(message); } catch {}
+  }
+  document.addEventListener("portfolio:navigated", noteChapter);
+  // The existing language switch writes the URL just after this event.
+  document.addEventListener("portfolio:language", () => queueMicrotask(noteChapter));
+  window.addEventListener("hashchange", noteChapter);
 
   window.addEventListener("popstate", event => {
     if (replayed.has(event)) return;
@@ -231,7 +269,7 @@
   navigator.serviceWorker?.addEventListener("controllerchange", () => { invalidateCheck(); verify(true); });
   navigator.serviceWorker?.addEventListener("message", event => {
     if (event.source && event.source === controller() && event.data?.type === "LOCKED") {
-      returnToGate(null, false, event.ports?.[0]);
+      returnToGate(null, false, event);
     }
   });
   const originalFetch = window.fetch;
@@ -258,9 +296,9 @@
       button.disabled = true;
       invalidateCheck(true);
       retirePage();
-      let receipt;
-      try { receipt = await ask("LOCK"); } catch {}
-      returnToGate(null, false, receipt);
+      let notice;
+      try { notice = await ask("LOCK"); } catch {}
+      returnToGate(null, false, notice);
     }
     group.append(button);
     render();

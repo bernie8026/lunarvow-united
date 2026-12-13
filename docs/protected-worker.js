@@ -20,30 +20,52 @@ const shells = new Set([
 ]);
 let files = null;
 let chapters = new Map();
+// Only public landmarks used by the site. Match the session guard, and
+// validate again here before constructing a destination for any window.
+const returnSections = {
+  "index.html": ["selected-work"],
+  "education.html": ["courses"],
+  "projects.html": ["lunar"],
+  "photography.html": ["ref-photo-title", "ref-photo-compare-title", "ref-photo-details-title", "ref-photo-workflow-title"],
+  "equipment.html": ["lighting-notes", "camera-specs"],
+  "stem.html": ["drone-reference", "flight-lab"],
+  "contact.html": ["contact-form"],
+};
 
 function isChapter(path) {
   return shells.has(path) && path !== "404.html" && path !== "unlock.html";
 }
 
 // A frozen window cannot reply to LOCKED. Its Client.url can still name the
-// first document, even after a change of chapter. Remember only a public
-// filename for the originating window. Never accept a URL or a client ID.
+// first document, even after a change of chapter. Remember only public
+// route choices for the sender. Never accept a URL or a client ID.
 function noteChapter(event) {
   const client = event.source, name = event.data.name;
   if (!files || event.origin !== base.origin || client?.type !== "window" ||
       !client.id || !inScope(client) || !isChapter(name) || !files.has(name)) return;
   if (!isChapter(pathFor(new URL(client.url)))) return;
   chapters.delete(client.id);
-  chapters.set(client.id, name);
+  const {language, section} = event.data;
+  const entry = {name};
+  if (typeof language === "string" && /^(?:zh-HK|zh-CN|en|ja|ko|th|ru)$/.test(language)) entry.language = language;
+  if (returnSections[name]?.includes(section)) entry.section = section;
+  chapters.set(client.id, entry);
   if (chapters.size > 64) chapters.delete(chapters.keys().next().value);
 }
 
-function gateLocation(client, name) {
+function gateLocation(client, entry) {
   const current = new URL(client.url), path = pathFor(current);
-  if (!name || !isChapter(path) || name === path) return client.url;
-  const next = new URL(name, base);
-  // Preserve the site's language selector, never a previous chapter's fragment.
-  if (/^\?lang=(?:zh-HK|zh-CN|en|ja|ko|th|ru)$/.test(current.search)) next.search = current.search;
+  if (!isChapter(path)) return client.url;
+  const next = entry && entry.name !== path ? new URL(entry.name, base) : current;
+  if (entry?.language) next.search = "?lang=" + entry.language;
+  else if (/^\?lang=(?:zh-HK|zh-CN|en|ja|ko|th|ru)$/.test(current.search)) next.search = current.search;
+  if (entry?.section) next.hash = entry.section;
+  // A client URL may still point at a landmark the reader already left.
+  else if (entry && returnSections[path]?.includes(next.hash.slice(1))) next.hash = "";
+  // A navigation to the current document with a fragment can be handled as
+  // a scroll, leaving the old document open. Force a real document load.
+  // The public entrance removes this fixed flag before rendering the widget.
+  if (next.hash) next.search += (next.search ? "&" : "?") + "lv-recheck=1";
   return next.href;
 }
 
@@ -102,13 +124,17 @@ async function closeClients(port, requester) {
   // Accept a receipt only from that window, on a one-use private port.
   // This never changes the lock itself. The archive was cleared before
   // notifying any window. Non-responders still get the original fallback.
-  const returning = new Set(), receipts = [];
+  const returning = new Set(), receipts = new Map();
+  const fallbackDelay = 100;
+  const fallbackAt = Date.now() + fallbackDelay;
   function tell(target, message, id) {
     if (typeof MessageChannel === "function") {
       const {port1, port2} = new MessageChannel();
-      port1.onmessage = event => { if (event.data === "RETURNING") returning.add(id); };
-      receipts.push(port1);
-      try { target.postMessage(message, [port2]); return; }
+      port1.onmessage = event => {
+        if (event.data === "RETURNING") returning.add(id);
+      };
+      receipts.set(id, port1);
+      try { target.postMessage({...message, fallbackAt}, [port2]); return; }
       catch { port2.close(); }
     }
     // One closing tab cannot interrupt notification of the remaining windows.
@@ -120,27 +146,27 @@ async function closeClients(port, requester) {
   }
   // A suspended tab may not react to the broadcast. Navigate only a document
   // from that snapshot that is still present and in the portfolio's scope.
-  await new Promise(resolve => setTimeout(resolve, 100));
-  const pending = clients.filter(client => !returning.has(client.id));
-  const navigations = [];
-  if (pending.length) {
-    // A busy window can request its own reload while we check which documents
-    // remain. Accept its receipt until the final lookup. The browser may still
-    // report the first URL, even after the reader has changed chapters.
+  await new Promise(resolve => setTimeout(resolve, fallbackDelay));
+  try {
+    const pending = clients.filter(client => !returning.has(client.id));
+    if (!pending.length) return;
     const current = await windows().catch(() => clients);
     const remaining = new Set(current.map(client => client.id));
-    await Promise.all(pending.map(async previous => {
-      if (returning.has(previous.id) || !remaining.has(previous.id)) return;
+    await Promise.all(pending.map(async ({id}) => {
+      if (returning.has(id) || !remaining.has(id)) return;
       try {
-        const client = await self.clients.get(previous.id);
-        if (!returning.has(previous.id) && inScope(client)) {
-          navigations.push(client.navigate(gateLocation(client, lastChapter.get(previous.id))).catch(() => {}));
-        }
+        const client = await self.clients.get(id);
+        if (returning.has(id) || !inScope(client)) return;
+        const next = await client.navigate(gateLocation(client, lastChapter.get(id)));
+        if (next && next.id !== id) return;
       } catch {}
+      // A closed document has no listener. A still-covered document whose
+      // navigation failed can retry locally through its own private port.
+      try { receipts.get(id)?.postMessage("RELOAD"); } catch {}
     }));
+  } finally {
+    for (const receipt of receipts.values()) receipt.close();
   }
-  for (const receipt of receipts) receipt.close();
-  await Promise.all(navigations);
 }
 
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
@@ -515,5 +541,7 @@ self.addEventListener("fetch", event => {
   if (files !== null && request.method === "GET" && packedModel.test(path) && url.pathname === base.pathname + path) return;
   event.respondWith(path === null ? Promise.resolve(response("Not found", 404, "text/plain; charset=utf-8", request.method === "HEAD")) : handle(request, path));
 });
+
+// Publication: 93fbec22e3e41da1b0d1c2b68a3a75eef75c85ab518969b242ddd724383fe428
 
 // Publication: 93fbec22e3e41da1b0d1c2b68a3a75eef75c85ab518969b242ddd724383fe428

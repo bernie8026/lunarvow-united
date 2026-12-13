@@ -406,7 +406,7 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.equal(vm.runInContext('files === null && chapters.size === 0',worker),true);
     assert.deepEqual(navigations,[
       ['reader',basePath + 'stem.html?lang=zh-HK'],
-      ['other',basePath + 'contact.html?lang=zh-HK#old']
+      ['other',basePath + 'contact.html?lang=zh-HK&lv-recheck=1#old']
     ]);
     await unlock();
     send(reader,'photography.html');
@@ -414,7 +414,7 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.equal(vm.runInContext('chapters.size',worker),0);
   });
 
-  test(`${relative}: chapter notices are scoped, bounded and limited to public chapter names`, () => {
+  test(`${relative}: chapter notices are scoped, bounded and limited to known public choices`, () => {
     const worker = loadWorker(relative);
     vm.runInContext("files = new Map(['index.html','stem.html','404.html','unlock.html','assets/demo.png'].map(key=>[key,true]))",worker);
     const source = { type:'window', id:'reader', url:origin+basePath+'index.html' };
@@ -431,7 +431,79 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     for(let i=0;i<70;i++) send('stem.html',{...source,id:String(i)});
     assert.equal(vm.runInContext('chapters.size',worker),64);
     assert.equal(vm.runInContext('chapters.has("0")',worker),false);
-    assert.equal(vm.runInContext('chapters.get("69")',worker),'stem.html');
+    assert.deepEqual({...vm.runInContext('chapters.get("69")',worker)},{name:'stem.html'});
+  });
+
+  test(`${relative}: a forced return carries only a validated language and chapter landmark`, () => {
+    const worker = loadWorker(relative);
+    vm.runInContext("files = new Map([['index.html',true],['stem.html',true],['contact.html',true]])",worker);
+    const source = {type:'window',id:'tab',url:origin + basePath + 'contact.html?lang=en#old'};
+    const send = packet => {
+      worker.self.listeners.message({
+        origin,source,data:{type:'CHAPTER',name:'stem.html',...packet}
+      });
+      return vm.runInContext('chapters.get("tab")',worker);
+    };
+    const entry = send({language:'ko',section:'flight-lab',query:'sample',id:'ignored'});
+    assert.deepEqual({...entry},{name:'stem.html',language:'ko',section:'flight-lab'});
+    assert.equal(worker.gateLocation(source,entry),origin + basePath + 'stem.html?lang=ko&lv-recheck=1#flight-lab');
+    for (const [language,section] of [['en&test=1','contact-form'],['#en','arbitrary'],[['ru'],['flight-lab']],['en?','constructor']]) {
+      const ignored = send({language,section});
+      assert.deepEqual({...ignored},{name:'stem.html'});
+      assert.equal(worker.gateLocation(source,ignored),origin + basePath + 'stem.html?lang=en');
+    }
+    const other = {url:origin + '/lunarvow/index.html#other'};
+    assert.equal(worker.gateLocation(other,entry),other.url);
+    const direct = {url:origin + basePath + 'stem.html#flight-lab'};
+    assert.equal(worker.gateLocation(direct),origin + basePath + 'stem.html?lv-recheck=1#flight-lab');
+    assert.equal(worker.gateLocation(direct,send({})),origin + basePath + 'stem.html');
+    assert.equal(worker.gateLocation(direct,send({section:'drone-reference'})),
+      origin + basePath + 'stem.html?lv-recheck=1#drone-reference');
+    const page = fs.readFileSync(path.join(root,path.dirname(relative),'protected-session.js'),'utf8');
+    const landmarks = page.match(/const returnSections = (\{[\s\S]*?\});/);
+    assert(landmarks);
+    assert.equal(vm.runInContext('JSON.stringify(returnSections)',worker),
+      vm.runInNewContext('JSON.stringify('+landmarks[1]+')'));
+  });
+
+  test(`${relative}: a failed or same-document takeover asks only that original tab to reload`, async () => {
+    const worker = loadWorker(relative);
+    const attempts = [], handoffs = [], closed = [];
+    worker.MessageChannel = class {
+      constructor() {
+        let owner;
+        this.port1 = {
+          postMessage(value) { handoffs.push([owner,value]); },
+          close() { closed.push(owner); }
+        };
+        this.port2 = {
+          claim(id) { owner=id; },
+          postMessage: data => this.port1.onmessage({data}), close() {}
+        };
+      }
+    };
+    const client = id => ({
+      id, url:origin + basePath + 'projects.html',
+      postMessage(message,[port]) {
+        assert(Number.isFinite(message.fallbackAt));
+        port.claim(id);
+        if (id==='requester') port.postMessage('RETURNING');
+      },
+      async navigate() {
+        attempts.push(id);
+        if (id==='error') throw new Error('Window is busy');
+        if (id==='same') return this;
+        if (id==='closed') return null;
+        return client('new');
+      }
+    });
+    const windows = ['requester','successful','error','same','closed'].map(client);
+    worker.self.clients = {matchAll:async()=>windows,get:async id=>windows.find(w=>w.id===id)};
+    worker.setTimeout = (callback,ms) => { assert.equal(ms,100); callback(); };
+    await worker.closeClients(windows[0],'requester');
+    assert.deepEqual(attempts.sort(),['closed','error','same','successful']);
+    assert.deepEqual(handoffs.sort(),[['closed','RELOAD'],['error','RELOAD'],['same','RELOAD']]);
+    assert.deepEqual(closed.sort(),windows.map(w=>w.id).sort());
   });
 
 

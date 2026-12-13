@@ -557,6 +557,21 @@ test('bursts paint the latest byte count once and discard frames left over from 
   }
 });
 
+test('the forced recheck marker disappears without rewriting the original language or section', async () => {
+  for (const [query,expected] of [
+    ['&lv-recheck=1#drone-reference','#drone-reference'],
+    ['&ref=sample%20text&lv-recheck=1#flight-lab','&ref=sample%20text#flight-lab'],
+    ['&lv-recheck=10#flight-lab','&lv-recheck=10#flight-lab'],
+    ['&lv-recheck=1&ref=link#flight-lab','&lv-recheck=1&ref=link#flight-lab']
+  ]) {
+    const view = await gate({language:'ja',page:'stem.html',hash:query});
+    assert.equal(view.context.location.href,base+'stem.html?lang=ja'+expected);
+    assert.equal(view.navigations.length,0);
+    assert.equal(view.widgets.length,1);
+    assert.equal(view.requests.length,1);
+  }
+});
+
 test('seven languages update the widget, retry and status text without reusing old proofs', async () => {
   const view = await gate({ language:'zh-HK', width: 260, hash:'#passkey-setup=retired' });
   assert.equal(view.context.location.hash, '');

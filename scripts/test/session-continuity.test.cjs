@@ -109,7 +109,7 @@ async function session({ idleAfter = 30000, initiallyHidden = false, readyState 
       removeItem: key => storage.delete(key),
     },
     Date: class extends Date { static now() { return now; } },
-    setTimeout: schedule, clearTimeout: id => timers.delete(id),
+    setTimeout: schedule, clearTimeout: id => timers.delete(id), queueMicrotask,
   };
   vm.runInNewContext(source, context, { filename: 'protected-session.js' });
   await flush();
@@ -168,7 +168,7 @@ test('a page opened in the background stays covered until its first visible veri
   assert.equal(page.heartbeatCount(), 1);
 });
 
-test('only committed chapter filenames go to the worker, without a URL, query, fragment or saved history', async () => {
+test('custom queries, unknown fragments and non-chapter paths stay out of the return notice', async () => {
   const page = await session();
   const packets = [], timers = page.heartbeatCount();
   page.serviceWorker.controller.postMessage = msg => packets.push({...msg});
@@ -184,6 +184,33 @@ test('only committed chapter filenames go to the worker, without a URL, query, f
   assert.deepEqual(packets,[{type:'CHAPTER', name:'photography.html'}, {type:'CHAPTER', name:'index.html'}]);
   assert.equal(page.storage.size,0);
   assert.equal(page.heartbeatCount(),timers);
+});
+
+test('a language switch and a known heading update the in-memory return location', async () => {
+  const page = await session();
+  const packets = [];
+  page.serviceWorker.controller.postMessage = packet => packets.push({...packet});
+  page.location.href = origin + base + 'stem.html?lang=zh-HK#drone-reference';
+  page.emit('document', 'portfolio:navigated');
+  page.emit('document', 'portfolio:language');
+  // The existing router sets the URL after announcing the language change.
+  page.location.search = '?lang=ja';
+  await page.flush();
+  page.location.hash = '#flight-lab';
+  page.emit('window', 'hashchange');
+  page.location.hash = '#contact-form';
+  page.emit('window', 'hashchange');
+  page.location.href = origin + base + 'stem.html?lang=other#text=sample';
+  page.emit('window', 'hashchange');
+  const route = {type:'CHAPTER', name:'stem.html'};
+  assert.deepEqual(packets, [
+    {...route, language:'zh-HK', section:'drone-reference'},
+    {...route, language:'ja', section:'drone-reference'},
+    {...route, language:'ja', section:'flight-lab'},
+    {...route, language:'ja'},
+    route
+  ]);
+  assert.equal(page.storage.size, 0);
 });
 
 
@@ -373,6 +400,44 @@ test('only an active controller receives the return receipt after the cover and 
     await page.flush();
     assert.deepEqual(sent,[['RETURNING',true,'none',1],'closed']);
     assert.equal(page.heartbeatCount(),0);
+  }
+});
+
+test('late lock notices immediately cover the page without racing a worker navigation', async () => {
+  for (const outcome of ['retry', 'expired', 'retired']) {
+    const page = await session();
+    const messages = [];
+    const port = {postMessage(value) { messages.push(value); }, close() { messages.push('closed'); }};
+    page.emit('worker','message',{source:page.serviceWorker.controller,
+      data:{type:'LOCKED', fallbackAt:initialTime - 5}, ports:[port]});
+    assert(page.classes.has('portfolio-session-checking'));
+    assert.deepEqual(page.document.body.style.display,{value:'none',priority:'important'});
+    assert.equal(page.heartbeatCount(),0);
+    assert.equal(page.storage.has(endedKey),false);
+    const receive = port.onmessage;
+    receive({data:'UNEXPECTED'});
+    await page.advance(7999);
+    assert.deepEqual(page.navigation,[]);
+    if (outcome==='retired') page.emit('window','pagehide');
+    if (outcome==='retry') receive({data:'RELOAD'});
+    await page.advance(1);
+    receive({data:'RELOAD'});
+    assert.deepEqual(page.navigation,outcome==='retired'?[]:[base+'?lang=en']);
+    assert.deepEqual(messages,outcome==='retired'?['closed']:['RETURNING','closed']);
+    assert.equal(page.timers.size,0);
+  }
+});
+
+test('responsive tabs, old workers and notices missing a private port still reload directly', async () => {
+  for (const [fallbackAt,hasPort] of [[initialTime+100,true],[initialTime-10,false],['stale',true],[undefined,true]]) {
+    const page = await session();
+    const sent = [];
+    const port = {postMessage(value) { sent.push(value); }, close() {}};
+    page.emit('worker','message',{source:page.serviceWorker.controller,
+      data:{type:'LOCKED',fallbackAt},ports:hasPort?[port]:[]});
+    assert.deepEqual(sent,hasPort?['RETURNING']:[]);
+    assert.deepEqual(page.navigation,[base+'?lang=en']);
+    assert.equal(page.timers.size,0);
   }
 });
 

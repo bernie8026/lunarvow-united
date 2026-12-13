@@ -356,14 +356,17 @@ copies. Use the footer control to clear the in-memory session and verify again.
 The service worker clears its file map immediately on manual lock. Open
 documents cover their content before returning to the gate. A one-use
 message port acknowledges each navigation so a slow connection does not
-trigger another reload. The worker still accepts replies while it checks
-which original windows remain open. This avoids sending a busy tab back to
-its first chapter when the browser reports an old URL. A frozen window
-cannot reply, so the worker can return it to the most recent chapter after
-a soft navigation. Only the current public chapter filename is kept per
-window in memory, for up to 64 windows. The worker discards the mapping
-on lock, archive replacement or shutdown. The fallback still runs for
-unresponsive windows and older clients.
+trigger another reload. If the original 100 ms fallback has already started,
+a busy tab stays covered and lets the worker navigate it. It can retry if
+navigation fails or the worker disappears. A fixed query flag forces a full
+document load when the destination has a fragment. The gate removes this
+flag before showing the widget.
+
+A frozen window cannot reply and its browser URL may still name an earlier
+chapter. The worker remembers the current public chapter filename, supported
+language and recognised section for up to 64 windows in memory. It drops the
+mapping on lock, archive replacement or shutdown. No custom query, arbitrary
+fragment, form content or browsing history is added to this mapping.
 
 Installing a new version of the service worker can require a fresh human
 check in open tabs. The replacement worker starts with empty memory. The
