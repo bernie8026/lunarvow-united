@@ -181,6 +181,7 @@
         .ref-photography .ref-photo-gallery{min-width:0;padding:14px;border:1px solid var(--line,#ffffff20);border-radius:20px;background:#0c1016;color:#eef3f9}
         .ref-photography .ref-photo-gallery:focus-visible{outline:2px solid #d6bc90;outline-offset:5px}
         .ref-photography .ref-photo-slide{margin:0}
+        #main .ref-photography[data-ref-page-zoom] :is(.ref-photo-slide>img,.ref-photo-comparison){touch-action:auto}
         .ref-photography .ref-photo-slide>img{display:block;width:100%;height:clamp(310px,43vw,570px);object-fit:contain;background:#080b10;border-radius:10px}
         .ref-photography .ref-photo-slide .ref-caption{padding:15px 4px 4px;min-height:92px}
         .ref-photography .ref-photo-slide .ref-caption strong{display:block;margin-bottom:7px;font-size:1rem;color:inherit}
@@ -396,6 +397,26 @@
     // The photo and the keyboard-accessible range share one source of truth.
     // Leave vertical touch gestures to the browser so people can read past it.
     let gesture;
+    // A pinch can start during a drag. Let the browser pan the enlarged
+    // page without moving the comparison or swiping the inline gallery.
+    function cancelTouch() {
+      if (!gesture?.touch) return;
+      const original = gesture.original;
+      gesture = null;
+      setSplit(original);
+    }
+    if (window.visualViewport) {
+      const syncZoom = () => {
+        const zoomed = window.visualViewport.scale > 1.01;
+        root.toggleAttribute("data-ref-page-zoom", zoomed);
+        if (zoomed) cancelTouch();
+      };
+      syncZoom();
+      ctx.on(window.visualViewport, "resize", syncZoom);
+    }
+    ctx.on(document, "pointerdown", event => {
+      if (event.pointerType === "touch" && !event.isPrimary) cancelTouch();
+    }, {capture:true, passive:true});
     function positionAt(event) {
       const box = comparison.getBoundingClientRect();
       if (box.width > 0) setSplit((event.clientX - box.left) * 100 / box.width);
@@ -403,7 +424,10 @@
     ctx.on(comparison, "dragstart", event => event.preventDefault());
     ctx.on(comparison, "pointerdown", event => {
       if (event.button !== 0 || !event.isPrimary) return;
-      gesture = {id:event.pointerId, x:event.clientX, y:event.clientY, moving:event.pointerType === "mouse"};
+      const touch = event.pointerType === "touch";
+      if (touch && root.hasAttribute("data-ref-page-zoom")) return;
+      gesture = {id:event.pointerId, x:event.clientX, y:event.clientY, moving:event.pointerType === "mouse",
+        touch, original:Number(range.value)};
       comparison.setPointerCapture(event.pointerId);
       if (gesture.moving) positionAt(event);
     });
@@ -423,7 +447,11 @@
       positionAt(event);
       range.dispatchEvent(new Event("change", {bubbles:true}));
     });
-    const clear = event => { if (gesture?.id === event.pointerId) gesture = null; };
+    const clear = event => {
+      if (gesture?.id !== event.pointerId) return;
+      cancelTouch();
+      gesture = null;
+    };
     ctx.on(comparison, "pointercancel", clear);
     ctx.on(comparison, "lostpointercapture", clear);
     root.querySelector("[data-ref-photo-credits]").append(ctx.credits(["photo-gaze", "photo-costume", "photo-prop", "studio-photo", "studio-video"]));
