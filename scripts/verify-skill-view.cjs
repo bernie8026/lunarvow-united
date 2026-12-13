@@ -125,6 +125,16 @@ module.exports = async function checkSkillView(browser) {
     const dialog = page.locator('dialog.skill-view-dialog[open]');
     const control = (name, root = page.locator('.skill-model')) => root.locator('[data-sv="' + name + '"]');
     const toolbar = control('open');
+    for (const width of [320,390,768,1280]) {
+      await page.setViewportSize({width,height:844});
+      const buttons = page.locator('.skill-roster [role=tab]');
+      assert.equal(await buttons.count(),8);
+      assert(await buttons.evaluateAll(items => items.every(tab => {
+        const r = tab.getBoundingClientRect();
+        return r.width >= 44 && r.height >= 44 && r.left >= -1 && r.right <= innerWidth + 1;
+      })), 'model tabs fit and maintain their touch area at ' + width);
+    }
+    await page.setViewportSize({width:390,height:844});
     assert.equal(await page.locator('article[role=tabpanel]').count(),0);
     assert.equal(await page.locator('[role=tabpanel]:visible').count(),1);
     assert.equal(await control('pause').isVisible(),false);

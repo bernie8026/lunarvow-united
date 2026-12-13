@@ -120,6 +120,22 @@
     '[data-reference-media="stem"] button.ref-stem-part[type="button"][data-stem-part]',
   ].join(",");
 
+  const tabSelectors = {
+    skills:'.skills-console .skill-roster[role="tablist"] > button.skill-index-entry',
+    projects:'[data-project-showcase] .showcase-tabs[role="tablist"] > button.showcase-tab'
+  };
+  function tabPanel(main, tab, page) {
+    if (!Object.hasOwn(tabSelectors, page) || page !== document.body.dataset.page ||
+        !main.contains(tab) || !tab.matches(tabSelectors[page] + '[type="button"][role="tab"]') ||
+        !tab.id || tab.matches(':disabled,[aria-disabled="true"]') ||
+        tab.closest('[inert],[hidden],[aria-hidden="true"],dialog') || !tab.getClientRects().length ||
+        getComputedStyle(tab).visibility !== "visible") return null;
+    const host = tab.closest(".skills-console, [data-project-showcase]");
+    const panel = document.getElementById(tab.getAttribute("aria-controls") || "");
+    return panel?.matches('[role="tabpanel"]') && panel.getAttribute("aria-labelledby") === tab.id &&
+      host?.contains(panel) ? panel : null;
+  }
+
   function readEntries(header, main, copy) {
     const pages = new Map(), sections = [], seen = new Set(), shortcuts = new Map();
     const current = route(location.href);
@@ -151,9 +167,27 @@
     header.querySelectorAll("a.brand[href]").forEach(addPage);
     document.querySelectorAll("footer a[data-internal][href]").forEach(addPage);
 
+    // Read only the available tab controls. An inactive panel can hold a
+    // long article and links that should not become independent results.
+    const panels = new Set();
+    if (Object.hasOwn(tabSelectors, current)) {
+      for (const tab of main.querySelectorAll(tabSelectors[current])) {
+        const target = tabPanel(main, tab, current);
+        if (!target || panels.has(target)) continue;
+        const name = compact(tab.getAttribute("aria-label") || tab.title || tab.textContent);
+        if (!name) continue;
+        const model = current === "skills" ? compact(tab.getAttribute("aria-description")) : "";
+        const label = model && normalize(model) !== normalize(name) ? name + " · " + model : name;
+        const alias = normalize(name.replace(/^\d{2}\s+/u, ""));
+        const context = compact(tab.closest('[role="tablist"]').getAttribute("aria-label")) || pages.get(current)?.label;
+        sections.push({tab, target, label, context, alias, text:normalize(label), tokens:alias});
+        panels.add(target);
+      }
+    }
     for (const heading of main.querySelectorAll("h1, h2, h3, .edu-course-ledger details > summary")) {
       if (heading.closest("[hidden], [inert], [aria-hidden=true], dialog, [data-carousel]") ||
           !heading.getClientRects().length || getComputedStyle(heading).visibility !== "visible") continue;
+      if (heading.matches(".showcase-title, .skill-item h2") && panels.has(heading.closest('[role="tabpanel"]'))) continue;
       const course = heading.matches("summary") ? heading.parentElement : null;
       const target = course || heading.closest("section[id], article[id]") || heading;
       if (seen.has(target) || (target.id && document.getElementById(target.id) !== target)) continue;
@@ -496,6 +530,28 @@
         const top = bar.width >= document.documentElement.clientWidth - 2 ? bar.bottom : 0;
         const offset = top + Math.max(12, (innerHeight - top - rect.height) / 2);
         window.scrollBy({top:rect.top - offset, behavior:"instant"});
+      } else if (item.tab) {
+        const {tab, target} = item;
+        if (tabPanel(main, tab, route(location.href)) !== target) {
+          trigger.focus({preventScroll:true});
+          return;
+        }
+        tab.click();
+        if (!tab.isConnected || tab.getAttribute("aria-selected") !== "true") return;
+        tab.focus({preventScroll:true});
+        // The console can translate a newly selected caption in a microtask.
+        // Measure it after wrapping, and leave a subsequent focus change alone.
+        requestAnimationFrame(() => {
+          if (disposed || dialog.open || main.inert || document.activeElement !== tab ||
+              tab.getAttribute("aria-selected") !== "true") return;
+          const preview = tab.closest(".skills-console")?.querySelector(".skill-model") || target;
+          const rect = preview.getBoundingClientRect(), button = tab.getBoundingClientRect();
+          const bar = header.getBoundingClientRect();
+          const top = bar.width >= document.documentElement.clientWidth - 2 ? bar.bottom : 0;
+          const start = Math.min(rect.top, button.top), end = Math.max(rect.bottom, button.bottom);
+          const offset = top + Math.max(8, (innerHeight - top - (end - start)) / 2);
+          window.scrollBy({top:Math.max(start - offset, button.bottom - innerHeight + 8), behavior:"instant"});
+        });
       } else if (item.target.isConnected && item.heading.isConnected && item.heading.getClientRects().length) {
         if (item.heading.matches("summary") && item.target.matches("details")) item.target.open = true;
         const id = encodeURIComponent(item.target.id);

@@ -26,6 +26,9 @@
   // Localize those captions without overwriting a newer edition's own copy.
   const originals = ["響應式頁面","事件與程式邏輯","運算與資料處理","相機與光學","影像編排","四旋翼無人機概念","協作網絡","溝通與時間規劃"];
   const captions = {
+    "zh-HK":originals,
+    en:["Responsive layout","Events & runtime logic","Computation & data","Camera & optics","Image composition","Quadrotor concept","Collaborative network","Communication & planning"],
+    "zh-CN":["响应式页面","事件与程序逻辑","运算与数据处理","相机与光学","影像编排","四旋翼无人机概念","协作网络","沟通与时间规划"],
     ja:["レスポンシブレイアウト","イベントとプログラムロジック","計算とデータ処理","カメラと光学","画像の構成","クアッドコプターの構想","協働ネットワーク","コミュニケーションと時間管理"],
     ko:["반응형 레이아웃","이벤트와 프로그램 로직","연산과 데이터 처리","카메라와 광학","이미지 구성","쿼드콥터 구상","협업 네트워크","소통과 시간 관리"],
     th:["เลย์เอาต์ที่ปรับตามหน้าจอ","เหตุการณ์และตรรกะของโปรแกรม","การคำนวณและประมวลผลข้อมูล","กล้องและทัศนศาสตร์","การจัดองค์ประกอบภาพ","แนวคิดโดรนสี่ใบพัด","เครือข่ายการทำงานร่วมกัน","การสื่อสารและการบริหารเวลา"],
@@ -70,6 +73,15 @@
     const touch = matchMedia("(pointer: coarse)");
     let closed = false, held = false, priorCaption = "";
     const restore = [];
+    // The older numbered tabs name the skill, while the model caption
+    // describes what is on screen. Expose both to keyboard users and search.
+    // Leave newer consoles' own labels and descriptions alone.
+    const described = new Map();
+    restore.push(() => {
+      for (const [tab, value] of described) {
+        if (tab.getAttribute("aria-description") === value) tab.removeAttribute("aria-description");
+      }
+    });
     function move(node, parent, before = null) {
       const marker = document.createComment("skill-view");
       node.before(marker);
@@ -178,6 +190,15 @@
       if (selected >= 0 && (originals.includes(object.textContent) || (priorCaption && object.textContent === priorCaption))) {
         priorCaption = captions[lang]?.[selected] || originals[selected] || "";
         if (priorCaption) object.textContent = priorCaption;
+      }
+      if (tabs.length === originals.length && selected >= 0 &&
+          Object.values(captions).some(row => row[selected] === object.textContent)) {
+        tabs.forEach((tab, i) => {
+          if (tab.hasAttribute("aria-description") && tab.getAttribute("aria-description") !== described.get(tab)) return;
+          const name = captions[lang]?.[i] || originals[i];
+          if (name !== tab.getAttribute("aria-description")) tab.setAttribute("aria-description", name);
+          described.set(tab, name);
+        });
       }
       const title = object.textContent || tabs[selected]?.title || copy[0];
       const controlsByName = {left:1, right:2, reset:5, open:6, close:7, minus:8, plus:9, prev:10, next:11};

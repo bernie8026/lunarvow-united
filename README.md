@@ -27,8 +27,11 @@ Use the footer verification button to close the session across tabs.
 Escape closes the active viewer or search. The search works locally with
 chapter links, headings and course titles. On Photography, search for a
 photo title to select the image in the gallery. On STEM, choose a part by
-name to focus its description and highlight its marker. Queries stay out
-of URLs and browser storage. Keyboard shortcuts leave text fields alone.
+name to focus its description and highlight its marker. You can also select
+a Skills model or a Projects filter by name. Search uses the available tabs
+in the current language and checks that the selection is still available
+before opening it. Queries stay out of URLs and browser storage. Keyboard
+shortcuts leave text fields alone.
 
 ## Local source and access configuration
 

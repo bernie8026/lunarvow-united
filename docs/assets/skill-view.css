@@ -276,6 +276,8 @@
     }
     & .lore-navigation {
       display: grid;
+      container: skill-switcher / inline-size;
+      min-width: 0;
       grid-area: switcher;
       grid-template-columns: 1fr;
       gap: .5rem;
@@ -286,6 +288,7 @@
     & .skill-roster {
       grid-row: 2;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0;
       min-width: 0;
@@ -294,7 +297,7 @@
     }
     & .skill-index-entry {
       flex: 1;
-      min-width: 0;
+      min-width: 44px;
       height: 44px;
       margin: 0;
       counter-increment: skill;
@@ -302,6 +305,11 @@
       color: var(--sv-dim);
       font: 500 .75rem/1 var(--sv-mono);
       touch-action: manipulation;
+    }
+    /* The switcher is sometimes narrower on a tablet's side rail than on
+       a phone. Keep all eight models reachable without horizontal scrolling. */
+    @container skill-switcher (width < 352px) {
+      & .skill-index-entry { flex-basis: 25%; }
     }
     & .skill-index-entry::before {
       content: counter(skill, decimal-leading-zero);
