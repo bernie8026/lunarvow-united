@@ -75,7 +75,21 @@
       poster: "Кадр для обложки взят на отметке 3 секунды и приведён к размеру 1 280 × 720."
     }
   };
+  const previewNote = {
+    "zh-HK":"預覽圖縮至 352 像素闊，並轉為 WebP 格式。",
+    "zh-CN":"预览图缩至 352 像素宽，并转换为 WebP 格式。",
+    en:"The preview is a 352-pixel-wide WebP.",
+    ja:"プレビューは幅 352 ピクセルの WebP 形式です。",
+    ko:"미리보기는 너비 352픽셀의 WebP 형식입니다.",
+    th:"ภาพตัวอย่างมีความกว้าง 352 พิกเซลในรูปแบบ WebP",
+    ru:"Миниатюра шириной 352 пикселя сохранена в формате WebP."
+  };
   function changesFor(id, locale) {
+    const text = changes(id, locale);
+    return ["photo-costume","photo-prop","classroom","components"].includes(id) ?
+      text + " " + (previewNote[locale] || previewNote.en) : text;
+  }
+  function changes(id, locale) {
     const notes = adaptations[locale];
     if (notes) switch (id) {
       case "photo-gaze": return notes.webp + " " + notes.watermark;
@@ -572,6 +586,9 @@
       // fetching detailed plates and posters several screens further down.
       const preview = node => {
         if (node.dataset.refSrc) {
+          if (node.dataset.refSmall && node.loading === "lazy") {
+            node.srcset = node.dataset.refSmall + " 352w, " + node.dataset.refSrc + " " + node.getAttribute("width") + "w";
+          }
           node.src = node.dataset.refSrc;
           delete node.dataset.refSrc;
         } else if (node.dataset.refPoster && !node.poster && !node.readyState) {
@@ -592,6 +609,7 @@
         for (const image of pictures) {
           previews?.unobserve(image);
           image.loading = "eager";
+          if (image.dataset.refSmall) image.removeAttribute("srcset");
           preview(image);
         }
       });

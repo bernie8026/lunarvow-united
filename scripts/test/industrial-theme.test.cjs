@@ -50,12 +50,12 @@ test('STEM and nested pages receive one shared stylesheet after unlock; theme as
   const publicPaths = assets();
   const loaded = [];
   const worker = vm.createContext({
-    URL, Response, Headers, TextDecoder, TextEncoder, ArrayBuffer,
+    URL, Response, Headers, TextDecoder, TextEncoder, ArrayBuffer, AbortController, setTimeout, clearTimeout,
     self: { registration: { scope: base.href }, addEventListener() {} },
     fetch: async request => {
       const file = new URL(request.url || request.href).pathname.slice(base.pathname.length);
       loaded.push(file);
-      if (file === 'index.html') return new Response('<p>Locked fixture</p>');
+      if (file === 'index.html') return new Response(read('docs/index.html'), {headers:{'Content-Type':'text/html'}});
       assert.ok(publicPaths.includes(file), 'unexpected public fetch: ' + file);
       return new Response('public theme asset');
     },
@@ -69,7 +69,7 @@ test('STEM and nested pages receive one shared stylesheet after unlock; theme as
   for (const route of routes) {
     const locked = await worker.handle({ method: 'GET', mode: 'navigate' }, worker.pathFor(new URL(route, base)));
     assert.equal(locked.headers.get('X-Portfolio-Locked'), '1');
-    assert.match(await locked.text(), /Locked fixture/);
+    assert.equal(await locked.text(), read('docs/index.html'));
   }
   for (const file of publicPaths) assert.equal(await (await responseFor(file)).text(), 'public theme asset');
   const privateAsset = await responseFor('assets/industrial-private.svg');

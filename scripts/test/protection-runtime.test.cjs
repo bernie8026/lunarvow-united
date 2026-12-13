@@ -16,16 +16,21 @@ const origin = 'https://bernie8026.github.io';
 const basePath = '/lunarvow-united/';
 const cli = path.join(root, 'scripts/prepare-protected-site.cjs');
 
+function entranceFixture(label) {
+  return '<html><head><script src="protected-unlock.js" defer></script></head>' +
+    '<body data-protected-gate><main id="gate-challenge">' + label + '</main></body></html>';
+}
+
 function loadWorker(relative) {
   const listeners = {};
   const context = vm.createContext({
-    URL, Response, Headers, TextDecoder, TextEncoder, ArrayBuffer,
+    URL, Response, Headers, TextDecoder, TextEncoder, ArrayBuffer, AbortController, setTimeout, clearTimeout,
     self: {
       registration: { scope: origin + basePath },
       addEventListener(name, handler) { listeners[name] = handler; },
       listeners,
     },
-    fetch: async () => new Response('<h1>Locked fixture</h1>', {
+    fetch: async () => new Response(entranceFixture('Locked fixture'), {
       headers: { 'Content-Type': 'text/html' },
     }),
   });
@@ -175,9 +180,12 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     }));
     for (const locked of [true, false]) {
       if (!locked) vm.runInContext('files = receiveFiles(fixtureFiles)', worker);
-      for (const name of [cover, 'assets/anfield-anthem.webp', 'assets/liverpool-liver-bird-red.svg']) {
+      for (const name of [cover, 'assets/anfield-anthem.webp', 'assets/liverpool-liver-bird-red.svg',
+        'assets/references/preview-tello-classroom.webp', 'assets/references/preview-drone-components.webp',
+        'assets/references/preview-cosplay-raiden-costume.webp', 'assets/references/preview-cosplay-keqing-prop.webp']) {
         assert.equal(dispatch(name), undefined);
       }
+      assert.equal((await dispatch('assets/references/preview-portrait.webp')).status, locked ? 401 : 404);
       for (const [name, init] of [
         [cover, { destination: '' }], [cover, { method: 'HEAD' }],
         [cover, { headers: { Range: 'bytes=0-1' } }],
@@ -406,7 +414,7 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.equal(vm.runInContext('files === null && chapters.size === 0',worker),true);
     assert.deepEqual(navigations,[
       ['reader',basePath + 'stem.html?lang=zh-HK'],
-      ['other',basePath + 'contact.html?lang=zh-HK#old']
+      ['other',basePath + 'contact.html?lang=zh-HK&lv-recheck=1#old']
     ]);
     await unlock();
     send(reader,'photography.html');
@@ -414,7 +422,7 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.equal(vm.runInContext('chapters.size',worker),0);
   });
 
-  test(`${relative}: chapter notices are scoped, bounded and limited to public chapter names`, () => {
+  test(`${relative}: chapter notices are scoped, bounded and limited to known public choices`, () => {
     const worker = loadWorker(relative);
     vm.runInContext("files = new Map(['index.html','stem.html','404.html','unlock.html','assets/demo.png'].map(key=>[key,true]))",worker);
     const source = { type:'window', id:'reader', url:origin+basePath+'index.html' };
@@ -431,7 +439,79 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     for(let i=0;i<70;i++) send('stem.html',{...source,id:String(i)});
     assert.equal(vm.runInContext('chapters.size',worker),64);
     assert.equal(vm.runInContext('chapters.has("0")',worker),false);
-    assert.equal(vm.runInContext('chapters.get("69")',worker),'stem.html');
+    assert.deepEqual({...vm.runInContext('chapters.get("69")',worker)},{name:'stem.html'});
+  });
+
+  test(`${relative}: a forced return carries only a validated language and chapter landmark`, () => {
+    const worker = loadWorker(relative);
+    vm.runInContext("files = new Map([['index.html',true],['stem.html',true],['contact.html',true]])",worker);
+    const source = {type:'window',id:'tab',url:origin + basePath + 'contact.html?lang=en#old'};
+    const send = packet => {
+      worker.self.listeners.message({
+        origin,source,data:{type:'CHAPTER',name:'stem.html',...packet}
+      });
+      return vm.runInContext('chapters.get("tab")',worker);
+    };
+    const entry = send({language:'ko',section:'flight-lab',query:'sample',id:'ignored'});
+    assert.deepEqual({...entry},{name:'stem.html',language:'ko',section:'flight-lab'});
+    assert.equal(worker.gateLocation(source,entry),origin + basePath + 'stem.html?lang=ko&lv-recheck=1#flight-lab');
+    for (const [language,section] of [['en&test=1','contact-form'],['#en','arbitrary'],[['ru'],['flight-lab']],['en?','constructor']]) {
+      const ignored = send({language,section});
+      assert.deepEqual({...ignored},{name:'stem.html'});
+      assert.equal(worker.gateLocation(source,ignored),origin + basePath + 'stem.html?lang=en');
+    }
+    const other = {url:origin + '/lunarvow/index.html#other'};
+    assert.equal(worker.gateLocation(other,entry),other.url);
+    const direct = {url:origin + basePath + 'stem.html#flight-lab'};
+    assert.equal(worker.gateLocation(direct),origin + basePath + 'stem.html?lv-recheck=1#flight-lab');
+    assert.equal(worker.gateLocation(direct,send({})),origin + basePath + 'stem.html');
+    assert.equal(worker.gateLocation(direct,send({section:'drone-reference'})),
+      origin + basePath + 'stem.html?lv-recheck=1#drone-reference');
+    const page = fs.readFileSync(path.join(root,path.dirname(relative),'protected-session.js'),'utf8');
+    const landmarks = page.match(/const returnSections = (\{[\s\S]*?\});/);
+    assert(landmarks);
+    assert.equal(vm.runInContext('JSON.stringify(returnSections)',worker),
+      vm.runInNewContext('JSON.stringify('+landmarks[1]+')'));
+  });
+
+  test(`${relative}: a failed or same-document takeover asks only that original tab to reload`, async () => {
+    const worker = loadWorker(relative);
+    const attempts = [], handoffs = [], closed = [];
+    worker.MessageChannel = class {
+      constructor() {
+        let owner;
+        this.port1 = {
+          postMessage(value) { handoffs.push([owner,value]); },
+          close() { closed.push(owner); }
+        };
+        this.port2 = {
+          claim(id) { owner=id; },
+          postMessage: data => this.port1.onmessage({data}), close() {}
+        };
+      }
+    };
+    const client = id => ({
+      id, url:origin + basePath + 'projects.html',
+      postMessage(message,[port]) {
+        assert(Number.isFinite(message.fallbackAt));
+        port.claim(id);
+        if (id==='requester') port.postMessage('RETURNING');
+      },
+      async navigate() {
+        attempts.push(id);
+        if (id==='error') throw new Error('Window is busy');
+        if (id==='same') return this;
+        if (id==='closed') return null;
+        return client('new');
+      }
+    });
+    const windows = ['requester','successful','error','same','closed'].map(client);
+    worker.self.clients = {matchAll:async()=>windows,get:async id=>windows.find(w=>w.id===id)};
+    worker.setTimeout = (callback,ms) => { assert.equal(ms,100); callback(); };
+    await worker.closeClients(windows[0],'requester');
+    assert.deepEqual(attempts.sort(),['closed','error','same','successful']);
+    assert.deepEqual(handoffs.sort(),[['closed','RELOAD'],['error','RELOAD'],['same','RELOAD']]);
+    assert.deepEqual(closed.sort(),windows.map(w=>w.id).sort());
   });
 
 
@@ -440,7 +520,7 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     const requests = [];
     worker.fetch = async (url,options) => {
       requests.push([url.href,options.cache]);
-      return new Response('gate '+requests.length);
+      return new Response(entranceFixture('gate '+requests.length), {headers:{'Content-Type':'text/html'}});
     };
     const request = {method:'GET',mode:'navigate',headers:new Headers()};
     const [one,two,head]=await Promise.all([
@@ -448,18 +528,79 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
       worker.handle({...request,method:'HEAD'},'about.html')
     ]);
     assert.deepEqual(requests,[[origin+basePath+'index.html','no-store']]);
-    assert.equal(await one.text(),'gate 1');
-    assert.equal(await two.text(),'gate 1');
+    assert.equal(await one.text(),entranceFixture('gate 1'));
+    assert.equal(await two.text(),entranceFixture('gate 1'));
     assert.equal(await head.text(),'');
     assert.equal(one.headers.get('X-Portfolio-Locked'),'1');
     assert.equal(two.headers.get('Cache-Control'),'no-store');
-    assert.equal(await (await worker.handle(request,'index.html')).text(),'gate 2');
+    assert.equal(await (await worker.handle(request,'index.html')).text(),entranceFixture('gate 2'));
     const fetch = worker.fetch;
     worker.fetch = async () => { throw Error('Offline'); };
     const failed=await worker.handle(request,'index.html');
     assert.equal(failed.status,503);
     worker.fetch=fetch;
-    assert.equal(await (await worker.handle(request,'index.html')).text(),'gate 3');
+    assert.equal(await (await worker.handle(request,'index.html')).text(),entranceFixture('gate 3'));
+  });
+
+  test(`${relative}: a stalled public request or body releases all waiting tabs and permits a fresh retry`, async () => {
+    for (const stage of ['headers','body']) {
+      const worker = loadWorker(relative);
+      const normal = worker.fetch;
+      let expire, reads = 0, aborts = 0, cleared = 0, elapsed;
+      let started;
+      const pending = new Promise(resolve => { started = resolve; });
+      worker.setTimeout = (fn, ms) => { expire = fn; elapsed = ms; return 14; };
+      worker.clearTimeout = id => { assert.equal(id,14); cleared++; };
+      worker.fetch = async (url, options) => {
+        reads++;
+        assert.equal(url.href,origin + basePath + 'index.html');
+        assert.equal(options.cache,'no-store');
+        assert.equal(options.redirect,'error');
+        const hang = () => new Promise((resolve,reject) => {
+          options.signal.addEventListener('abort', () => { aborts++; reject(new Error('Closed')); });
+          started();
+        });
+        return stage === 'headers' ? hang() : {
+          status:200, headers:new Headers({'Content-Type':'text/html'}), arrayBuffer:hang
+        };
+      };
+      const navigate = lang => worker.handle({
+        method:'GET',mode:'navigate',url:origin + basePath + 'stem.html?lang=' + lang
+      },'stem.html');
+      const first = navigate('en'), second = navigate('ko');
+      await pending;
+      assert.equal(elapsed,7500);
+      expire();
+      for (const [result,lang] of [[await first,'en'],[await second,'ko']]) {
+        assert.equal(result.status,503);
+        assert.equal(result.headers.get('X-Portfolio-Locked'),'1');
+        assert((await result.text()).includes('<html lang="' + lang + '">'));
+      }
+      assert.deepEqual([reads,aborts,cleared],[1,1,1]);
+      worker.fetch = normal;
+      assert.equal((await navigate('en')).status,200);
+      assert.equal(cleared,2);
+    }
+  });
+
+  test(`${relative}: incomplete or unrelated documents never replace the locked recovery view`, async () => {
+    const worker = loadWorker(relative);
+    const valid = entranceFixture('complete');
+    const navigate = () => worker.handle({method:'GET',mode:'navigate'},'skills.html');
+    for (const [text,mime = 'text/html',status = 200] of [
+      ['', 'text/html'], [valid, 'text/plain'], [valid, 'text/html', 206],
+      [valid.replace('protected-unlock.js','unrelated.js')], [valid.replace('id="gate-challenge"','')],
+      [valid.replace('data-protected-gate','')], [valid.slice(0,-3)],
+      ['<html><main>UNEXPECTED CONTENT</main></html>']
+    ]) {
+      worker.fetch = async () => new Response(text,{status,headers:{'Content-Type':mime}});
+      const result = await navigate();
+      assert.equal(result.status,503);
+      assert.equal(result.headers.get('Cache-Control'),'no-store');
+      assert.doesNotMatch(await result.text(), /UNEXPECTED CONTENT|protected-unlock\.js/);
+    }
+    worker.fetch = async () => new Response(valid,{headers:{'Content-Type':'Text/HTML; charset=utf-8'}});
+    assert.equal(await (await navigate()).text(),valid);
   });
 
   test(`${relative}: native model loads apply only to the eight canonical paths while unlocked`, async () => {
@@ -967,6 +1108,48 @@ async function navigate(animate, url) {
       assert(result.headers.get('Content-Security-Policy').includes("script-src 'sha256-" + hash + "';"));
       assert.equal(await (await worker.handle({ ...request, method: 'HEAD' }, 'projects.html')).text(), '');
     }
+  });
+
+  test(`${relative}: reconnecting updates the local hint and only one deliberate reload starts`, async () => {
+    const worker = loadWorker(relative);
+    const result = worker.offlineGate({url:origin + basePath + 'index.html?lang=en'},false);
+    const html = await result.text();
+    const events = {}, attrs = new Map();
+    const link = {
+      addEventListener: (type,listener) => { events[type] = listener; },
+      setAttribute: (key,value) => attrs.set(key,value),
+      hasAttribute: key => attrs.has(key),
+      removeAttribute: key => attrs.delete(key)
+    };
+    const status = {textContent:'',dataset:{
+      loading:html.match(/data-loading="([^"]+)"/)[1],
+      connected:html.match(/data-connected="([^"]+)"/)[1]
+    }};
+    let reloads = 0, timer = null;
+    vm.runInNewContext(html.match(/<script>([^<]*)<\/script>/)[1], {
+      document:{querySelector:selector => selector === 'a' ? link : status},
+      addEventListener:(type,listener) => { events[type] = listener; },
+      location:{reload:() => { reloads++; }},
+      setTimeout:listener => { timer = listener; return 3; },
+      clearTimeout:() => { timer = null; }
+    });
+    events.online();
+    assert.equal(status.textContent,status.dataset.connected);
+    events.offline();
+    assert.equal(status.textContent,'');
+    assert.equal(reloads,0);
+    const click = () => events.click({preventDefault() {}});
+    click(); click(); events.online();
+    assert.equal(status.textContent,status.dataset.loading);
+    assert.equal(reloads,1);
+    assert.equal(attrs.get('aria-busy'),'true');
+    timer();
+    assert.equal(attrs.size,0);
+    click();
+    assert.equal(reloads,2);
+    events.pageshow({persisted:true});
+    assert.equal(timer,null);
+    assert.equal(attrs.size,0);
   });
 
   test(`${relative}: directory links resolve and serve the nested index after unlock`, async () => {

@@ -17,7 +17,8 @@ Use the footer verification button to close the session across tabs.
 | Task | Controls |
 | --- | --- |
 | Find a page or heading | Choose Search, press `/`, or use `Ctrl+K` or `⌘K`. Filter by pages or the current page. Use the arrow keys and Enter to open a result. |
-| Inspect a photo | Choose the expand icon. Swipe or use Left and Right to browse. Pinch or use `+` and `-` to zoom up to 4×. The arrows pan a magnified image. Press `0` to fit it again. |
+| Inspect a photo | Choose the expand icon. Swipe or use Left and Right to browse. Select the grid beside the counter to see all images in the group. Press Escape there to return to the same crop. |
+| Zoom and pan | Pinch or use `+` and `-` to zoom up to 4×. The arrows pan a magnified image. Press `0` to fit it again. |
 | Compare colours | Drag the split in Photography, switch between the three presets, or use the slider with the keyboard. |
 | Study a short film | Use the native playback controls, move a frame at a time, change speed from 0.25× to 2× or switch repeat on and off. |
 | Inspect a Skills model | Drag to turn it or use the arrow keys. In the expanded view, pinch or use `+` and `-` to zoom. Use Shift with the arrows to pan, Page Up and Page Down to change models, or `0` to reset. |
@@ -26,8 +27,11 @@ Use the footer verification button to close the session across tabs.
 Escape closes the active viewer or search. The search works locally with
 chapter links, headings and course titles. On Photography, search for a
 photo title to select the image in the gallery. On STEM, choose a part by
-name to focus its description and highlight its marker. Queries stay out
-of URLs and browser storage. Keyboard shortcuts leave text fields alone.
+name to focus its description and highlight its marker. You can also select
+a Skills model or a Projects filter by name. Search uses the available tabs
+in the current language and checks that the selection is still available
+before opening it. Queries stay out of URLs and browser storage. Keyboard
+shortcuts leave text fields alone.
 
 ## Local source and access configuration
 
@@ -178,7 +182,9 @@ as a boolean and adds no network request or saved draft.
 Home, Experience, Education, Projects, Photography, Equipment and STEM.
 It skips linked images and existing interactive product controls. The viewer
 uses the visible group of images, restores focus on close and clears its
-contents when the session is locked.
+contents when the session is locked. In the image overview, use the arrows,
+Home or End to focus an image and Enter to select it. Going back or selecting
+the current image preserves magnification and position.
 
 The service worker recognises a specific version of `assets/navigation.js`.
 For that version, it inserts new styles in cascade order before activation,
@@ -328,9 +334,13 @@ private assets. Rebuilds require all background assets before replacing output.
 The first keyboard stop skips to verification. Arrow keys, Home and End move
 focus among the language choices. Enter or Space selects a language. Both the
 compact and flexible widgets have reserved space while they load. The panel and
-progress display follow the device's colour scheme. If the locked worker cannot
-reach the entry page, the seven-language offline view offers a reload that keeps
-the requested page and fragment. It never caches a decrypted page.
+progress display follow the device's colour scheme. While locked, the worker
+allows 7.5 seconds to receive the complete public entry document. This limit
+applies only to the HTML request. Challenge, archive and session timings are
+unchanged. Missing or incomplete replies show a seven-language retry view
+that keeps the requested page and fragment. A connection change can update
+its status. Only an explicit reload retries the page, and no decrypted content
+is cached.
 
 The progress display counts every received byte and refreshes at most once
 per animation frame during a download. After verification the browser decodes
@@ -356,14 +366,17 @@ copies. Use the footer control to clear the in-memory session and verify again.
 The service worker clears its file map immediately on manual lock. Open
 documents cover their content before returning to the gate. A one-use
 message port acknowledges each navigation so a slow connection does not
-trigger another reload. The worker still accepts replies while it checks
-which original windows remain open. This avoids sending a busy tab back to
-its first chapter when the browser reports an old URL. A frozen window
-cannot reply, so the worker can return it to the most recent chapter after
-a soft navigation. Only the current public chapter filename is kept per
-window in memory, for up to 64 windows. The worker discards the mapping
-on lock, archive replacement or shutdown. The fallback still runs for
-unresponsive windows and older clients.
+trigger another reload. If the original 100 ms fallback has already started,
+a busy tab stays covered and lets the worker navigate it. It can retry if
+navigation fails or the worker disappears. A fixed query flag forces a full
+document load when the destination has a fragment. The gate removes this
+flag before showing the widget.
+
+A frozen window cannot reply and its browser URL may still name an earlier
+chapter. The worker remembers the current public chapter filename, supported
+language and recognised section for up to 64 windows in memory. It drops the
+mapping on lock, archive replacement or shutdown. No custom query, arbitrary
+fragment, form content or browsing history is added to this mapping.
 
 Installing a new version of the service worker can require a fresh human
 check in open tabs. The replacement worker starts with empty memory. The
@@ -474,6 +487,14 @@ Public reference files are self-hosted in `protection/assets/references/` and mi
 in `docs/assets/references/`. Each chapter includes author, source, licence and
 adaptation credits. `sources.json` records the original metadata. The source and
 licence links preserve those URLs, creator names and titles across languages.
+Four small WebP previews use the originals' credits and licences. To regenerate
+them after a source update, run `node scripts/build-reference-previews.cjs`
+with FFmpeg and libwebp installed, then sync the verification gate. Neither
+tool is needed to view the site. Photography cards reuse a preview where
+its resolution fits the display. The viewer and print layout request the
+full-size source. While it loads, the gallery and viewer can display an
+already loaded preview of the selected reference. If the transfer fails,
+the viewer offers a localised retry control in place of the zoom controls.
 The notes describe resizing, encoding and poster frames in all seven languages.
 Wikimedia CC BY / CC BY-SA and Pexels materials are external references.
 MP4 clips use H.264 and native byte-range playback. Loading is deferred until

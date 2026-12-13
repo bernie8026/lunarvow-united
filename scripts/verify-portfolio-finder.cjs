@@ -72,6 +72,72 @@ async function olderDirectory(page) {
   }), 'the map number stays on one line above the enlarged title');
 }
 
+async function availableTabs(page, url) {
+  await page.goto(url);
+  await page.locator('.pf-trigger').waitFor();
+  const input = page.locator('.pf-input'), result = page.locator('.pf-option');
+  for (const chapter of ['skills','projects']) {
+    const skill = chapter === 'skills';
+    await page.evaluate(({chapter,skill}) => {
+      history.replaceState(null,'',chapter + '.html');
+      document.body.dataset.page = chapter;
+      const main = document.querySelector('main');
+      const group = document.createElement('section');
+      if (skill) group.className = 'skills-console';
+      else group.setAttribute('data-project-showcase','');
+      group.innerHTML = '<div class="' + (skill ? 'skill-roster' : 'showcase-tabs') +
+        '" role="tablist" aria-label="Collection"></div>';
+      const list = group.firstElementChild;
+      window.tabVisits = [];
+      for (const [i,name] of ['Initial','Second object','Filtered name','Disabled name','Unrelated name'].entries()) {
+        const button = document.createElement('button'), panel = document.createElement('div');
+        button.className = skill ? 'skill-index-entry' : 'showcase-tab';
+        button.id = 'pick-' + i;
+        button.type = 'button';
+        button.setAttribute('role','tab');
+        button.setAttribute('aria-selected', String(!i));
+        button.textContent = String(i + 1);
+        if (skill) {
+          button.title = name;
+          if (i === 1) button.setAttribute('aria-description','Camera and optics');
+        } else button.setAttribute('aria-label', '0' + (i + 1) + ' ' + name);
+        panel.id = 'pane-' + i;
+        panel.setAttribute('role','tabpanel');
+        panel.setAttribute('aria-labelledby', i === 4 ? 'another-tab' : button.id);
+        button.setAttribute('aria-controls',panel.id);
+        if (i === 2) button.hidden = true;
+        if (i === 3) button.disabled = true;
+        panel.hidden = !!i;
+        panel.textContent = 'Unindexed article body';
+        button.addEventListener('click', () => {
+          window.tabVisits.push(i);
+          button.setAttribute('aria-selected','true');
+          panel.hidden = false;
+        });
+        list.append(button);
+        group.append(panel);
+      }
+      main.replaceChildren(group);
+    },{chapter,skill});
+    const before = page.url();
+    await page.keyboard.press('/');
+    await input.waitFor();
+    await page.locator('.pf-filter').nth(2).click();
+    assert.equal(await result.count(),2);
+    assert.doesNotMatch((await result.allInnerTexts()).join(' '),/Filtered name|Disabled name|Unrelated name|Unindexed/);
+    await input.fill(skill ? 'optics' : 'second object');
+    assert.equal(await result.count(),1);
+    await input.press('Enter');
+    assert(await focus(page,'#pick-1'));
+    assert.equal(page.url(),before);
+    await page.keyboard.press('/');
+    await input.fill('initial');
+    await page.locator('#pick-0').evaluate(tab => tab.setAttribute('aria-controls','pane-1'));
+    await input.press('Enter');
+    assert.deepEqual(await page.evaluate(() => window.tabVisits),[1],'a changed panel must not be activated');
+  }
+}
+
 async function verifyFinder(browser, url) {
   const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, reducedMotion:'reduce'});
   const errors = [], network = [], titles = new Set();
@@ -306,6 +372,7 @@ async function verifyFinder(browser, url) {
     assert.deepEqual(await state(page), before, 'the finder never stores the search or results');
     assert.deepEqual(network, [], 'no network access while typing or browsing');
     await olderDirectory(page);
+    await availableTabs(page,url);
     assert.deepEqual(errors, []);
     console.log('PASS local portfolio search in seven languages, touch, keyboard, session cleanup and private navigation');
   } finally {

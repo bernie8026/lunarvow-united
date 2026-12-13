@@ -17,6 +17,20 @@
     "zh-HK":"再試一次", en:"Try again", "zh-CN":"重试", ja:"再試行",
     ko:"다시 시도", th:"ลองอีกครั้ง", ru:"Повторить"
   };
+  const previewOnly = {
+    "zh-HK":"暫時只睇到預覽圖。", en:"Only a preview is available.", "zh-CN":"暂时只能显示预览图。",
+    ja:"プレビューのみ表示できます。", ko:"미리보기만 표시할 수 있습니다.",
+    th:"แสดงได้เฉพาะภาพตัวอย่าง", ru:"Доступно только превью."
+  };
+  const overviewText = {
+    "zh-HK":["圖片總覽","返回原圖","用方向鍵揀圖，按 Enter 查看，按 Esc 返回原圖。"],
+    en:["Image overview","Back to image","Use the arrow keys to browse, Enter to view and Escape to return to the image."],
+    "zh-CN":["图片总览","返回原图","用方向键选择图片，按 Enter 查看，按 Esc 返回原图。"],
+    ja:["画像一覧","画像に戻る","矢印キーで選び、Enter で表示します。Esc で元の画像に戻ります。"],
+    ko:["이미지 목록","이미지로 돌아가기","방향키로 선택하고 Enter로 엽니다. Esc를 누르면 원래 이미지로 돌아갑니다."],
+    th:["ภาพทั้งหมด","กลับไปที่ภาพ","ใช้ปุ่มลูกศรเลือกภาพ กด Enter เพื่อดูภาพ หรือกด Esc เพื่อกลับไปที่ภาพเดิม"],
+    ru:["Все изображения","Вернуться к изображению","Выберите изображение стрелками и нажмите Enter, чтобы открыть его. Нажмите Esc, чтобы вернуться."],
+  };
   const locale = () => Object.hasOwn(labels, document.documentElement.lang) ? document.documentElement.lang : "en";
   const words = () => labels[locale()];
   const text = n => n?.textContent.trim().replace(/\s+/gu, " ") || "";
@@ -28,13 +42,23 @@
     if (!source) return null;
     try {
       const url = new URL(source, image.baseURI);
-      if (url.origin === base.origin && url.pathname.startsWith(base.pathname)) return url.href;
+      if (url.origin === base.origin && url.pathname.startsWith(base.pathname)) return originals.get(url.href) || url.href;
       if (/^data:image\//i.test(source)) return url.href;
     } catch { /* An invalid image should not interrupt browsing. */ }
     return null;
   }
+  // Only these public references have separate low-bandwidth previews.
+  // Never derive a URL from a private filename or a visitor's query string.
+  const previewSources = new Map([
+    "cosplay-raiden-costume.webp", "cosplay-keqing-prop.webp", "drone-components.jpg", "tello-classroom.jpg"
+  ].map(file => {
+    const original = new URL("assets/references/" + file, base);
+    return [original.href, new URL("preview-" + file.split(".")[0] + ".webp", original).href];
+  }));
+  const originals = new Map([...previewSources].map(([full, small]) => [small, full]));
   const iconPaths = {
     close:"M6 6l12 12M18 6 6 18", prev:"M15 5l-7 7 7 7", next:"M9 5l7 7-7 7",
+    back:"M20 12H4m7-7-7 7 7 7", overview:"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
     minus:"M5 12h14", plus:"M5 12h14M12 5v14", info:"M12 21a9 9 0 1 0 0-18 9 9 0 1 0 0 18M12 11v5m0-9v.4"
   };
 
@@ -186,42 +210,62 @@
       dialog.setAttribute("aria-labelledby", "pv-heading");
       dialog.setAttribute("aria-describedby", "pv-instructions");
       dialog.innerHTML =
-        '<div class="pv-head"><h2 id="pv-heading"></h2><div class="pv-head-actions">' +
+        '<div class="pv-head"><button type="button" data-pv="back" hidden></button>' +
+        '<h2 id="pv-heading"></h2><div class="pv-head-actions">' +
         '<button type="button" data-pv="info" aria-controls="pv-details" aria-expanded="true"></button>' +
         '<button type="button" data-pv="close" autofocus></button></div></div>' +
         '<div class="pv-plane"><img class="pv-image" draggable="false" alt="">' +
-        '<div class="pv-fallback" hidden><p class="pv-message" role="status"></p><button type="button" data-pv="retry"></button></div></div>' +
+        '<div class="pv-fallback"><p class="pv-message" id="pv-message" role="status"></p></div></div>' +
         '<div id="pv-details" tabindex="0"><p class="pv-caption"></p><p class="pv-attribution"></p></div>' +
         '<div class="pv-tools"><div class="pv-browse"><button type="button" data-pv="prev"></button>' +
-        '<span class="pv-count" aria-live="polite" aria-atomic="true"></span><button type="button" data-pv="next"></button></div>' +
+        '<button type="button" data-pv="overview" aria-controls="pv-board"></button><button type="button" data-pv="next"></button></div>' +
+        '<button type="button" data-pv="retry" aria-describedby="pv-message" hidden></button>' +
         '<div class="pv-zoom"><button type="button" data-pv="minus"></button><button type="button" data-pv="reset"></button>' +
-        '<button type="button" data-pv="plus"></button></div></div><p id="pv-instructions"></p>';
+        '<button type="button" data-pv="plus"></button></div></div>' +
+        '<div id="pv-board" class="pv-board" hidden><div class="pv-tiles"></div></div><p id="pv-instructions"></p>';
       const find = selector => dialog.querySelector(selector);
       const controls = Object.fromEntries([...dialog.querySelectorAll("button")].map(button => [button.dataset.pv, button]));
       for (const [action, path] of Object.entries(iconPaths)) {
         controls[action].innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
       }
       const plane = find(".pv-plane"), picture = find(".pv-image"), details = find("#pv-details");
-      const count = find(".pv-count"), fallback = find(".pv-fallback");
+      const board = find("#pv-board"), tiles = find(".pv-tiles"), tools = find(".pv-tools");
+      const message = find(".pv-message"), zoomTools = find(".pv-zoom"), count = document.createElement("span");
+      const sample = new Image();
+      sample.className = "pv-preview";
+      sample.draggable = false;
+      count.className = "pv-count";
+      count.setAttribute("aria-live", "polite");
+      count.setAttribute("aria-atomic", "true");
+      controls.overview.append(count);
       const pointers = new Map();
       const session = new AbortController();
       const on = (node, name, fn, options = {}) => node.addEventListener(name, fn, {...options, signal:session.signal});
 
+      const credits = [...main.querySelectorAll("[data-ref-file]")];
+      function creditFor(image) {
+        if (!credits.length) return "";
+        const source = imageURL(image);
+        return credits.find(n => source?.endsWith("/" + n.dataset.refFile))?.dataset.refAttribution || "";
+      }
       function refresh() {
         const item = batch[index], data = content(item), copy = words();
-        find("#pv-heading").textContent = data.title;
-        find("#pv-instructions").textContent = copy[9];
+        const [title, back, instructions] = overviewText[locale()];
+        find("#pv-heading").textContent = board.hidden ? data.title : title;
+        find("#pv-instructions").textContent = board.hidden ? copy[9] : instructions;
         find(".pv-caption").textContent = data.note;
-        const source = imageURL(item.image);
-        const credit = [...main.querySelectorAll("[data-ref-file]")].find(n =>
-          source?.endsWith("/" + n.dataset.refFile));
         const attribution = find(".pv-attribution");
-        attribution.textContent = credit?.dataset.refAttribution || "";
+        attribution.textContent = creditFor(item.image);
         attribution.hidden = !attribution.textContent;
-        picture.alt = item.image.alt || data.title;
-        find(".pv-message").textContent = copy[8];
+        sample.alt = picture.alt = item.image.alt || data.title;
+        showStatus();
         controls.retry.textContent = retry[locale()];
-        count.textContent = (index + 1) + " / " + batch.length;
+        const position = (index + 1) + " / " + batch.length;
+        if (count.textContent !== position) count.textContent = position;
+        controls.overview.title = title;
+        controls.overview.setAttribute("aria-label", title + " · " + position);
+        controls.back.title = back;
+        controls.back.setAttribute("aria-label", back);
         find(".pv-browse").hidden = batch.length < 2;
         const names = {close:1, prev:2, next:3, minus:4, plus:5, reset:6, info:7};
         for (const [action, label] of Object.entries(names)) {
@@ -229,8 +273,16 @@
           button.title = copy[label];
           button.setAttribute("aria-label", copy[label]);
         }
-        controls.info.hidden = !data.note && attribution.hidden;
+        controls.info.hidden = !board.hidden || (!data.note && attribution.hidden);
         details.hidden = controls.info.hidden || controls.info.getAttribute("aria-expanded") === "false";
+        if (!board.hidden) {
+          batch.forEach((entry, i) => {
+            const tile = tiles.children[i];
+            const name = content(entry).title;
+            tile.querySelector(".pv-name").textContent = entry.slide ? name.replace(/^\d+\s*\/\s*/u, "") : name;
+            tile.querySelector(".pv-credit").textContent = creditFor(entry.image);
+          });
+        }
       }
 
       let pending = null, lastTransform = "";
@@ -254,7 +306,7 @@
         attribute(controls.reset, "aria-disabled", String(picture.hidden));
       }
       function redraw(continuous = false) {
-        if (closed) return;
+        if (closed || !board.hidden) return;
         const width = plane.clientWidth, height = plane.clientHeight;
         const w = picture.naturalWidth || width || 1, h = picture.naturalHeight || height || 1;
         const fit = Math.min(width / w, height / h);
@@ -276,10 +328,44 @@
         y = focus.y - (start.focus.y - start.y) * scale / start.scale;
         redraw(continuous);
       }
+      const requested = new Set();
+      function remember(thumb) {
+        if (!thumb || (thumb.complete && !thumb.naturalWidth)) return;
+        // Keep an in-flight thumbnail usable when the visitor selects its
+        // tile before the network response arrives.
+        const small = thumb.currentSrc || thumb.src;
+        if (originals.has(small)) requested.add(small);
+      }
+      function showStatus() {
+        const ready = sample.isConnected && sample.complete && sample.naturalWidth;
+        const status = controls.retry.hidden ? "" : ready ? previewOnly[locale()] : words()[8];
+        if (message.textContent !== status) message.textContent = status;
+      }
+      function showPreview(source) {
+        const small = previewSources.get(source);
+        if (requested.has(small)) {
+          if (sample.src !== small) sample.src = small;
+          if (!sample.parentNode) plane.prepend(sample);
+        } else {
+          sample.remove();
+          sample.removeAttribute("src");
+        }
+      }
+      on(sample, "load", showStatus);
+      on(sample, "error", () => {
+        if (!sample.hasAttribute("src") || !sample.complete || sample.naturalWidth) return;
+        requested.delete(sample.src);
+        showPreview(null);
+        showStatus();
+      });
       function finishImage(success) {
+        if (success) showPreview(null);
         picture.hidden = !success;
-        fallback.hidden = success;
+        controls.retry.hidden = success;
+        if (!success && zoomTools.contains(document.activeElement)) controls.retry.focus({preventScroll:true});
+        zoomTools.hidden = !success;
         plane.removeAttribute("aria-busy");
+        showStatus();
         redraw();
       }
       function display(i) {
@@ -288,15 +374,21 @@
         index = next;
         pointers.clear(); gesture = null;
         x = y = 0; scale = 1;
-        refresh();
+        const source = imageURL(image);
+        if (references && previewSources.has(source)) {
+          remember(image);
+          if (batch[next].slide) remember(main.querySelector('[data-ref-photo-select="' + next + '"] img'));
+        }
         details.scrollTop = 0;
         if (document.activeElement === controls.retry) controls.close.focus({preventScroll:true});
-        fallback.hidden = true;
+        controls.retry.hidden = true;
+        zoomTools.hidden = false;
         picture.hidden = true;
         plane.setAttribute("aria-busy", "true");
+        showPreview(source);
+        refresh();
         // Use only the image already selected by this site. No third-party
         // viewer, content export, object URL or history entry is needed.
-        const source = imageURL(image);
         if (source) {
           picture.src = source;
           if (picture.complete && picture.naturalWidth) finishImage(true);
@@ -305,6 +397,67 @@
         }
         picture.removeAttribute("src");
         finishImage(false);
+      }
+      function showOverview() {
+        if (!board.hidden || batch.length < 2 || blocked()) return;
+        if (pending !== null) redraw();
+        pointers.clear(); gesture = null;
+        const list = document.createDocumentFragment();
+        batch.forEach(({image}, i) => {
+          const tile = document.createElement("button");
+          tile.type = "button";
+          tile.className = "pv-tile";
+          tile.dataset.index = i;
+          if (i === index) tile.setAttribute("aria-current", "true");
+          tile.innerHTML = '<span class="pv-thumb"></span><span class="pv-summary">' +
+            '<span class="pv-number"></span><span class="pv-name"></span><span class="pv-credit"></span></span>';
+          const number = String(i + 1).padStart(2, "0");
+          const thumb = tile.querySelector(".pv-thumb");
+          thumb.setAttribute("aria-hidden", "true");
+          thumb.dataset.number = number;
+          tile.querySelector(".pv-number").textContent = number;
+          // An index must work without fetching the rest of a chapter.
+          // Keep a numbered entry even for a deferred or unavailable image.
+          const ready = i === index && !picture.hidden ? picture : image;
+          const source = ready.complete && ready.naturalWidth ?
+            (originals.has(ready.currentSrc) ? ready.currentSrc : imageURL(ready)) :
+            references && previewSources.get(imageURL(image));
+          if (source) {
+            const thumbnail = new Image();
+            thumbnail.alt = "";
+            thumbnail.draggable = false;
+            thumbnail.decoding = "async";
+            thumbnail.fetchPriority = "low";
+            if (batch.length > 4) thumbnail.loading = "lazy";
+            thumbnail.src = source;
+            thumb.append(thumbnail);
+          }
+          list.append(tile);
+        });
+        tiles.style.setProperty("--pv-columns", Math.min(batch.length, 4));
+        tiles.replaceChildren(list);
+        controls.back.hidden = board.hidden = false;
+        plane.hidden = tools.hidden = true;
+        dialog.setAttribute("data-overview", "");
+        refresh();
+        board.scrollTop = 0;
+        tiles.children[index].focus();
+      }
+      function leaveOverview(next = index) {
+        if (board.hidden) return;
+        controls.back.hidden = board.hidden = true;
+        plane.hidden = tools.hidden = false;
+        dialog.removeAttribute("data-overview");
+        tiles.querySelectorAll("img").forEach(remember);
+        // Browsing the index or selecting the current plate keeps its crop.
+        if (next === index) { refresh(); redraw(); }
+        else display(next);
+        tiles.replaceChildren();
+        controls.overview.focus({preventScroll:true});
+      }
+      function escape() {
+        if (!board.hidden) leaveOverview();
+        else dismiss();
       }
       function dismiss(restore = true) {
         if (closed) return;
@@ -329,7 +482,7 @@
       on(picture, "load", () => finishImage(true));
       on(picture, "error", () => finishImage(false));
       on(controls.retry, "click", () => display(index));
-      on(dialog, "cancel", event => { event.preventDefault(); dismiss(); });
+      on(dialog, "cancel", event => { event.preventDefault(); escape(); });
       on(dialog, "close", () => dismiss());
       on(controls.close, "click", () => dismiss());
       on(controls.info, "click", () => {
@@ -339,6 +492,15 @@
       });
       on(controls.prev, "click", () => display(index - 1));
       on(controls.next, "click", () => display(index + 1));
+      on(controls.overview, "click", showOverview);
+      on(controls.back, "click", () => leaveOverview());
+      on(tiles, "click", event => {
+        const tile = event.target.closest(".pv-tile");
+        if (tile) leaveOverview(Number(tile.dataset.index));
+      });
+      on(tiles, "error", event => {
+        if (event.target.matches("img")) event.target.remove();
+      }, {capture:true});
       on(controls.plus, "click", () => zoom(scale + .5));
       on(controls.minus, "click", () => zoom(scale - .5));
       on(controls.reset, "click", () => zoom(1));
@@ -353,7 +515,18 @@
           return;
         }
         if (event.target === details && ["ArrowUp", "ArrowDown", "Home", "End"].includes(key)) return;
-        if (key === "Escape") dismiss();
+        if (key === "Escape") escape();
+        else if (!board.hidden) {
+          const tile = event.target.closest(".pv-tile");
+          if (!tile || !["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End"].includes(key)) return;
+          const current = Number(tile.dataset.index), last = batch.length - 1;
+          const first = tiles.firstElementChild;
+          const columns = [...tiles.children].findIndex(n => n.offsetTop !== first.offsetTop);
+          const step = columns < 0 ? batch.length : columns;
+          const target = {Home:0, End:last, ArrowLeft:current - 1, ArrowRight:current + 1,
+            ArrowUp:current - step, ArrowDown:current + step};
+          tiles.children[Math.max(0, Math.min(last, target[key]))].focus();
+        }
         else if (key === "+" || key === "=") zoom(scale + .5);
         else if (key === "-" || key === "_") zoom(scale - .5);
         else if (key === "0") zoom(1);

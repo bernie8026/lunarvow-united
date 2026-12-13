@@ -19,6 +19,14 @@
   const stages = Array.from(document.querySelectorAll('[data-loader-step]'));
   const loaderStages = { authenticating: 0, downloading: 1, decrypting: 2, unpacking: 3, opening: 4 };
 
+  // Remove the worker's document-reload flag without re-encoding the
+  // visitor's query or losing the original fragment.
+  if (location.hash && /[?&]lv-recheck=1$/.test(location.search)) {
+    const clean = new URL(location.href);
+    clean.search = clean.search.replace(/[?&]lv-recheck=1$/, "");
+    try { history.replaceState(history.state, "", clean); } catch {}
+  }
+
   // Discard retired enrollment fragments before loading any third-party code.
   if (new URLSearchParams(location.hash.slice(1)).has('passkey-setup')) {
     history.replaceState(null, '', location.pathname + location.search);

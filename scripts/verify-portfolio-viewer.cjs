@@ -32,6 +32,7 @@ async function viewerInteractions(page, chapter) {
   await loaded();
   assert(await control('close').evaluate(node => node === document.activeElement));
   assert.equal(await control('next').isVisible(), series);
+  assert.equal(await control('overview').isVisible(), series);
   assert(await dialog.locator('.pv-attribution').textContent());
   assert.equal(await control('close').getAttribute('aria-label'), '關閉');
   await page.evaluate(() => window.__fixtureLanguage('en'));
@@ -47,6 +48,38 @@ async function viewerInteractions(page, chapter) {
   assert.equal(await control('reset').textContent(), '200%');
   await page.keyboard.press('ArrowRight');
   assert.equal(await image.getAttribute('src'), source, 'an enlarged image pans in place');
+  if (series) {
+    const position = await image.evaluate(node => node.style.transform);
+    await control('overview').click();
+    const tiles = dialog.locator('.pv-tile');
+    assert.equal(await tiles.count(), 3);
+    assert.equal(await dialog.locator('#pv-heading').innerText(), 'Image overview');
+    assert(await tiles.first().evaluate(n => n.getAttribute('aria-current') === 'true' && n === document.activeElement));
+    assert.equal(await dialog.locator('.pv-plane').isVisible(), false);
+    await page.keyboard.press('End');
+    assert(await tiles.last().evaluate(n => n === document.activeElement));
+    await page.evaluate(() => window.__fixtureLanguage('zh-HK'));
+    assert.equal(await dialog.locator('#pv-heading').innerText(), '圖片總覽');
+    assert(await tiles.last().evaluate(n => n === document.activeElement));
+    await page.keyboard.press('Tab');
+    assert(await control('back').evaluate(n => n === document.activeElement));
+    await page.keyboard.press('Escape');
+    assert(await control('overview').evaluate(n => n === document.activeElement));
+    assert.equal(await tiles.count(), 0, 'leaving the overview releases its images');
+    assert.equal(await image.evaluate(node => node.style.transform), position, 'browsing preserves the zoom and pan');
+    await page.evaluate(() => window.__fixtureLanguage('en'));
+    await control('overview').click();
+    await page.keyboard.press('ArrowRight');
+    assert(await tiles.nth(1).evaluate(n => n === document.activeElement));
+    await page.keyboard.press('Enter');
+    await loaded();
+    assert.equal(await control('reset').textContent(), '100%');
+    assert.notEqual(await image.getAttribute('src'), source);
+    assert(!/\/preview-/.test(await image.getAttribute('src')), 'open the full plate');
+    await page.keyboard.press('Home');
+    await loaded();
+    assert.equal(await image.getAttribute('src'), source);
+  }
   await page.keyboard.press('0');
   assert.equal(await control('reset').textContent(), '100%');
   if (chapter === 'photography') {
@@ -117,6 +150,7 @@ async function viewerInteractions(page, chapter) {
   }
   await opener.click();
   await loaded();
+  if (series) await control('overview').click();
   await page.evaluate(() => document.documentElement.classList.add('portfolio-session-checking'));
   await verifyExit();
   await page.evaluate(() => document.documentElement.classList.remove('portfolio-session-checking'));
