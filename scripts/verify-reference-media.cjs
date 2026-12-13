@@ -352,6 +352,49 @@ async function stemInteractions(page) {
   assert.equal(await root.locator('svg').count(), 0, 'new STEM uses actual photographs and footage');
 }
 
+async function interruptedStep(page) {
+  // A real decoder may report the previous frame only sporadically. Simulate
+  // the event order as well, including a native scrub and a queued step.
+  const cases = await page.evaluate(() => {
+    function sequence(kind) {
+      const host = document.createElement('div'), v = document.createElement('video');
+      v.controls = true;
+      v.dataset.refFrames = '25';
+      host.append(v);
+      const writes = [], cleanups = [];
+      let time = 5.35 / 25;
+      Object.defineProperties(v, {
+        readyState: {value:4}, duration: {value:1}, requestVideoFrameCallback: {value:undefined},
+        currentTime: {
+          get:() => time,
+          set:value => { time = value; writes.push(Math.floor(value * 25)); }
+        }
+      });
+      window.PORTFOLIO_FILM_STUDY.mount(v, {
+        on:(node, name, fn) => node.addEventListener(name, fn),
+        cleanup:fn => cleanups.push(fn), language:() => 'en', blocked:() => false, pause() {}
+      });
+      const next = host.querySelector('[data-film="next"]');
+      const emit = type => v.dispatchEvent(new Event(type));
+      next.click();
+      emit('seeking');
+      if (kind === 'queued') next.click();
+      time = 5.35 / 25;
+      if (kind === 'scrub') emit('seeking');
+      emit('seeked');
+      if (kind === 'miss') {
+        emit('seeking');
+        time = 5.35 / 25;
+        emit('seeked');
+      }
+      for (const clean of cleanups) clean();
+      return writes;
+    }
+    return ['miss', 'scrub', 'queued'].map(sequence);
+  });
+  assert.deepEqual(cases, [[6, 6], [6], [6, 7]], 'correct once and yield to newer input');
+}
+
 async function frameControls(page, name, video) {
   const tools = page.locator('[data-ref-film-tools]');
   const button = key => tools.locator('[data-film="'+key+'"]');
@@ -671,6 +714,33 @@ async function mediaVisits(page, base) {
   });
   await visit('stem', 'entry-3', true);
   assert.equal(await page.evaluate(() => scrollY), 280, 'the slide cannot change the saved reading position');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await visit('photography', 'paused');
+  const film = page.locator('video[data-ref-video]');
+  const next = page.locator('[data-film="next"]');
+  const atFrame = index => page.waitForFunction(index => {
+    const v = document.querySelector('video[data-ref-video]');
+    return v.muted && v.paused && !v.seeking && v.readyState >= 2 &&
+      Math.floor(v.currentTime / v.duration * Number(v.dataset.refFrames)) === index;
+  }, index);
+  await next.focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await atFrame(5);
+  await visit('stem', 'different');
+  await visit('photography', 'paused', true);
+  await film.scrollIntoViewIfNeeded();
+  await frame(page);
+  assert.equal(await page.locator('.ref-film-counter span').first().textContent(), '6 / 204');
+  assert.deepEqual(await film.evaluate(v => [v.preload, v.paused, v.readyState]), ['none', true, 0]);
+  await next.click();
+  await atFrame(6);
+  await visit('stem', 'different');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await visit('photography', 'paused', true);
+  await film.scrollIntoViewIfNeeded();
+  await atFrame(6);
+  assert.equal(await page.locator('.ref-film-counter span').first().textContent(), '7 / 204');
   assert.deepEqual(await page.evaluate(() => Object.keys(history.state)), ['portfolioRoute']);
   assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
 }
@@ -802,6 +872,7 @@ async function run() {
     const page = await context.newPage(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
     await recoveryNotices(page, origin + prefix);
     await mediaVisits(page, origin + prefix);
+    await interruptedStep(page);
     await deferredPlates(page, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
     await interruptedFilm(page, origin + prefix);

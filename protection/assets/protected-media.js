@@ -510,10 +510,10 @@
       }
       function refresh(video, state) {
         if (!alive || !state.visible || paused()) { stop(video, state); return; }
-        if (video.hasAttribute("data-ref-autoplay") && !reduced?.matches && !conserve() && !state.userPaused && video.paused) {
-          video.muted = true;
-          video.play()?.catch?.(() => {});
-        }
+        if (!video.hasAttribute("data-ref-autoplay") || reduced?.matches || conserve() || !video.paused) return;
+        if (state.userPaused) { state.showStill?.(); return; }
+        video.muted = true;
+        video.play()?.catch?.(() => {});
       }
       const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
         for (const entry of entries) {
@@ -585,6 +585,9 @@
         on(video, "loadeddata", () => { if (notice) notice.hidden = true; });
         const study = window.PORTFOLIO_FILM_STUDY?.mount(video, {
           on, cleanup, language, restore, blocked:() => !alive || paused(),
+          resumeFrame:state.userPaused ? saved?.frame : undefined,
+          remember(frame) { if (state.userPaused) visit.frame = frame; },
+          onVisible(callback) { state.showStill = callback; },
           pause() { state.userPaused = true; video.pause(); }
         });
         if (study) localizers.push(study);

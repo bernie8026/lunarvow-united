@@ -41,10 +41,17 @@
     const clamp = frame => Math.max(0, Math.min(frames - 1, frame));
     const measured = () => ready() ? clamp(Math.floor(video.currentTime / video.duration * frames + 1e-6)) : 0;
     let requested = null, seeking = null, last = -1;
+    // Keep a manual pause distinct from an automatic stop off screen. A
+    // saved frame is also the starting point for a step before metadata.
+    let resume = Number.isInteger(ctx.resumeFrame) ? clamp(ctx.resumeFrame) : null;
+    const position = () => requested ?? seeking ?? resume ?? measured();
+    ctx.cleanup(() => {
+      if (!video.ended && !video.error) ctx.remember?.(position());
+    });
     let copy = words.en;
 
     function paint() {
-      const current = requested ?? seeking ?? measured();
+      const current = position();
       if (last === current) return;
       last = current;
       output.textContent = (current + 1) + ' / ' + frames;
@@ -82,28 +89,35 @@
     }
 
     function seek() {
-      if (requested === null || video.seeking || !ready() || ctx.blocked()) return;
-      seeking = requested;
-      requested = null;
+      if ((requested === null && resume === null) || video.seeking || !ready() || ctx.blocked()) return;
+      seeking = requested ?? resume;
+      requested = resume = null;
       // Seek inside the requested frame, away from the rounding boundary.
       // Do not use fastSeek, which can jump to a distant keyframe.
       video.currentTime = (seeking + .35) * video.duration / frames;
       paint();
     }
 
-    function step(delta) {
-      if (video.error || ctx.blocked()) return;
-      ctx.pause();
-      const current = requested ?? seeking ?? measured();
-      requested = clamp(current + delta);
-      counter.setAttribute('aria-live','polite');
-      paint();
+    function showFrame() {
       if (ready()) seek();
       else if (video.preload === 'none') {
-        // An explicit step can be the very first interaction in data saver.
         video.preload = 'auto';
         video.load();
       }
+    }
+    // The host only invokes this for visible films when motion and network
+    // preferences allow loading. Explicit user actions work in every mode.
+    if (resume !== null) ctx.onVisible?.(() => {
+      if (resume !== null && !video.error) showFrame();
+    });
+    function step(delta) {
+      if (video.error || ctx.blocked()) return;
+      ctx.pause();
+      requested = clamp(position() + delta);
+      resume = null;
+      counter.setAttribute('aria-live','polite');
+      paint();
+      showFrame();
     }
 
     // Some decoders acknowledge a backward seek near the end of the clip
@@ -119,6 +133,8 @@
     }
     function checking() {
       stopChecking();
+      // Native scrubbing can supersede the step before its seek finishes.
+      if (seeking !== null && ready() && measured() !== seeking) seeking = null;
       if (!video.requestVideoFrameCallback || !video.paused || ctx.blocked()) return;
       if (measured() !== retryFrame) retryFrame = null;
       bar.setAttribute('aria-busy','true');
@@ -128,13 +144,22 @@
         retryFrame = null;
       });
     }
-    function confirm() {
-      if (presentation === null) return;
+    function confirm(target) {
       const frame = measured();
+      // Some decoders acknowledge a one-frame step at the previous frame's
+      // time. Correct only a still pending step and never a native scrub.
+      if (target !== null && Math.abs(frame - target) === 1 && ready() &&
+          video.paused && !video.seeking && !ctx.blocked()) {
+        stopChecking();
+        retryFrame = target;
+        video.currentTime = (target + (frame < target ? .7 : .3)) * video.duration / frames;
+        return;
+      }
+      if (presentation === null) return;
       deadline = setTimeout(() => {
         stopChecking();
         if (video.seeking || !video.paused || !ready() || frame !== measured() ||
-            ctx.blocked() || frame === retryFrame) {
+            ctx.blocked() || retryFrame !== null) {
           retryFrame = null;
           return;
         }
@@ -147,7 +172,7 @@
 
     function fail() {
       stopChecking();
-      requested = seeking = null;
+      requested = seeking = resume = null;
       retry.hidden = false;
       bar.dataset.failed = 'true';
     }
@@ -175,8 +200,9 @@
     ctx.on(video,'loadedmetadata',() => { speed(); seek(); });
     ctx.on(video,'seeking',checking);
     ctx.on(video,'seeked',() => {
+      const target = seeking;
       seeking = null;
-      if (requested === null) confirm();
+      if (requested === null && resume === null) confirm(target);
       else {
         stopChecking();
         if (ctx.blocked()) requested = null;
@@ -190,6 +216,7 @@
       stopChecking();
       retryFrame = null;
       requested = seeking = null;
+      if (resume !== null) seek();
       counter.setAttribute('aria-live','off');
       paint();
     });
