@@ -63,7 +63,7 @@
     }
   };
   let state = "ready", active = true, wantsPlayback = false, attempt = 0;
-  let resumeTime = 0;
+  let resumeTime = 0, deliberatePlayback = false;
   function copy() {
     const lang = document.documentElement.lang;
     return dictionary[Object.hasOwn(dictionary, lang) ? lang : "zh-HK"];
@@ -151,22 +151,23 @@
   sound.disabled = false;
   toggle.setAttribute("aria-controls", "gate-video-background");
   sound.setAttribute("aria-controls", "gate-video-background");
-  toggle.addEventListener("click", () => { if (wantsPlayback) pause(); else play(); });
+  toggle.addEventListener("click", () => {
+    if (wantsPlayback) pause();
+    else if (available()) { deliberatePlayback = true; play(); }
+  });
   sound.addEventListener("click", () => {
     if (!available()) return;
+    deliberatePlayback = true;
     if (!video.muted) { video.muted = true; render(); }
     else if (wantsPlayback && !video.paused) { video.muted = false; render(); }
     else play(true);
   });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") pause(); });
-  window.addEventListener("pagehide", () => { active = false; pause(); });
-  window.addEventListener("pageshow", () => { active = true; });
-  reduced?.addEventListener?.("change", event => { if (event.matches) pause(); });
-  const visibility = new MutationObserver(() => {
-    if (!covered()) return;
+  // An ordinary pause retains the current frame. Release unfinished transfers
+  // only when the page is hidden, covered or a device preference changes.
+  function suspend() {
     pause();
-    // A paused film can still download alongside the encrypted portfolio,
-    // even while WebKit reports NETWORK_IDLE. Leave complete buffers intact.
+    // A paused film can still download while WebKit reports NETWORK_IDLE.
+    // Keep a complete buffer so a manual resume does not download it again.
     if (!video.getAttribute("src")) return;
     const buffered = video.buffered;
     if (buffered?.length === 1 && buffered.start(0) < .05 && buffered.end(0) >= video.duration - .05) return;
@@ -174,9 +175,19 @@
     stage.removeAttribute("data-video-visible");
     video.removeAttribute("src");
     video.load();
-  });
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") suspend(); });
+  window.addEventListener("pagehide", () => { active = false; suspend(); });
+  window.addEventListener("pageshow", () => { active = true; });
+  reduced?.addEventListener?.("change", event => { if (event.matches) suspend(); });
+  const visibility = new MutationObserver(() => { if (covered()) suspend(); });
   if (main) visibility.observe(main, { attributes: true, attributeFilter: ["inert"] });
   if (loading) visibility.observe(loading, { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(() => {
+    const reason = stage.getAttribute("data-manual-playback");
+    // A fluctuating speed estimate should not interrupt intentional playback.
+    if (reason === "preference" || (reason === "network" && !deliberatePlayback)) suspend();
+  }).observe(stage, { attributes: true, attributeFilter: ["data-manual-playback"] });
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
   render();
   if (!reduced?.matches && !stage.hasAttribute("data-manual-playback")) play();
