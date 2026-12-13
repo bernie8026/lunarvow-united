@@ -124,12 +124,14 @@
     const text=dictionary[language];
     const downloading=state==='downloading',known=downloading&&download.total>0;
     const labels=text.steps, index=loaderStages[state];
-    loading.dataset.phase=state;
+    const phase=text[state] || text.opening;
+    if (loading.dataset.phase !== state) loading.dataset.phase = state;
     const group=language+':'+(index??state);
     // Download chunks can arrive rapidly. Repaint the phase rail only on a
     // transition or language change, leaving the live status quiet between them.
     if(group!==lastTrack) {
       lastTrack=group;
+      loadingBar.setAttribute('aria-label',phase);
       if(loaderTitle) loaderTitle.textContent=labels[0];
       if(stepList) stepList.hidden=index===undefined;
       stages.forEach((step,i)=>{
@@ -138,20 +140,22 @@
         if(i===index)step.setAttribute('aria-current','step');else step.removeAttribute('aria-current');
       });
     }
-    const phase=text[state] || text.opening;
     if(loadingStatus.textContent!==phase)loadingStatus.textContent=phase;
-    loadingBar.dataset.determinate=String(known);
-    loadingBar.setAttribute('aria-label',phase);
+    if (loadingBar.dataset.determinate !== String(known)) {
+      loadingBar.dataset.determinate = String(known);
+      if (!known) loadingBar.removeAttribute('aria-valuenow');
+    }
     if(known){
       const percent=Math.min(100,Math.floor(download.loaded/download.total*100));
+      if (loadingAmount.textContent === percent + '%') return;
       loadingBar.setAttribute('aria-valuenow',String(percent));
       loadingBar.style.setProperty('--loaded',percent+'%');
       loadingAmount.textContent=percent+'%';
     }else{
-      loadingBar.removeAttribute('aria-valuenow');
-      loadingAmount.textContent=downloading ? (download.loaded>=1000000
+      const amount=downloading ? (download.loaded>=1000000
         ? (download.loaded/1000000).toFixed(1)+' MB' : download.loaded>=1000
           ? Math.floor(download.loaded/1000)+' kB' : download.loaded+' B') : '';
+      if (loadingAmount.textContent !== amount) loadingAmount.textContent = amount;
     }
   }
   function render() {
@@ -278,6 +282,17 @@
   // Fetch only after a successful exchange. Never persist a token or key.
   async function prepareArchive() {
     download={loaded:0,total:0};
+    // A network burst can contain many chunks between paints.
+    // Account for every byte, but only draw the latest value once per frame.
+    let queued = false, finished = false;
+    function progress() {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (!finished && state === 'downloading') renderLoading();
+      });
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 60000);
     try {
@@ -298,7 +313,7 @@
             download.loaded += value.byteLength;
             if (download.loaded > 40000000) { controller.abort(); throw new Error('Archive too large'); }
             parts.push(decoder.decode(value, { stream: true }));
-            renderLoading();
+            progress();
           }
           parts.push(decoder.decode());
           content = parts.join('');
@@ -309,8 +324,9 @@
         if (download.loaded > 40000000) throw new Error('Archive too large');
       }
       if (download.total && download.loaded !== download.total) throw new Error('Incomplete archive');
+      renderLoading();
       return JSON.parse(content);
-    } finally { clearTimeout(timer); }
+    } finally { finished = true; clearTimeout(timer); }
   }
   const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
   async function accessRequest(body){

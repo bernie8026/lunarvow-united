@@ -449,6 +449,40 @@ test('the loader reports verification first, then real bytes or percentages', as
   }
 });
 
+test('bursts paint the latest byte count once and discard frames left over from an interrupted transfer', async () => {
+  for (const known of [false, true]) {
+    let stream;
+    const view = await gate({
+      archive: () => new Response(new ReadableStream({ start(controller) { stream = controller; } }),
+        { headers: known ? { 'Content-Length': '200' } : {} }),
+    });
+    view.complete();
+    await until(() => stream);
+    const frames = [], original = view.context.requestAnimationFrame;
+    view.context.requestAnimationFrame = draw => frames.push(draw);
+    const amount = view.elements['gate-loading-amount'];
+    const progress = view.elements['gate-loading-progress'];
+    for (let i = 0; i < 100; i++) stream.enqueue(Uint8Array.of(65));
+    await view.flush();
+    assert.equal(frames.length, 1);
+    frames.shift()();
+    assert.equal(amount.textContent, known ? '50%' : '100 B');
+    assert.equal(progress.attributes['aria-valuenow'], known ? '50' : undefined);
+    stream.enqueue(Uint8Array.of(66));
+    await view.flush();
+    assert.equal(frames.length, 1);
+    view.context.requestAnimationFrame = original;
+    stream.error(new TypeError('Interrupted test stream'));
+    await until(() => view.error());
+    frames.shift()();
+    assert.equal(view.phase(), 'failed');
+    assert.equal(progress.attributes['aria-valuenow'], undefined);
+    assert.equal(amount.textContent, '');
+    assert.equal(view.navigations.length, 0);
+    assert.equal(view.requests.filter(request => request.method === 'POST').length, 1);
+  }
+});
+
 test('seven languages update the widget, retry and status text without reusing old proofs', async () => {
   const view = await gate({ language:'zh-HK', width: 260, hash:'#passkey-setup=retired' });
   assert.equal(view.context.location.hash, '');
