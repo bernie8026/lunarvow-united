@@ -745,6 +745,39 @@ async function mediaVisits(page, base) {
   assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
 }
 
+async function findInChapter(page, base) {
+  await page.goto(base + 'photography.html');
+  await mount(page, 'photography');
+  await page.addStyleTag({url:base+'assets/portfolio-tools.css'});
+  await page.addScriptTag({url:base+'assets/portfolio-finder.js'});
+  const find = async term => {
+    await page.keyboard.press('Control+k');
+    await page.locator('.pf-input').fill(term);
+    return page.locator('.pf-option[aria-selected=true] .pf-label').textContent();
+  };
+  const initial = page.url();
+  assert.equal(await find('服裝'), '02 / 全身與服裝');
+  await page.keyboard.press('Enter');
+  assert.equal(page.url(), initial);
+  assert(await page.locator('[data-ref-photo-slide="1"]').isVisible());
+  assert(await page.evaluate(() => document.activeElement.matches('.ref-photo-gallery')));
+  await page.evaluate(() => window.__fixtureNavigate('stem', 'stem-finder'));
+  await mount(page, 'stem');
+  const part = page.locator('[data-stem-part="3"]');
+  const label = await part.locator('.ref-stem-part-heading [data-ref-copy]').textContent();
+  assert.equal(await find(label), label);
+  await page.keyboard.press('Enter');
+  assert.equal(await part.getAttribute('aria-pressed'), 'true');
+  assert(await part.evaluate(node => document.activeElement === node));
+  const unavailable = page.locator('[data-stem-part="1"]');
+  await find(await unavailable.locator('.ref-stem-part-heading [data-ref-copy]').textContent());
+  await unavailable.evaluate(node => { node.disabled = true; });
+  await page.keyboard.press('Enter');
+  assert.equal(await part.getAttribute('aria-pressed'), 'true', 'ignore a disabled result');
+  assert.equal(await page.locator('.pf-input').inputValue(), '');
+  assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
+}
+
 async function deferredPlates(page, base) {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(base + 'stem.html', { waitUntil: 'load' });
@@ -873,6 +906,7 @@ async function run() {
     await recoveryNotices(page, origin + prefix);
     await mediaVisits(page, origin + prefix);
     await interruptedStep(page);
+    await findInChapter(page, origin + prefix);
     await deferredPlates(page, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
     await interruptedFilm(page, origin + prefix);

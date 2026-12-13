@@ -59,14 +59,14 @@
     index: "home 首頁 首页 主页 ホーム 홈 หน้าแรก главная",
     about: "about profile bio 個人資料 个人资料 關於 关于 自己紹介 소개 ประวัติ обо мне",
     experience: "experience work career job 工作經驗 工作经验 職歷 职历 経歴 경력 ประสบการณ์ опыт",
-    education: "education study school 學歷 学历 教育 學校 学校 学歴 학력 การศึกษา образование",
-    skills: "skills technical 3d model particles 技能 專業 专业 模型 粒子 スキル 기술 ทักษะ навыки",
+    education: "education study school courses 學歷 学历 教育 學校 学校 課程 课程 学歴 학력 การศึกษา образование",
+    skills: "skills technical 3d model particles endfield 技能 技巧 專業 专业 3d模型 粒子 終末地 终末地 スキル 기술 ทักษะ навыки",
     projects: "projects portfolio web website design 作品集 項目 项目 網頁 网页 網站 网站 作品 プロジェクト 프로젝트 ผลงาน проекты",
-    photography: "photography photos portrait studio gallery 攝影 摄影 相片 照片 人像 影樓 影楼 写真 사진 ภาพถ่าย фотография",
-    equipment: "equipment gear camera lens lighting 器材 相機 相机 鏡頭 镜头 燈光 灯光 機材 장비 อุปกรณ์ оборудование",
-    stem: "stem lab flight aviation drone simulator coding programming 無人機 无人机 飛行 飞行 編程 编程 模擬 模拟 實驗室 实验室 ドローン 드론 โดรน дрон полёт",
-    contact: "contact email 聯絡 联系 聯繫 連絡 연락 ติดต่อ контакты",
-    sitemap: "site map directory 網站地圖 网站地图 目錄 目录 サイトマップ 사이트맵 แผนผัง карта",
+    photography: "photography photos portrait studio gallery cosplay 攝影 摄影 影相 相片 照片 人像 影樓 影楼 相簿 相册 角色扮演 写真 사진 ภาพถ่าย фотография",
+    equipment: "equipment gear camera lens lighting nikon d5300 godox 相機器材 相机器材 鏡頭 镜头 燈光 灯光 機材 カメラ 장비 카메라 อุปกรณ์ กล้อง оборудование камера",
+    stem: "stem lab flight aviation drone simulator coding programming tello edu aerovate 無人機編程 无人机编程 飛行實驗室 飞行实验室 模擬 模拟 ドローン 드론 โดรน дрон полёт",
+    contact: "contact email 聯絡 联系 聯繫 電郵 电子邮件 電子郵件 邮箱 連絡 メール 연락 이메일 ติดต่อ อีเมล контакты почта",
+    sitemap: "site map directory 網站地圖 网站地图 目錄 目录 サイトマップ 사이트맵 แผนผัง карта сайта",
   };
   const icons = {
     search: "M20.5 20.5l-5-5M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0Z",
@@ -81,7 +81,8 @@
   };
   const language = () => Object.hasOwn(texts, document.documentElement.lang) ? document.documentElement.lang : "en";
   const compact = value => String(value || "").replace(/\s+/gu, " ").trim();
-  const normalize = value => compact(value).normalize("NFKC").toLowerCase().replace(/[\p{P}\p{Z}]/gu, " ").replace(/\s+/gu, " ").trim();
+  const fold = value => value.normalize("NFKC").toLowerCase();
+  const normalize = value => fold(compact(value)).replace(/[\p{P}\p{Z}]/gu, " ").replace(/\s+/gu, " ").trim();
   const node = (tag, className, attrs = {}, text = "") => {
     const el = document.createElement(tag);
     if (className) el.className = className;
@@ -114,6 +115,11 @@
       (!link.target || link.target === "_self") && route(link.getAttribute("href"));
   }
 
+  const mediaButtons = [
+    '[data-reference-media="photography"] .ref-photo-thumbs button[type="button"][data-ref-photo-select]',
+    '[data-reference-media="stem"] button.ref-stem-part[type="button"][data-stem-part]',
+  ].join(",");
+
   function readEntries(header, main, copy) {
     const pages = new Map(), sections = [], seen = new Set(), shortcuts = new Map();
     const current = route(location.href);
@@ -138,7 +144,7 @@
       if (!label) return;
       pages.set(name, {
         name, number, label, link, href, active: name === current,
-        text: normalize(label), tokens: normalize([keywords[name], number, number ? Number(number) : ""].join(" ")),
+        text: normalize(label), tokens: normalize([name, keywords[name], number, number ? Number(number) : ""].join(" ")),
       });
     };
     header.querySelectorAll("#main-nav a[data-internal][href]").forEach(addPage);
@@ -157,6 +163,22 @@
       seen.add(target);
       sections.push({label, target, heading, text: normalize(label), tokens: normalize(target.id)});
     }
+    // Only index a photograph or diagram selection when its own translated
+    // control is present. Never index hidden chapters, form fields or drafts.
+    if (current === document.body.dataset.portfolioMedia) {
+      for (const button of main.querySelectorAll(mediaButtons)) {
+        if (button.disabled || !button.getClientRects().length || button.closest('[hidden], [inert], [aria-hidden="true"]')) continue;
+        const gallery = button.closest(".ref-photo-gallery");
+        const slide = gallery && [...gallery.querySelectorAll("[data-ref-photo-slide]")].find(
+          item => item.dataset.refPhotoSlide === button.dataset.refPhotoSelect);
+        const title = slide?.querySelector("figcaption strong") || button.querySelector(".ref-stem-part-heading [data-ref-copy]");
+        const label = compact(title?.textContent);
+        if (!label) continue;
+        const alias = gallery ? normalize(button.textContent) : "";
+        sections.push({label, target:gallery || button, button, text:normalize(label), tokens:alias,
+          alias, context:pages.get(current)?.label});
+      }
+    }
     const extra = [];
     for (const item of shortcuts.values()) {
       if (item.name === current) {
@@ -169,28 +191,43 @@
     return [...pages.values(), ...sections, ...extra];
   }
 
-  function matches(entries, query) {
-    const phrase = normalize(query);
+  function matches(entries, phrase) {
     if (!phrase) return entries;
     const words = phrase.split(" ");
     const ranked = [];
     for (const entry of entries) {
       const combined = entry.text + " " + entry.tokens;
       if (!words.every(word => combined.includes(word))) continue;
-      const score = entry.text === phrase || entry.number === phrase ? 0 : entry.text.startsWith(phrase) ? 1 :
+      const score = entry.text === phrase || entry.number === phrase || entry.alias === phrase ? 0 : entry.text.startsWith(phrase) ? 1 :
         entry.text.includes(phrase) ? 2 : entry.name === phrase ? 3 : 4;
       ranked.push({entry, score});
     }
     return ranked.sort((a, b) => a.score - b.score).map(item => item.entry);
   }
 
-  function highlight(el, label, query) {
-    const needle = compact(query);
-    if (!needle) return;
-    const index = label.toLowerCase().indexOf(needle.toLowerCase());
-    if (index < 0) return;
-    el.replaceChildren(label.slice(0, index), node("mark", "", {}, label.slice(index, index + needle.length)),
-      label.slice(index + needle.length));
+  let graphemes;
+  function highlight(el, label, phrase) {
+    if (!phrase) return;
+    const text = fold(label), ranges = [];
+    for (const term of text.includes(phrase) ? [phrase] : phrase.split(" ")) {
+      const start = text.indexOf(term);
+      if (start >= 0) ranges.push([start, start + term.length]);
+    }
+    if (!ranges.length) return;
+    // Match full-width input and separate words without changing the label
+    // or splitting a letter from its combining marks (e.g. Thai vowels).
+    if (typeof Intl.Segmenter === "function") graphemes ??= new Intl.Segmenter();
+    const parts = [];
+    let offset = 0;
+    for (const part of graphemes?.segment(label) || label) {
+      const value = part.segment ?? part, end = offset + fold(value).length;
+      const hit = ranges.some(([a,b]) => a < end && b > offset);
+      const previous = parts.at(-1);
+      if (previous?.hit === hit) previous.value += value;
+      else parts.push({hit, value});
+      offset = end;
+    }
+    el.replaceChildren(...parts.map(part => part.hit ? node("mark", "", {}, part.value) : part.value));
   }
 
   function mount(scope) {
@@ -362,7 +399,8 @@
       if (filters.hidden) filter = 0;
       choices.forEach((button, i) => button.setAttribute("aria-pressed", String(filter === i)));
       const source = filter ? entries.filter(entry => filter === 1 ? entry.link : entry.target) : entries;
-      results = matches(source, input.value);
+      const phrase = normalize(input.value);
+      results = matches(source, phrase);
       clear.hidden = !input.value;
       empty.hidden = !!results.length;
       count.textContent = results.length === 1 && strings.one || strings.count.replace("#", results.length);
@@ -379,7 +417,7 @@
           key.append(icon(item.link && !item.hash ? symbol : "section"));
         }
         const label = node("span", "pf-label", {}, item.label);
-        highlight(label, item.label, input.value);
+        highlight(label, item.label, phrase);
         option.append(key, label);
         if (item.context || (!item.link && filter !== 2) || item.active) {
           option.append(node("span", "pf-context", {}, item.context || (item.link ? strings.current : strings.here)));
@@ -448,6 +486,16 @@
         // Let the original link pass through the session guard and the page
         // router. Never follow a stale, foreign or rewritten destination.
         if (item.link.isConnected && item.link.href === item.href && allowed(item.link) === item.name) item.link.click();
+      } else if (item.button) {
+        const {button, target} = item;
+        if (!main.contains(target) || !target.contains(button) || !button.matches(mediaButtons) ||
+            button.disabled || !button.getClientRects().length || button.closest('[inert], [hidden], [aria-hidden="true"]')) return;
+        button.click();
+        target.focus({preventScroll:true});
+        const bar = header.getBoundingClientRect(), rect = target.getBoundingClientRect();
+        const top = bar.width >= document.documentElement.clientWidth - 2 ? bar.bottom : 0;
+        const offset = top + Math.max(12, (innerHeight - top - rect.height) / 2);
+        window.scrollBy({top:rect.top - offset, behavior:"instant"});
       } else if (item.target.isConnected && item.heading.isConnected && item.heading.getClientRects().length) {
         if (item.heading.matches("summary") && item.target.matches("details")) item.target.open = true;
         const id = encodeURIComponent(item.target.id);
@@ -557,13 +605,15 @@
     on(window.visualViewport, "resize", scheduleFit);
     on(window.visualViewport, "scroll", scheduleFit);
     on(window, "pagehide", () => dismiss(false));
-    on(document, "portfolio:language", refresh);
+    // Allow the current chapter to finish replacing its translated labels.
+    on(document, "portfolio:language", () => queueMicrotask(() => { if (!disposed) refresh(); }));
     on(document, "portfolio:navigated", () => { dismiss(false); refresh(); });
-    const observer = new MutationObserver(() => {
+    const observer = new MutationObserver(changes => {
       if (document.documentElement.classList.contains("portfolio-session-checking")) dismiss(false);
-      if (strings !== texts[language()]) refresh();
+      if (strings !== texts[language()] || (dialog.open && changes.some(change => change.attributeName === "data-portfolio-media"))) refresh();
     });
     observer.observe(document.documentElement, {attributes:true, attributeFilter:["class", "lang"]});
+    observer.observe(document.body, {attributes:true, attributeFilter:["data-portfolio-media"]});
     refresh();
 
     function dispose() {
