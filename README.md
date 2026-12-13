@@ -356,8 +356,10 @@ copies. Use the footer control to clear the in-memory session and verify again.
 The service worker clears its file map immediately on manual lock. Open
 documents cover their content before returning to the gate. A one-use
 message port acknowledges each navigation so a slow connection does not
-trigger another reload. The worker retains the existing forced-navigation
-fallback for unresponsive tabs and older clients.
+trigger another reload. The worker still accepts replies while it checks
+which original windows remain open. This avoids sending a busy tab back to
+its first chapter when the browser reports an old URL. Unresponsive tabs
+and older clients retain the same forced-navigation fallback.
 
 Installing a new version of the service worker can require a fresh human
 check in open tabs. The replacement worker starts with empty memory. The

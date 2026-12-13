@@ -65,7 +65,9 @@ function receiveFiles(entries) {
 async function closeClients(port, requester) {
   // Capture the old documents before acknowledging the lock. A replacement
   // page may already be displaying a new challenge by the time we check back.
-  const clients = (await self.clients.matchAll({type:"window", includeUncontrolled:true})).filter(inScope);
+  const windows = async () =>
+    (await self.clients.matchAll({type:"window", includeUncontrolled:true})).filter(inScope);
+  const clients = await windows();
   // A fast page on a slow connection has already hidden its contents and
   // requested the entrance, but can still have its old client ID after 100ms.
   // Accept a receipt only from that window, on a one-use private port.
@@ -90,14 +92,26 @@ async function closeClients(port, requester) {
   // A suspended tab may not react to the broadcast. Navigate only a document
   // from that snapshot that is still present and in the portfolio's scope.
   await new Promise(resolve => setTimeout(resolve, 100));
+  const pending = clients.filter(client => !returning.has(client.id));
+  const navigations = [];
+  if (pending.length) {
+    // A busy window can request its own reload while we check which documents
+    // remain. Accept its receipt until the final lookup. The browser may still
+    // report the first URL, even after the reader has changed chapters.
+    const current = await windows().catch(() => clients);
+    const remaining = new Set(current.map(client => client.id));
+    await Promise.all(pending.map(async previous => {
+      if (returning.has(previous.id) || !remaining.has(previous.id)) return;
+      try {
+        const client = await self.clients.get(previous.id);
+        if (!returning.has(previous.id) && inScope(client)) {
+          navigations.push(client.navigate(client.url).catch(() => {}));
+        }
+      } catch {}
+    }));
+  }
   for (const receipt of receipts) receipt.close();
-  await Promise.all(clients.map(async previous => {
-    if (returning.has(previous.id)) return;
-    try {
-      const client = await self.clients.get(previous.id);
-      if (inScope(client)) await client.navigate(client.url);
-    } catch {}
-  }));
+  await Promise.all(navigations);
 }
 
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));

@@ -274,6 +274,98 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.deepEqual(closed,receivers,'the private receipt ports are short-lived');
   });
 
+  test(`${relative}: responsive windows need only the original lock snapshot`, async () => {
+    const worker = loadWorker(relative);
+    let snapshots = 0, closures = 0, lookups = 0;
+    worker.MessageChannel = class {
+      constructor() {
+        this.port1 = { close() { closures++; } };
+        this.port2 = { postMessage: data => this.port1.onmessage({data}), close() {} };
+      }
+    };
+    const client = id => ({
+      id, url:origin + basePath + 'projects.html',
+      postMessage(message, [reply]) { reply.postMessage('RETURNING'); }
+    });
+    worker.self.clients = {
+      async matchAll() { snapshots++; return [client('requester'),client('reader')]; },
+      async get() { lookups++; }
+    };
+    worker.setTimeout = (fn, ms) => { assert.equal(ms,100); fn(); };
+    await worker.closeClients(client('requester'),'requester');
+    assert.deepEqual([snapshots,lookups,closures],[1,0,2]);
+  });
+
+
+  test(`${relative}: a busy tab can acknowledge its current chapter while the worker checks open windows`, async () => {
+    const worker = loadWorker(relative);
+    const ports = [], replies = new Map(), navigated = [], lookedUp = [];
+    worker.MessageChannel = class {
+      constructor() {
+        const port = this.port1 = { closed:false, close() { this.closed = true; } };
+        this.port2 = {
+          postMessage(data) { if (!port.closed) port.onmessage({data}); },
+          close() {}
+        };
+        ports.push(port);
+      }
+    };
+    // The browser still reports contact.html after a history.pushState to
+    // photography. A forced reload here would cancel the correct navigation.
+    const client = id => ({
+      id, url:origin + basePath + 'contact.html',
+      postMessage(message, [port]) { replies.set(id,port); },
+      async navigate() { navigated.push(id); }
+    });
+    const before = ['requester','busy','gone','sleeping'].map(client);
+    let scans = 0;
+    worker.self.clients = {
+      async matchAll() {
+        if (++scans === 1) return before;
+        replies.get('requester').postMessage('RETURNING');
+        return [before[0],before[1],before[3],client('newDocument')];
+      },
+      async get(id) {
+        lookedUp.push(id);
+        if (id === 'busy') replies.get(id).postMessage('RETURNING');
+        return before.find(item => item.id === id);
+      }
+    };
+    worker.setTimeout = (fn, ms) => { assert.equal(ms,100); fn(); };
+    await worker.closeClients(client('requester'),'requester');
+    assert.deepEqual(navigated,['sleeping']);
+    assert.deepEqual(lookedUp.sort(),['busy','sleeping']);
+    assert.equal(scans,2);
+    assert.equal(ports.length,before.length);
+    assert(ports.every(port => port.closed));
+  });
+
+  test(`${relative}: a failed recheck still covers suspended windows and never follows a tab out of scope`, async () => {
+    const worker = loadWorker(relative);
+    let scans = 0;
+    const navigated = [];
+    const client = (id, url = origin + basePath) => ({
+      id, url, postMessage() {}, async navigate() { navigated.push(id); }
+    });
+    worker.self.clients = {
+      async matchAll() {
+        if (++scans > 1) throw new Error('Window list unavailable');
+        return [client('requester'),client('sleeping'),client('leaving'),client('gone')];
+      },
+      async get(id) {
+        if (id === 'gone') throw new Error('Window closed');
+        if (id === 'requester') return undefined;
+        if (id === 'leaving') return client(id,origin + '/lunarvow/');
+        return client(id);
+      }
+    };
+    worker.setTimeout = (fn, ms) => { assert.equal(ms,100); fn(); };
+    await worker.closeClients({postMessage(){}},'requester');
+    assert.equal(scans,2);
+    assert.deepEqual(navigated,['sleeping']);
+  });
+
+
   test(`${relative}: simultaneous returns share only the in-flight public entrance`, async () => {
     const worker = loadWorker(relative);
     const requests = [];
