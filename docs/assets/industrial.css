@@ -771,6 +771,9 @@ html body[data-page] #main .ref-credits summary {
     }
   }
 
+  /* A slide transition moves the outgoing page by 12px. Anchoring to
+     that animation in WebKit can shift the saved offset on every visit. */
+  html[data-navigation-state="loading"],
   html.portfolio-positioning {overflow-anchor:none}
 
   /* A centred introduction, a wide project spread and two smaller features. */

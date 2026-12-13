@@ -34,9 +34,11 @@ const trap=name=>{window.__sensitiveReads.push(name);throw new Error('Private AP
 for(const name of ['localStorage','sessionStorage'])Object.defineProperty(window,name,{configurable:true,get(){return trap(name)}});
 Object.defineProperty(document,'cookie',{configurable:true,get(){return trap('cookie')}});Object.defineProperty(navigator,'credentials',{configurable:true,get(){return trap('credentials')}});Object.defineProperty(document.querySelector('#site-password'),'value',{configurable:true,get(){return trap('password.value')}});
 window.fetch=()=>trap('fetch');window.XMLHttpRequest=function(){return trap('XMLHttpRequest')};
-function mount(record){const cleanups=[],scope={memory:{},cleanup(fn){cleanups.push(fn)},on(target,type,fn,options){target.addEventListener(type,fn,options);cleanups.push(()=>target.removeEventListener(type,fn,options))},requestAnimationFrame:requestAnimationFrame.bind(window),cancelAnimationFrame:cancelAnimationFrame.bind(window),setTimeout:setTimeout.bind(window),clearTimeout:clearTimeout.bind(window)};record.mount(scope);window.__fixtureScopeCleanups.push(()=>cleanups.reverse().forEach(fn=>fn()));}
+const visits=new Map();
+function mount(record){const key=document.body.dataset.page+':'+record.name;if(!visits.has(key))visits.set(key,{});
+const cleanups=[],scope={memory:visits.get(key),cleanup(fn){cleanups.push(fn)},on(target,type,fn,options){target.addEventListener(type,fn,options);cleanups.push(()=>target.removeEventListener(type,fn,options))},requestAnimationFrame:requestAnimationFrame.bind(window),cancelAnimationFrame:cancelAnimationFrame.bind(window),setTimeout:setTimeout.bind(window),clearTimeout:clearTimeout.bind(window)};record.mount(scope);window.__fixtureScopeCleanups.push(()=>cleanups.reverse().forEach(fn=>fn()));}
 window.PORTFOLIO_PAGES={register(name,src,factory){const record={name,src,mount:factory};window.__fixtureModules.push(record);mount(record)}};
-window.__fixtureNavigate=name=>{for(const clean of window.__fixtureScopeCleanups.splice(0))clean();document.body.dataset.page=name;history.pushState({},'',name+'.html');document.querySelector('#main').innerHTML=window.__fixtureMarkup[name];window.__fixtureOldReferences=[...document.querySelector('#main').children];window.__fixtureEqOriginal=document.querySelector('[data-eq-stage]')?.outerHTML;for(const record of window.__fixtureModules)mount(record);document.dispatchEvent(new CustomEvent('portfolio:navigated'));};
+window.__fixtureNavigate=(name,entry)=>{for(const clean of window.__fixtureScopeCleanups.splice(0))clean();document.body.dataset.page=name;history.pushState(entry?{portfolioRoute:entry}:{},'',name+'.html');document.querySelector('#main').innerHTML=window.__fixtureMarkup[name];window.__fixtureOldReferences=[...document.querySelector('#main').children];window.__fixtureEqOriginal=document.querySelector('[data-eq-stage]')?.outerHTML;for(const record of window.__fixtureModules)mount(record);document.dispatchEvent(new CustomEvent('portfolio:navigated'));};
 window.__fixtureLanguage=lang=>{document.documentElement.lang=lang;document.dispatchEvent(new CustomEvent('portfolio:language',{detail:{language:lang}}));};
 </script></body></html>`;
 }
@@ -488,7 +490,8 @@ async function cleanupAndNavigate(page, next) {
     await mount(page, next);
     assert.equal(await page.locator('[data-reference-media]').count(), 1, 'one helper mounts after soft navigation');
     assert.equal(await page.locator('link[data-reference-styles]').evaluate(link =>
-      (!link.media || matchMedia(link.media).matches) && link.sheet?.disabled === false),
+      (!link.media || matchMedia(link.media).matches) && link.sheet?.disabled === false &&
+      Array.from(document.styleSheets).includes(link.sheet)),
       true, 'the shared reference styles are active on the new page');
   }
 }
@@ -588,6 +591,88 @@ async function sectionsAfterLoad(page, base) {
   assert(Math.abs(position[0] - 320) <= 1, 'only the first line was visible');
   assert(position[1] >= -1 && position[1] < 180, 'a deep link exposes enough room to begin reading');
   await page.setViewportSize({width:1440, height:1000});
+}
+
+async function mediaVisits(page, base) {
+  await page.goto(base + 'about.html');
+  const visit = async (name, entry, replay = false) => {
+    await page.evaluate(({ name, entry, replay }) => {
+      if (replay) {
+        // Older routers replay the last form values for the whole chapter.
+        // The individual history entry should take precedence.
+        document.addEventListener('portfolio:navigated', () => {
+          const split = document.querySelector('#ref-photo-compare');
+          if (split) { split.value = '61'; split.dispatchEvent(new Event('input')); }
+          document.querySelector('[data-film="speed"]').value = '2';
+          document.querySelector('.ref-credits').open = false;
+        }, { capture: true, once: true });
+      }
+      window.__fixtureNavigate(name, entry);
+    }, { name, entry, replay });
+    await mount(page, name);
+    await frame(page);
+  };
+  const read = () => page.evaluate(() => {
+    const root = document.querySelector('[data-reference-media]');
+    const video = root.querySelector('video');
+    return {
+      page: root.dataset.referenceMedia,
+      heading: root.querySelector('.ref-photo-position')?.textContent,
+      photo: root.querySelector('[data-ref-photo-select][aria-pressed="true"]')?.dataset.refPhotoSelect,
+      split: root.querySelector('#ref-photo-compare')?.value,
+      part: root.querySelector('[data-stem-part][aria-pressed="true"]')?.dataset.stemPart,
+      rate: video.playbackRate,
+      shown: root.querySelector('[data-film="speed"]').value,
+      loop: video.loop,
+      pressed: root.querySelector('[data-film="repeat"]').getAttribute('aria-pressed'),
+      credits: root.querySelector('.ref-credits').open,
+    };
+  });
+  const expected = [];
+  for (const [index, name] of ['photography', 'stem', 'photography', 'stem'].entries()) {
+    await visit(name, 'entry-' + index);
+    await page.evaluate(i => {
+      const root = document.querySelector('[data-reference-media]');
+      const buttons = root.querySelectorAll('[data-ref-photo-select], [data-stem-part]');
+      buttons[i < 2 ? 2 : 1].click();
+      const split = root.querySelector('#ref-photo-compare');
+      if (split) { split.value = i < 2 ? '22' : '86'; split.dispatchEvent(new Event('input')); }
+      const rate = root.querySelector('[data-film="speed"]');
+      rate.value = i < 2 ? '0.5' : '0.25';
+      rate.dispatchEvent(new Event('change'));
+      if (i < 2) root.querySelector('[data-film="repeat"]').click();
+      root.querySelector('.ref-credits').open = i < 2;
+    }, index);
+    await frame(page);
+    const state = await read();
+    assert.equal(state.rate, index < 2 ? 0.5 : 0.25);
+    assert.equal(state.shown, String(state.rate));
+    expected.push(state);
+  }
+  for (const i of [2, 1, 0, 1, 2, 3]) {
+    await visit(expected[i].page, 'entry-' + i, true);
+    assert.deepEqual(await read(), expected[i]);
+  }
+  // Model a browser anchoring to the outgoing slide between the router's
+  // scene selection and disposal, then returning to the same visit.
+  await page.evaluate(() => {
+    document.body.dataset.navigation = 'soft';
+    scrollTo({top:280, behavior:'instant'});
+    document.documentElement.dataset.navigationState = 'loading';
+    document.documentElement.dataset.routeScene = 'slide';
+  });
+  await frame(page);
+  assert.equal(await page.evaluate(() => scrollY), 280);
+  await page.evaluate(() => {
+    scrollBy({top:-12, behavior:'instant'});
+    window.__fixtureNavigate('about', 'elsewhere');
+    document.documentElement.dataset.navigationState = 'idle';
+    scrollTo({top:0, behavior:'instant'});
+  });
+  await visit('stem', 'entry-3', true);
+  assert.equal(await page.evaluate(() => scrollY), 280, 'the slide cannot change the saved reading position');
+  assert.deepEqual(await page.evaluate(() => Object.keys(history.state)), ['portfolioRoute']);
+  assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
 }
 
 async function deferredPlates(page, base) {
@@ -716,6 +801,7 @@ async function run() {
     await context.route('**/*', route => { const url = new URL(route.request().url()); if (url.origin === origin) return route.continue(); blocked.push(route.request().method() + ' ' + url.href); return route.abort('blockedbyclient'); });
     const page = await context.newPage(); page.setDefaultTimeout(12000); page.on('pageerror', error => errors.push(error.message));
     await recoveryNotices(page, origin + prefix);
+    await mediaVisits(page, origin + prefix);
     await deferredPlates(page, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
     await interruptedFilm(page, origin + prefix);

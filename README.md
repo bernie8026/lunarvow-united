@@ -157,6 +157,13 @@ It reuses the existing links so language choices, history and section
 destinations survive a search. The browser's Back and Forward controls can
 restore recent reading positions during the same visit.
 
+On Photography, Equipment and STEM, each history entry also retains its
+selected photograph and comparison split, hardware selection, credits and
+film settings where applicable. The most recent 12 visits per chapter stay
+in the current document's memory. This adds no cookies or saved browser data.
+Page transitions temporarily turn off scroll anchoring so the exit animation
+does not change the recorded reading position.
+
 `chapter-tools.js` loads only on the pages it enhances. Education can expand
 or collapse courses and reveal a course found by search. Projects can clear
 the current filters and keep the close button reachable in a long detail

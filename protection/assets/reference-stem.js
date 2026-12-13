@@ -173,6 +173,7 @@
     const cards = [...chapter.querySelectorAll("[data-stem-part]")];
     const points = [...chapter.querySelectorAll(".ref-stem-point")];
     function selectPart(index) {
+      if (ctx.visit) ctx.visit.part = index;
       cards.forEach((card, i) => {
         const active = i === index;
         card.setAttribute("aria-pressed", String(active));
@@ -223,7 +224,7 @@
         revealPart(next, true);
       });
     });
-    selectPart(0);
+    selectPart(ctx.saved?.part ?? 0);
     // The reference chapter replaces the older interactive STEM markup. Mount
     // the workshop in the document visitors actually see, on each route visit.
     const lab = window.PORTFOLIO_FLIGHT_LAB;

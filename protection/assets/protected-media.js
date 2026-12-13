@@ -117,6 +117,7 @@
       node.setAttribute("data-reference-styles", "");
       node.onload = () => { chapterStyle = node; resolve(node); };
       node.onerror = () => {
+        if (chapterStyle === node) chapterStyle = null;
         node.remove(); cssPromise = null; failedHints.add("media.css");
         reject(new Error("Reference styles unavailable"));
       };
@@ -286,11 +287,38 @@
       const header = document.querySelector(".masthead")?.getBoundingClientRect();
       return header?.width >= document.documentElement.clientWidth - 2 ? header.bottom : 0;
     }
+    function releasePosition() {
+      // A product photo above the studio may still be a short placeholder at
+      // the second frame. Re-enabling anchoring then adds its height twice.
+      // Do not delay navigation, fetch any extra images or fight user input.
+      if (page !== "equipment" || !savedY) return cancel();
+      const pending = [...main.querySelectorAll("[data-eq-stage] img[src]")].filter(image => {
+        if (image.complete || !image.getClientRects().length) return false;
+        const rect = image.getBoundingClientRect();
+        return rect.top < innerHeight && (rect.height < 1 ||
+          !image.hasAttribute("width") || !image.hasAttribute("height"));
+      });
+      let count = pending.length;
+      // Image load and error can fire just before the placeholder is laid out.
+      function afterLayout() {
+        frame = requestAnimationFrame(() => { frame = requestAnimationFrame(cancel); });
+      }
+      if (!count) return afterLayout();
+      const timeout = setTimeout(cancel, 1000);
+      signal.addEventListener("abort", () => clearTimeout(timeout), {once:true});
+      const settled = () => {
+        if (--count === 0) afterLayout();
+      };
+      for (const image of pending) {
+        image.addEventListener("load", settled, {signal, once:true});
+        image.addEventListener("error", settled, {signal, once:true});
+      }
+    }
     function reveal() {
       if (signal.aborted || !main.isConnected || location.hash !== hash) return cancel();
       if (returning) {
         if (Math.abs(scrollY - savedY) > 2) window.scrollTo({top:savedY, behavior:"instant"});
-        return cancel();
+        return releasePosition();
       }
       const node = document.getElementById(id);
       if (node && main.contains(node) && node.getClientRects().length) {
@@ -338,10 +366,11 @@
     // router can then position it itself, including a saved reading position.
     const prepared = chapterStyle?.isConnected && factories.has(page);
     const entry = history.state?.portfolioRoute;
-    // Rebuilt media can change the scroll anchor after the router restores it.
-    // Keep only recent vertical offsets in the existing in-memory page scope.
-    const positions = typeof entry === "string" && entry && scope?.memory ? (scope.memory.positions ??= new Map()) : null;
-    const fragment = followSection(main, page, positions?.get(entry), nestedReload);
+    // Back/Forward visits to the same chapter can be at different points.
+    // Keep a small number of offsets and control settings in this document.
+    const visits = typeof entry === "string" && entry && scope?.memory ? (scope.memory.visits ??= new Map()) : null;
+    const saved = visits?.get(entry), visit = {};
+    const fragment = followSection(main, page, saved?.top, nestedReload);
     const plain = () => {
       fragment?.ready();
       const dispose = () => fragment?.cancel();
@@ -358,6 +387,12 @@
     function on(target, event, handler, options) {
       target.addEventListener(event, handler, options);
       cleanup(() => target.removeEventListener(event, handler, options));
+    }
+    // The original router replays inputs by page name just after mounting.
+    // Reconcile the current entry both on a late mount and after that replay.
+    function restore(apply) {
+      apply();
+      on(document, "portfolio:navigated", apply, {once:true});
     }
     function bindCopy(target, dictionary, after) {
       const apply = () => {
@@ -377,6 +412,8 @@
     }
     function credits(ids) {
       const details = el("details", "ref-credits");
+      restore(() => { details.open = saved?.credits === true; });
+      cleanup(() => { visit.credits = details.open; });
       const rows = [];
       details.classList.add("ref-sources");
       const summary = el("summary"); summary.setAttribute("data-ref-copy", "credits");
@@ -418,7 +455,7 @@
       main, page,
       asset: filename => new URL("assets/references/" + filename, base).href,
       deferImage(image, src) { image.dataset.refSrc = src; },
-      on, cleanup, bindCopy, credits
+      on, cleanup, bindCopy, credits, visit, saved, restore
     };
     function hide(node) {
       originals.push({node, hidden:node.hasAttribute("hidden"), value:node.getAttribute("hidden")});
@@ -514,7 +551,15 @@
       });
       for (const video of target.querySelectorAll("video[data-ref-video]")) {
         video.defaultMuted = video.muted = true; video.playsInline = true;
-        const state = {visible:!observer, userPaused:false, systemPause:false}; states.set(video, state);
+        if (saved?.rate) video.defaultPlaybackRate = video.playbackRate = saved.rate;
+        if (typeof saved?.loop === "boolean") video.loop = saved.loop;
+        const state = {visible:!observer, userPaused:saved?.paused === true, systemPause:false};
+        states.set(video, state);
+        cleanup(() => {
+          visit.rate = video.playbackRate;
+          visit.loop = video.loop;
+          visit.paused = state.userPaused && !video.error;
+        });
         on(video, "pause", () => {
           if (state.systemPause) state.systemPause = false;
           else if (video.paused) state.userPaused = true;
@@ -539,7 +584,7 @@
         on(video, "error", unavailable);
         on(video, "loadeddata", () => { if (notice) notice.hidden = true; });
         const study = window.PORTFOLIO_FILM_STUDY?.mount(video, {
-          on, cleanup, language, blocked:() => !alive || paused(),
+          on, cleanup, language, restore, blocked:() => !alive || paused(),
           pause() { state.userPaused = true; video.pause(); }
         });
         if (study) localizers.push(study);
@@ -572,15 +617,25 @@
     waiting.add(install);
     function show(style) {
       if (!alive || !main.isConnected) return;
-      // A soft route swap disables stylesheets absent from the next HTML head.
-      // This shared sheet is loaded on demand, so restore it for each chapter.
-      if (style.media === "not all" || !style.isConnected) {
-        style.media = "all";
-        document.head.append(style);
+      // Keep the shared link in place. Moving it can unload the rule set and
+      // trigger a second download. An older router also changes link.media,
+      // which can cause WebKit to temporarily withdraw an already parsed sheet.
+      if (style.media === "not all") style.media = "all";
+      if (!style.isConnected) document.head.append(style);
+      if (!style.sheet || !Array.from(document.styleSheets).includes(style.sheet)) {
+        on(style, "load", () => show(style), {once:true});
+        on(style, "error", unavailable, {once:true});
+        return;
       }
       if (style.sheet?.disabled) style.sheet.disabled = false;
+      const y = recovery ? scrollY : 0;
       stylesReady = true;
       install();
+      if (installed && recovery) {
+        recovery.releaseFocus();
+        recovery.panel.remove();
+        if (Math.abs(scrollY - y) > 2) window.scrollTo({top:y, behavior:"instant"});
+      }
     }
     let recovery;
     function unavailable() {
@@ -606,28 +661,33 @@
       recovery.refresh();
     }
     function requestChapter() {
-      Promise.all([stylesheet(), load(page)]).then(([style]) => {
-        if (!alive || !main.isConnected) return;
-        const y = scrollY;
-        show(style);
-        if (installed && recovery) {
-          recovery.releaseFocus();
-          recovery.panel.remove();
-          if (Math.abs(scrollY - y) > 2) window.scrollTo({top:y, behavior:"instant"});
-        }
-      }, unavailable);
+      Promise.all([stylesheet(), load(page)]).then(([style]) => show(style), unavailable);
+    }
+    // WebKit can adjust scrollY to follow the outgoing slide even when
+    // anchoring is disabled on the loading frame. Sample before the slide,
+    // discard on cancellation, and use the live offset for immediate swaps.
+    if (visits) {
+      const html = document.documentElement;
+      const outgoing = new MutationObserver(changes => {
+        if (html.dataset.navigationState !== "loading") delete visit.top;
+        else if (changes.some(change => change.attributeName === "data-route-scene")) visit.top = scrollY;
+      });
+      outgoing.observe(html, {attributes:true, attributeFilter:["data-route-scene","data-navigation-state"]});
+      cleanup(() => outgoing.disconnect());
     }
     if (prepared) show(chapterStyle);
     else requestChapter();
     const dispose = () => {
       if (!alive) return;
-      if (positions && main.isConnected) {
-        positions.set(entry, scrollY);
-        if (positions.size > 12) positions.delete(positions.keys().next().value);
-      }
+      if (visits && main.isConnected) visit.top ??= scrollY;
       alive = false; waiting.delete(install);
       fragment?.cancel();
       for (const fn of cleanups.reverse()) { try { fn(); } catch {} }
+      if (visits && main.isConnected && Number.isFinite(visit.top)) {
+        visits.delete(entry);
+        visits.set(entry, installed ? visit : {...saved, top:visit.top});
+        if (visits.size > 12) visits.delete(visits.keys().next().value);
+      }
       root?.remove();
       for (const {node, hidden, value} of originals) {
         if (hidden) node.setAttribute("hidden", value || ""); else node.removeAttribute("hidden");

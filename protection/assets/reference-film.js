@@ -208,6 +208,7 @@
     });
     video.after(bar);
     update();
+    ctx.restore?.(speed);
     if (video.error) fail();
     return update;
   }
