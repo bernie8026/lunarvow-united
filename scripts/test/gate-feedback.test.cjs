@@ -425,6 +425,80 @@ test('wrong generation, modified ciphertext and archive network errors require f
   }
 });
 
+test('large encrypted payloads yield without handing off partial files or losing padding bytes', async () => {
+  // Include whole quartets, both kinds of padding and the end of a slice.
+  const lengths = [0, 98303, 98304, 98305, 196610, 410151];
+  const samples = lengths.map(length => randomBytes(length));
+  const files = samples.map((sample, i) => ({
+    path:i ? 'assets/' + i + '.bin' : 'index.html', type:i ? 'application/octet-stream' : 'text/html',
+    data:sample.toString('base64'),
+  }));
+  const full = encryptArchive({version:1, files}, config);
+  const view = await gate({archive:() => response(200, full)});
+  const pauses = [];
+  let time = 0;
+  view.context.window.performance = {now:() => time += 9};
+  view.context.window.scheduler = {yield:async () => {
+    pauses.push([view.phase(), view.messages.length, view.navigations.length]);
+    await new Promise(setImmediate);
+  }};
+  view.complete();
+  await until(() => view.navigations.length || view.error());
+  assert.equal(view.navigations.length, 1);
+  for (const phase of ['decrypting','unpacking']) assert(pauses.some(p => p[0] === phase));
+  assert(pauses.every(([, messages, navigations]) => messages === 1 && !navigations));
+  assert.deepEqual(view.messages.map(m => m.type), ['STATE','UNLOCK']);
+  const result = view.messages[1].files;
+  assert.equal(result.length, files.length);
+  for (const [i, file] of result.entries()) {
+    assert.equal(file.path, files[i].path);
+    assert.deepEqual(Buffer.from(file.data), samples[i]);
+  }
+  assert.deepEqual(view.requests.map(r => r.url), [route, route, base + 'protected-site.json']);
+  assert.equal(view.storage.size, 0);
+});
+
+test('a damaged final block or padding in the middle never opens partial content', async () => {
+  const prefix = 'A'.repeat(262144);
+  for (const bad of [prefix + 'A', prefix + 'AB!?', prefix.slice(0, -1) + '=AAAA', prefix + ' AA=',
+    'QQ\n==', 'A\tA==', 'AAA\fA', 'A\rAA=', 'AA-A', 'AA_A', 'AB=Z', 'AB===', 'AB\u00a0==']) {
+    const full = encryptArchive({version:1, files:[
+      {path:'index.html', type:'text/html', data:'QUJD'},
+      {path:'asset.bin', type:'application/octet-stream', data:bad},
+    ]}, config);
+    const view = await gate({archive:() => response(200, full)});
+    view.complete();
+    await until(() => view.error() || view.navigations.length);
+    assert.equal(view.navigations.length, 0);
+    assert.deepEqual(view.messages.map(m => m.type), ['STATE']);
+    assert.equal(view.elements['verification-retry'].hidden, false);
+  }
+});
+
+test('a replacement worker during unpacking receives neither files nor a replayed proof', async () => {
+  const view = await gate();
+  const workers = view.context.navigator.serviceWorker;
+  const prior = workers.controller;
+  let time = 0, changed = false;
+  view.context.window.performance = {now:() => time += 9};
+  view.context.window.scheduler = {yield:async () => {
+    if (view.phase() !== 'unpacking' || changed) return;
+    changed = true;
+    view.registration.active = workers.controller = Object.assign(new EventTarget(), {
+      scriptURL:prior.scriptURL,
+      postMessage:prior.postMessage,
+    });
+    workers.dispatchEvent(new Event('controllerchange'));
+  }};
+  view.complete();
+  await until(() => view.error() || view.navigations.length);
+  assert(changed);
+  assert.equal(view.navigations.length, 0);
+  assert.deepEqual(view.messages.map(m => m.type), ['STATE']);
+  assert.deepEqual(view.requests.map(r => r.method ?? 'GET'), ['GET','POST','GET']);
+  assert.equal(view.elements['verification-retry'].hidden, false);
+});
+
 test('the loader reports verification first, then real bytes or percentages', async () => {
   for (const known of [false, true]) {
     const data = Buffer.from(JSON.stringify(envelope));

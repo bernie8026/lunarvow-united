@@ -2,7 +2,7 @@
 // freshly generated. Only the Turnstile widget and its network API are stubs.
 'use strict';
 const assert = require('node:assert/strict');
-const { randomBytes, randomUUID } = require('node:crypto');
+const { createHash, randomBytes, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -17,6 +17,7 @@ const route = api + '/v1/portfolio/verification';
 const widgetUrl = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 const key = () => randomBytes(32).toString('base64');
 const config = { archiveId: randomUUID(), archiveKeyB64: key(), authOrigin: api };
+const sample = randomBytes(256 * 1024 + 1);
 const sensitive = [config.archiveKeyB64, 'fixture-token-', 'Local portfolio content'];
 const pages = ['index.html', 'skills.html', 'lunarvow/index.html', 'about.html', 'experience.html'];
 const types = {'.html':'text/html; charset=utf-8', '.js':'text/javascript', '.json':'application/json',
@@ -35,6 +36,7 @@ async function start() {
   folder = fs.mkdtempSync(path.join(priv, 'human-check-'));
   const sourceRoot = path.join(folder,'source'), outputRoot = path.join(folder,'site');
   fs.mkdirSync(path.join(sourceRoot, 'assets'), {recursive:true});
+  fs.writeFileSync(path.join(sourceRoot, 'assets/sample.bin'), sample);
   fs.writeFileSync(path.join(sourceRoot, 'assets/navigation.js'),
     'window.fixtureTraversals = []; window.addEventListener("popstate", event => window.fixtureTraversals.push(event.isTrusted));');
   for (const name of pages) {
@@ -157,6 +159,14 @@ async function runCase(width, requested, expected, height=844) {
     assert.equal(page.url(),origin + prefix + expected);
     const filename = new URL(page.url()).pathname.slice(prefix.length).replace(/(^|\/)$/, '$1index.html');
     assert.equal(await page.locator('main #detail').innerText(), 'Local portfolio content ' + filename);
+    // Exercise native typed-array decoding and check every byte across slice
+    // boundaries, including a final base64 quartet with padding.
+    const digest = await page.evaluate(async url => {
+      const file = await fetch(url);
+      if (!file.ok) throw new Error('Missing sample');
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())));
+    }, origin + prefix + 'assets/sample.bin');
+    assert.deepEqual(digest, Array.from(createHash('sha256').update(sample).digest()));
     if (height < 500) {
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert.equal(await page.evaluate(()=>scrollY),0,'the entrance scroll position stays on the entrance');

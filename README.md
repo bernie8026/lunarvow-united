@@ -332,6 +332,13 @@ progress display follow the device's colour scheme. If the locked worker cannot
 reach the entry page, the seven-language offline view offers a reload that keeps
 the requested page and fragment. It never caches a decrypted page.
 
+The progress display counts every received byte and refreshes at most once
+per animation frame during a download. After verification the browser decodes
+large base64 fields in 128 KiB slices and yields between slices or files on
+slower devices. It checks the entire archive before sending any files to
+the same service worker that was active when verification began. A worker
+replacement during this step requires a fresh check.
+
 On a return visit, the browser can reuse fresh copies of the public posters,
 illustrations and reference photographs under the host's HTTP cache rules.
 This applies only to image requests for exact public filenames. Private images

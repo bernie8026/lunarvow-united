@@ -252,8 +252,17 @@
       }
     });
   }
+  const archiveLimit = 40000000;
+  function validateBase64(value) {
+    // Both standard base64 decoders reject non-alphabet characters and
+    // incorrect padding, but silently skip ASCII whitespace. Reject it here
+    // instead of parsing each character twice on the main thread.
+    if (typeof value !== "string" || value.length > archiveLimit || /[ \t\n\f\r]/.test(value)) {
+      throw new Error("Invalid encrypted data");
+    }
+  }
   function bytes(value) {
-    if(typeof value!=="string"||value.length>40000000||! /^[A-Za-z0-9+/]*={0,2}$/.test(value)) throw new Error("Invalid encrypted data");
+    validateBase64(value);
     // Direct decoding avoids an intermediate binary string for large files.
     if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(value);
     const decoded=atob(value),result=new Uint8Array(decoded.length);
@@ -302,7 +311,7 @@
       if (!response.ok) throw new Error('Load failed');
       const length = Number(response.headers.get('Content-Length'));
       download.total = Number.isSafeInteger(length) && length > 0 && !response.headers.get('Content-Encoding') ? length : 0;
-      if (download.total > 40000000) throw new Error('Archive too large');
+      if (download.total > archiveLimit) throw new Error('Archive too large');
       let content;
       if (response.body?.getReader) {
         const reader = response.body.getReader(), decoder = new TextDecoder(), parts = [];
@@ -311,7 +320,7 @@
             const { done, value } = await reader.read();
             if (done) break;
             download.loaded += value.byteLength;
-            if (download.loaded > 40000000) { controller.abort(); throw new Error('Archive too large'); }
+            if (download.loaded > archiveLimit) { controller.abort(); throw new Error('Archive too large'); }
             parts.push(decoder.decode(value, { stream: true }));
             progress();
           }
@@ -321,7 +330,7 @@
       } else {
         content = await response.text();
         download.loaded = new TextEncoder().encode(content).length;
-        if (download.loaded > 40000000) throw new Error('Archive too large');
+        if (download.loaded > archiveLimit) throw new Error('Archive too large');
       }
       if (download.total && download.loaded !== download.total) throw new Error('Incomplete archive');
       renderLoading();
@@ -329,6 +338,41 @@
     } finally { finished = true; clearTimeout(timer); }
   }
   const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+  // Let the browser service input and progress paints on slower devices.
+  const workBudget = 8;
+  const yieldToBrowser = () => window.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0));
+  const now = () => window.performance?.now() ?? Date.now();
+  // Each full slice contains a whole number of base64 quartets. Only the
+  // final slice can be padded. Keep the original input and decoded size caps.
+  async function payload(value) {
+    const span = 128 * 1024;
+    if (typeof value !== 'string' || value.length <= span) return bytes(value);
+    if (value.length > archiveLimit) throw new Error("Invalid encrypted data");
+    const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+    const data = new Uint8Array(Math.floor((value.length - padding) * 3 / 4));
+    let started = now(), offset = 0;
+    for (let n = 0; n < value.length; n += span) {
+      if (now() - started >= workBudget) {
+        await yieldToBrowser();
+        started = now();
+      }
+      const part = value.slice(n, n + span);
+      if (n + span < value.length && part.endsWith('=')) throw new Error("Invalid encrypted data");
+      if (typeof data.setFromBase64 === 'function') {
+        validateBase64(part);
+        const { read, written } = data.subarray(offset).setFromBase64(part);
+        if (read !== part.length) throw new Error("Invalid encrypted data");
+        offset += written;
+      } else {
+        const chunk = bytes(part);
+        data.set(chunk, offset);
+        offset += chunk.length;
+        chunk.fill(0);
+      }
+    }
+    if (offset !== data.length) throw new Error("Invalid encrypted data");
+    return data;
+  }
   async function accessRequest(body){
     const origin=new URL(authOrigin);
     if(origin.protocol!=='https:'||origin.origin!==authOrigin||!origin.hostname.endsWith('.workers.dev'))throw new Error('Invalid authentication origin');
@@ -352,7 +396,8 @@
     setStatus('authenticating');
     setBusy(true);
     try {
-      if (!activeWorker()) throw new Error('Unexpected worker');
+      const expected = activeWorker();
+      if (!expected) throw new Error('Unexpected worker');
       const access = await accessRequest({ token, archiveId });
       if (access.archiveId !== archiveId) throw new Error('Archive mismatch');
       const raw = bytes(access.key);
@@ -365,19 +410,23 @@
 
       setStatus('downloading');
       await paint();
+      if (expected !== activeWorker()) throw new Error('Controller changed');
       const envelope = await prepareArchive();
       if (envelope.version !== 2 || envelope.cipher !== 'AES-256-GCM' ||
           envelope.archiveId !== archiveId || envelope.compression !== 'gzip') throw new Error('Invalid envelope');
-      const iv = bytes(envelope.iv), ciphertext = bytes(envelope.ciphertext);
-      if (iv.length !== 12 || ciphertext.length < 17) throw new Error('Invalid envelope');
       setStatus('decrypting');
       await paint();
+      const iv = bytes(envelope.iv), ciphertext = await payload(envelope.ciphertext);
+      envelope.ciphertext = '';
+      if (iv.length !== 12 || ciphertext.length < 17) throw new Error('Invalid envelope');
       const compressed = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key, ciphertext);
       setStatus('unpacking');
       await paint();
       const { files, paths } = await unpack(compressed);
       setStatus('opening');
       await paint();
+      // Never transfer a completed set to a worker installed during the download or unpacking.
+      if (expected !== activeWorker()) throw new Error('Controller changed');
       await request({ type: 'UNLOCK', files }, files.map(file => file.data));
       navigate(targetFor(paths));
     } catch (error) {
@@ -391,22 +440,36 @@
   }
 
   async function unpack(compressed) {
-    let archive;
+    let archive, started = now();
     try {
       const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
       const unpacked = new Uint8Array(await new Response(stream).arrayBuffer());
-      try { archive = JSON.parse(new TextDecoder().decode(unpacked)); }
-      finally { unpacked.fill(0); }
+      try {
+        if (now() - started >= workBudget) await yieldToBrowser();
+        started = now();
+        archive = JSON.parse(new TextDecoder().decode(unpacked));
+      } finally { unpacked.fill(0); }
     } finally { new Uint8Array(compressed).fill(0); }
-    if(archive.version!==1||!Array.isArray(archive.files)||archive.files.length>4096)throw new Error("Invalid archive");
-    const paths=new Set();let size=0;
-    const files=archive.files.map(file => {
-      if(typeof file.path!=="string"||! /^(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+$/.test(file.path)||file.path.split("/").some(part=>part==="."||part==="..")||paths.has(file.path)||typeof file.type!=="string"||/[\r\n]/.test(file.type))throw new Error("Invalid file");
-      paths.add(file.path);const data=bytes(file.data);size+=data.byteLength;if(size>64000000)throw new Error("Archive too large");
-      return {path:file.path,type:file.type,data:data.buffer};
-    });
-    if(!paths.has("index.html"))throw new Error("Missing homepage");
-    return {files,paths};
+    if (archive.version !== 1 || !Array.isArray(archive.files) || archive.files.length > 4096) throw new Error('Invalid archive');
+    const paths = new Set(), files = [];
+    let size = 0;
+    for (const file of archive.files) {
+      if (now() - started >= workBudget) {
+        await yieldToBrowser();
+        started = now();
+      }
+      if (typeof file.path !== 'string' || !/^(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+$/.test(file.path) ||
+          file.path.split('/').some(part => part === '.' || part === '..') || paths.has(file.path) ||
+          typeof file.type !== 'string' || /[\r\n]/.test(file.type)) throw new Error('Invalid file');
+      paths.add(file.path);
+      const data = await payload(file.data);
+      file.data = '';
+      size += data.byteLength;
+      if (size > 64000000) throw new Error('Archive too large');
+      files.push({path:file.path, type:file.type, data:data.buffer});
+    }
+    if (!paths.has('index.html')) throw new Error('Missing homepage');
+    return {files, paths};
   }
   function clearWidget() {
     ++widgetRevision;
