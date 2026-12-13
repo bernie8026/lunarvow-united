@@ -162,10 +162,14 @@
           if (slide) {
             listen(image, "pointerdown", event => {
               if (!event.isPrimary || event.button !== 0) return;
-              drag = {id:event.pointerId, x:event.clientX, y:event.clientY};
               swiped = false;
+              if (event.pointerType === "touch" && area.hasAttribute("data-ref-page-zoom")) return;
+              drag = {id:event.pointerId, x:event.clientX, y:event.clientY};
               image.setPointerCapture(event.pointerId);
             });
+            listen(image, "touchstart", event => {
+              if (event.touches.length > 1) { drag = null; swiped = true; }
+            }, {passive:true});
             // A browser fling can swallow the next tap, even after the slide
             // has settled. Consume only a deliberate, single horizontal drag.
             listen(image, "touchmove", event => {

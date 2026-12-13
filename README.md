@@ -168,6 +168,9 @@ during the same visit.
 In the photo gallery, Tab moves focus without selecting a thumbnail. The
 arrow keys, Home and End move both selection and focus from that thumbnail.
 Pressing Enter or Space then keeps the chosen photo.
+On a phone, pinch to magnify the page and pan across the photo or comparison.
+Return to the original page size to swipe between photos or drag the divider.
+The arrow buttons, presets and slider remain available at either size.
 
 On Photography, Equipment and STEM, each history entry also retains its
 selected photograph and comparison split, hardware selection, credits and

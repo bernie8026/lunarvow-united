@@ -271,6 +271,60 @@ async function photoHeading(page, lang, width) {
   assert(result.fits, label + ' keeps both lines inside the available space');
 }
 
+async function zoomedPhotography(browser, base) {
+  const page = await browser.newPage({viewport:{width:390,height:844}, isMobile:true, hasTouch:true, reducedMotion:'reduce'});
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    const driver = await page.context().newCDPSession(page);
+    const touch = (type, ...touchPoints) => driver.send('Input.dispatchTouchEvent', {type, touchPoints});
+    const setZoom = async factor => {
+      await driver.send('Emulation.setPageScaleFactor', {pageScaleFactor:factor});
+      await page.waitForFunction(value => Math.abs(visualViewport.scale - value) < .01, factor);
+      await frame(page);
+    };
+    await page.goto(base + 'photography.html');
+    await mount(page, 'photography');
+    const photo = page.locator('[data-ref-photo-slide]:visible > [data-pv-picture]');
+    const comparison = page.locator('.ref-photo-comparison');
+    const slider = page.locator('#ref-photo-compare');
+    const position = async target => {
+      await target.evaluate(node => node.scrollIntoView({behavior:'instant', block:'center', inline:'center'}));
+      await frame(page);
+      return target.evaluate(node => {
+        const box = node.getBoundingClientRect(), view = visualViewport;
+        const left = Math.max(0, box.left - view.offsetLeft), right = Math.min(view.width, box.right - view.offsetLeft);
+        const y = (Math.max(0, box.top - view.offsetTop) + Math.min(view.height, box.bottom - view.offsetTop)) / 2;
+        return [{x:right-24, y, id:1}, {x:left+24, y, id:1}];
+      });
+    };
+    for (const target of [photo, comparison]) {
+      await setZoom(2);
+      assert.equal(await target.evaluate(node => getComputedStyle(node).touchAction), 'auto');
+      const [from, to] = await position(target);
+      assert(from.x - to.x > 48);
+      await touch('touchStart', from);
+      await touch('touchMove', to);
+      await touch('touchEnd');
+      await frame(page);
+      assert.equal(await slider.inputValue(), '50', 'pan leaves the colour split alone');
+      assert.equal(await page.locator('[data-ref-photo-slide]:visible').getAttribute('data-ref-photo-slide'), '0');
+      assert.equal(await page.locator('dialog[open]').count(), 0);
+      await setZoom(1);
+      assert.match(await target.evaluate(node => getComputedStyle(node).touchAction), /pan-y/);
+    }
+    const [from, to] = await position(comparison);
+    await touch('touchStart', from);
+    await touch('touchMove', to);
+    await page.waitForFunction(() => Number(document.querySelector('#ref-photo-compare').value) < 40);
+    await touch('touchStart', to, {...from, id:2});
+    await touch('touchEnd');
+    assert.equal(await slider.inputValue(), '50', 'a second finger cancels the unfinished adjustment');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+}
+
 async function photoInteractions(page) {
   const root = page.locator('[data-reference-media="photography"]');
   const selected = () => root.locator('[data-ref-photo-select][aria-pressed="true"]').getAttribute('data-ref-photo-select');
@@ -1095,6 +1149,7 @@ async function run() {
     await findInChapter(page, origin + prefix);
     await deferredPlates(page, origin + prefix);
     await progressivePhotos(page, origin + prefix);
+    await zoomedPhotography(browser, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
     await interruptedFilm(page, origin + prefix);
     for (const name of pages) {
