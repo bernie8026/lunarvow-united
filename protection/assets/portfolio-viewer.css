@@ -403,6 +403,79 @@ dialog.pv-viewer .pv-credit:empty { display: none; }
   dialog.pv-viewer .pv-summary { min-width: 0; display: flex; flex-direction: column; padding: .5rem; }
   dialog.pv-viewer .pv-name { font-size: .9375rem; }
 }
+/* A pinch changes the visible area without changing media queries. Keep
+   the whole frame in that area and size the controls to the actual space. */
+body[data-page] dialog.pv-viewer[data-zoomed] {
+  --pv-gap: clamp(1px, var(--pv-height) * .012, 10px);
+  --pv-gutter: clamp(2px, var(--pv-width) * .021, 22px);
+  /* Keep a row of three buttons in view even on a 320px phone at 5×. */
+  --pv-min: min(24px, 96px / var(--pv-scale));
+  container: pv-screen / size;
+  inset: var(--pv-top) auto auto var(--pv-left);
+  width: var(--pv-width);
+  height: var(--pv-height);
+  padding: max(var(--pv-gap), env(safe-area-inset-top) / var(--pv-scale))
+    max(var(--pv-gutter), env(safe-area-inset-right) / var(--pv-scale))
+    max(var(--pv-gap), env(safe-area-inset-bottom) / var(--pv-scale))
+    max(var(--pv-gutter), env(safe-area-inset-left) / var(--pv-scale));
+}
+dialog.pv-viewer[data-zoomed] :is(.pv-head, .pv-tools) {
+  --pv-target: clamp(var(--pv-min), min(24cqw, 15cqh), 44px);
+  gap: var(--pv-gap);
+}
+dialog.pv-viewer[data-zoomed] :is(.pv-head, .pv-tools) button {
+  min-width: var(--pv-target);
+  height: var(--pv-target);
+  min-height: var(--pv-target);
+}
+dialog.pv-viewer[data-zoomed] button svg { width: min(23px, var(--pv-target) * .65); height: auto; }
+dialog.pv-viewer[data-zoomed] :is([data-pv="reset"], [data-pv="overview"]) {
+  font-size: min(.875rem, var(--pv-target) * .32);
+  padding-inline: 1px;
+}
+dialog.pv-viewer[data-zoomed] button[data-pv="retry"] {
+  font-size: min(1rem, var(--pv-target) * .42);
+  padding: 1px .375em;
+}
+dialog.pv-viewer[data-zoomed] .pv-fallback { font-size: min(.9375rem, 12cqw, 11cqh); }
+dialog.pv-viewer[data-zoomed] #pv-details { max-height: 18cqh; }
+dialog.pv-viewer[data-zoomed] :is(button, #pv-details):focus-visible { outline-offset: -1px; }
+dialog.pv-viewer[data-zoomed] #pv-heading { white-space: nowrap; }
+@container pv-screen (width < 132px) or (height < 132px) {
+  dialog.pv-viewer #pv-heading { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  dialog.pv-viewer:not([data-overview]) .pv-head-actions { width: 100%; justify-content: space-between; }
+}
+@container pv-screen (height < 175px) {
+  dialog.pv-viewer :is(.pv-browse, .pv-zoom) { padding: 0; }
+  dialog.pv-viewer[data-zoomed] #pv-details { max-height: 1.25em; }
+}
+@container pv-screen (height < 270px) {
+  dialog.pv-viewer #pv-details { font-size: min(.8125rem, 10cqh); line-height: 1.25; }
+}
+@container pv-screen (width < 168px) or (height < 320px) {
+  dialog.pv-viewer .pv-count { position: absolute; clip-path: inset(50%); }
+  dialog.pv-viewer .pv-tiles { grid-template-columns: minmax(0, 1fr); }
+  dialog.pv-viewer .pv-summary { display: flex; flex-direction: column; padding: 0; }
+  dialog.pv-viewer .pv-tile .pv-thumb { max-height: 45cqh; }
+}
+@container pv-screen (width < 135px) {
+  dialog.pv-viewer button.pv-tile { flex-direction: column; }
+  dialog.pv-viewer .pv-tile .pv-thumb { width: 100%; }
+  dialog.pv-viewer .pv-tiles { gap: 6px; }
+}
+@media (max-height: 520px) and (min-width: 480px) {
+  body[data-page] dialog.pv-viewer[open][data-zoomed]:not([data-overview]) {
+    grid-template-columns: minmax(0, 1fr) clamp(3 * var(--pv-min) + 6px, 49%, 10.25rem);
+  }
+  dialog.pv-viewer[data-zoomed] :is(.pv-head, .pv-tools) {
+    --pv-target: clamp(var(--pv-min), min(13cqw, (100cqh - 18px) / 3), 44px);
+    gap: 2px;
+  }
+  dialog.pv-viewer[data-zoomed] .pv-plane { grid-row-end: 3; }
+  dialog.pv-viewer[data-zoomed] #pv-details { grid-area: 3 / 1; max-height: 26cqh; }
+  dialog.pv-viewer[data-zoomed] .pv-tools { grid-area: 2 / 2 / -1; flex-wrap: nowrap; }
+  dialog.pv-viewer[data-zoomed] .pv-head { flex-direction: row; align-items: center; }
+}
 @media (prefers-reduced-motion: no-preference) {
   dialog.pv-viewer[open] { animation: pv-appear .16s ease-out; }
   dialog.pv-viewer .pv-plane[aria-busy]::before { animation: pv-spin .85s linear infinite; }

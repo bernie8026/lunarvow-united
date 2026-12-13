@@ -633,6 +633,24 @@
         }
       }
       for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) on(plane, type, finish);
+      // Page zoom and the viewer's own image zoom are independent. Position
+      // the modal before autofocus can pan to a control outside the screen.
+      const viewport = window.visualViewport;
+      function fitViewport() {
+        const magnified = viewport.scale > 1.01;
+        dialog.toggleAttribute("data-zoomed", magnified);
+        if (!magnified) return;
+        dialog.style.setProperty("--pv-left", viewport.offsetLeft + "px");
+        dialog.style.setProperty("--pv-top", viewport.offsetTop + "px");
+        dialog.style.setProperty("--pv-width", viewport.width + "px");
+        dialog.style.setProperty("--pv-height", viewport.height + "px");
+        dialog.style.setProperty("--pv-scale", viewport.scale);
+      }
+      if (viewport) {
+        fitViewport();
+        on(viewport, "resize", fitViewport);
+        on(viewport, "scroll", fitViewport);
+      }
       on(window, "resize", fitView);
       on(window, "pagehide", () => dismiss(false));
       on(document, "visibilitychange", () => { if (document.hidden) dismiss(false); });
