@@ -334,6 +334,8 @@
       background: var(--sv-blue);
     }
     & .skill-index-entry[aria-selected="true"] { color: var(--sv-blue); font-weight: 700; }
+    /* These touch targets meet along their edges on the two-row layout. */
+    & .skill-index-entry:focus-visible { outline-offset: -2px; }
     & .skill-pager {
       display: flex;
       justify-content: space-between;

@@ -133,6 +133,15 @@ module.exports = async function checkSkillView(browser) {
         const r = tab.getBoundingClientRect();
         return r.width >= 44 && r.height >= 44 && r.left >= -1 && r.right <= innerWidth + 1;
       })), 'model tabs fit and maintain their touch area at ' + width);
+      if (width === 390) {
+        await page.keyboard.press('Tab');
+        await buttons.nth(3).focus();
+        assert(await buttons.nth(3).evaluate(tab => {
+          const style = getComputedStyle(tab);
+          return tab.matches(':focus-visible') && parseFloat(style.outlineWidth) >= 2 &&
+            parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset) <= 0;
+        }), 'keyboard focus stays inside the model tab beside the next button');
+      }
     }
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.locator('article[role=tabpanel]').count(),0);
