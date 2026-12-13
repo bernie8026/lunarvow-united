@@ -282,6 +282,23 @@ async function photoInteractions(page) {
   await page.keyboard.press('End'); assert.equal(await selected(), '2');
   await page.keyboard.press('ArrowRight'); assert.equal(await selected(), '0');
   assert.equal(await root.locator('[data-ref-photo-slide]:visible').count(), 1);
+  assert(await root.locator('.ref-photo-gallery').evaluate(n => n === document.activeElement));
+  const thumbs = root.locator('[data-ref-photo-select]');
+  await thumbs.first().focus();
+  await page.keyboard.press('Tab');
+  assert(await thumbs.nth(1).evaluate(n => n === document.activeElement));
+  assert.equal(await selected(), '0', 'Tab alone does not change the photo');
+  for (const [key, index] of [['ArrowRight', 2], ['ArrowRight', 0], ['ArrowLeft', 2], ['Home', 0], ['End', 2], ['ArrowLeft', 1]]) {
+    await page.keyboard.press(key);
+    assert.equal(await selected(), String(index), key + ' selects from the focused thumbnail');
+    assert(await thumbs.nth(index).evaluate(n => n === document.activeElement), key + ' moves focus with the photo');
+    await page.keyboard.press(index % 2 ? 'Space' : 'Enter');
+    assert.equal(await selected(), String(index), 'activation retains the photo chosen with ' + key);
+    assert.equal(await root.locator('[data-ref-photo-slide]:visible').getAttribute('data-ref-photo-slide'), String(index));
+  }
+  await page.keyboard.press('Shift+ArrowRight');
+  assert.equal(await selected(), '1', 'modified arrows are left to the browser');
+  await page.keyboard.press('Home');
   async function split(value) { await root.locator('#ref-photo-compare').evaluate((node, value) => { node.value = value; node.dispatchEvent(new Event('input', { bubbles: true })); }, String(value)); return root.locator('.ref-photo-cool').evaluate(node => getComputedStyle(node).clipPath); }
   const first = await split(18), second = await split(82); assert.notEqual(first, second, 'comparison changes rendered clip'); assert.equal(await split(18), first, 'comparison reverses precisely');
   const slider = root.locator('#ref-photo-compare'), picture = root.locator('.ref-photo-comparison');
