@@ -257,8 +257,15 @@ async function verifyFinder(browser, url) {
     await page.setViewportSize({width:820,height:612});
     await page.waitForFunction(() => document.querySelector('.pf-dialog').style.getPropertyValue('--pf-height') === '612px');
     assert.equal(await list.evaluate(node => node.scrollTop), 0, 'resizing respects a manual scroll');
+    await input.press('ArrowDown');
+    await input.press('ArrowUp');
+    assert(await list.evaluate(node => node.scrollTop > 0), 'reached the end of a long list');
     await input.press('Escape');
     assert(await focus(page, '.pf-trigger'));
+    await tapSearch();
+    assert.equal(await chosen.getAttribute('id'), await result.first().getAttribute('id'));
+    assert.equal(await list.evaluate(node => node.scrollTop), 0, 'a fresh search starts at the visible first choice');
+    await input.press('Escape');
 
     // A short landscape screen at 200% text used to leave a 32px scroll
     // port for links taller than 90px. Exercise both ends of the menu.
@@ -285,6 +292,27 @@ async function verifyFinder(browser, url) {
     await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
     await page.setViewportSize({width:360,height:780});
     await tapSearch();
+    // Pinch zoom narrows the visual viewport while CSS breakpoints and the
+    // layout viewport retain their original width.
+    const driver = await page.context().newCDPSession(page);
+    await input.fill('STEM');
+    for (const scale of [2,3,1]) {
+      await driver.send('Emulation.setPageScaleFactor', {pageScaleFactor:scale});
+      await page.waitForFunction(value => Math.abs(visualViewport.scale - value) < .01, scale);
+      await page.waitForFunction(() => {
+        const panel = document.querySelector('.pf-dialog');
+        return Math.abs(parseFloat(panel.style.getPropertyValue('--pf-height')) - visualViewport.height) < 1;
+      });
+      assert(await dialog.evaluate(panel => {
+        const {offsetLeft, offsetTop, width, height} = visualViewport;
+        return ['.pf-input','.pf-clear','.pf-close','.pf-option[aria-selected=true]'].every(selector => {
+          const node = panel.querySelector(selector), box = node.getBoundingClientRect();
+          return box.width >= 24 && box.height >= 24 && box.left >= offsetLeft - 1 && box.top >= offsetTop - 1 &&
+            box.right <= offsetLeft + width + 1 && box.bottom <= offsetTop + height + 1;
+        });
+      }), 'input, Clear, Close and the chosen result fit at ' + scale + 'x');
+    }
+    await driver.detach();
     for (const [number, terms] of Object.entries({
       '04': ['３Ｄ模型','終末地'],
       '05': ['網頁設計','web design','网页设计','ウェブデザイン','웹 디자인','การออกแบบเว็บ','веб-дизайн',

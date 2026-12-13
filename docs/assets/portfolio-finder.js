@@ -484,6 +484,14 @@
       if (!dialog.open) return;
       const viewport = window.visualViewport;
       const height = viewport?.height || innerHeight;
+      // Pinching the page also changes the visible width and horizontal
+      // origin. Keep the input, results and Close inside that same area.
+      const zoomed = viewport?.scale > 1.01;
+      dialog.toggleAttribute("data-zoomed", zoomed);
+      if (zoomed) {
+        dialog.style.setProperty("--pf-width", viewport.width + "px");
+        dialog.style.setProperty("--pf-left", viewport.offsetLeft + "px");
+      }
       const unit = parseFloat(getComputedStyle(dialog).fontSize) || 16;
       const narrow = dialog.clientWidth < unit * 17.5;
       dialog.style.setProperty("--pf-height", height + "px");
@@ -526,6 +534,11 @@
       document.documentElement.classList.add("portfolio-finder-open");
       dialog.showModal();
       fitViewport();
+      // A hidden dialog can retain the previous scroll offset even after
+      // the list was rebuilt. Start each new search at the selected item.
+      dialog.scrollTop = 0;
+      list.scrollTop = 0;
+      filters.scrollLeft = 0;
       input.focus({preventScroll:true});
     }
     function visit(index) {

@@ -705,6 +705,47 @@ body[data-page] dialog.pf-dialog[data-compact] {
 .pf-dialog[data-narrow] .pf-symbol { width: 1.5em; height: 1.5em; }
 .pf-dialog[data-narrow] .pf-context { max-width: none; grid-column: 2; }
 .pf-dialog[data-narrow] .pf-option > .pf-icon { display: none; }
+/* With pinch zoom, viewport units still describe the full page. Use the
+   visible rectangle and keep the text at the reader's preferred size. */
+body[data-page] dialog.pf-dialog[data-zoomed] {
+  container: finder-panel / inline-size;
+  --pf-gap: clamp(0px, var(--pf-height) - 9rem, 4px);
+  --pf-button: clamp(24px, var(--pf-height) * .21, 44px);
+  left: var(--pf-left);
+  right: calc(100% - var(--pf-left) - var(--pf-width));
+  width: min(38rem, var(--pf-width) - 8px);
+  max-width: none;
+}
+.pf-dialog[data-zoomed][data-narrow] .pf-search { padding-inline: 6px 2px; gap: 2px; }
+.pf-dialog[data-zoomed][data-narrow] .pf-search > .pf-icon { display: none; }
+.pf-dialog[data-zoomed][data-narrow] .pf-filters { padding-inline: 4px; gap: 2px; }
+body[data-page] .pf-dialog[data-zoomed][data-narrow] .pf-filter { padding-inline: .45rem; }
+body[data-page] .pf-dialog[data-zoomed][data-compact] {
+  & .pf-search { min-height: 0; padding-block: 0; }
+  & .pf-filters { padding-block: 1px; }
+  & :is(.pf-input, .pf-clear, .pf-close) { min-height: 0; height: var(--pf-button); }
+  & button.pf-filter { min-height: var(--pf-button); max-width: none; white-space: nowrap; padding-block: 2px; }
+  & .pf-list:not(:empty) { min-height: 30px; padding-block: 1px; }
+  & .pf-option { min-height: 1.75rem; padding-block: 2px; line-height: 1.25; }
+}
+/* On the narrowest screens, stack Clear and Close beside the field. */
+@container finder-panel (width < 9rem) {
+  body[data-page] .pf-dialog[data-zoomed] .pf-search {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 26px;
+    padding-inline: 3px 1px;
+    gap: 0;
+    & input.pf-input { grid-area: 1 / 1 / 3; width: 100%; height: 44px; }
+    & :is(.pf-clear, .pf-close) { width: 26px; height: 24px; }
+    & .pf-close { grid-area: 1 / 2; }
+    & .pf-clear { grid-area: 2 / 2; }
+  }
+  .pf-dialog[data-zoomed][data-narrow] .pf-list { padding-inline: 2px; }
+  .pf-dialog[data-zoomed][data-narrow] .pf-option { display: block; padding-inline: 3px; }
+  .pf-dialog[data-zoomed][data-narrow] .pf-symbol { display: none; }
+  .pf-dialog[data-zoomed][data-narrow] .pf-context { display: block; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   body[data-page] dialog.pf-dialog[open] { animation: pf-reveal .16s ease-out; }
   @keyframes pf-reveal { from { opacity: .5; transform: translateY(-6px); } }
