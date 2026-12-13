@@ -228,6 +228,24 @@ body[data-protected-gate] {
 .gate-form h2 { font-size: clamp(1.5rem, 2vw, 1.85rem); line-height: 1.25; }
 .gate-form-mark { display: grid; flex: none; color: var(--accent); }
 .gate-form-mark svg { width: 1.7rem; height: 1.7rem; }
+/* Reserve the optional action's touch target in the status line from the
+   first paint, so the live check never moves under a visitor's hand. */
+.gate-guidance { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
+.gate-guidance > * { grid-area: 1 / 1; }
+.verification-reload {
+  justify-self: start;
+  max-width: 100%;
+  margin-bottom: -.4rem;
+  border-radius: .3rem;
+  color: var(--muted);
+  font-size: .9rem;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.verification-reload:hover:enabled { color: var(--accent); }
+.gate-form .verification-reload:focus-visible { outline-offset: 0; }
+.verification-reload:disabled, .verification-reload:enabled + .gate-status { visibility: hidden; }
 .gate-status {
   margin-top: .66rem;
   min-height: 2lh;
@@ -522,7 +540,10 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
     </div>
     <h2 id="verification-title" data-gate-copy="heading">人機驗證</h2>
   </div>
-  <p class="gate-status" id="gate-status" role="status" aria-live="polite">正在準備驗證…</p>
+  <div class="gate-guidance">
+    <button type="button" class="verification-reload" id="verification-reload" data-gate-copy="reload" disabled>驗證沒有反應？重新載入</button>
+    <p class="gate-status" id="gate-status" role="status" aria-live="polite">正在準備驗證…</p>
+  </div>
   <div class="gate-check">
     <div class="gate-slot">
       <div class="gate-challenge" id="gate-challenge" hidden></div>

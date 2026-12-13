@@ -304,6 +304,46 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     }
     assert.equal(mediaRequests.length, beforeManual, 'data saving and slow connections keep the film on demand');
     assert.deepEqual(statusRequests, Array(3).fill('GET /v1/portfolio/verification'), 'no real proof or archive request');
+    // Advance only this page's clock. A slow check stays live until the
+    // visitor explicitly asks for a fresh one, including after a rotation.
+    const stalled = await context.newPage();
+    stalled.setDefaultTimeout(7000);
+    stalled.on('pageerror', error => errors.push(error.message));
+    await stalled.setViewportSize({ width: 320, height: 568 });
+    await stalled.emulateMedia({ reducedMotion: 'reduce' });
+    await stalled.clock.install();
+    const destination = origin + prefix + '?lang=zh-HK#work';
+    await stalled.goto(destination, { waitUntil: 'load' });
+    const check = stalled.locator('#gate-challenge button');
+    const reload = stalled.locator('#verification-reload');
+    await check.waitFor();
+    assert(!(await reload.isVisible()));
+    await check.focus();
+    const originalBox = await check.boundingBox();
+    await stalled.clock.fastForward(21000);
+    await reload.waitFor();
+    assert.deepEqual(await check.boundingBox(), originalBox, 'help leaves the active target in place');
+    assert(await check.evaluate(node => node === document.activeElement));
+    const help = await reload.boundingBox();
+    assert(help.width >= 44 && help.height >= 44 && help.y + help.height <= originalBox.y);
+    assert.equal(await stalled.evaluate(() => window.fixtureChallenges.length), 1);
+    assert.equal(statusRequests.length, 4, 'waiting never retries automatically');
+    await reload.focus();
+    await stalled.setViewportSize({ width: 568, height: 320 });
+    await stalled.waitForFunction(() => window.fixtureChallenges.at(-1).size === 'flexible');
+    assert(await check.evaluate(node => node === document.activeElement), 'focus survives replacing the old help action');
+    assert(!(await reload.isVisible()));
+    await check.evaluate(node => node.remove());
+    await stalled.clock.fastForward(21000);
+    await stalled.locator('#gate-skip').focus();
+    await stalled.keyboard.press('Enter');
+    assert(await reload.evaluate(node => node === document.activeElement), 'skip reaches help when the frame is missing');
+    await stalled.keyboard.press('Enter');
+    await check.waitFor();
+    assert(!(await reload.isVisible()));
+    assert.equal(stalled.url(), destination);
+    assert.deepEqual(statusRequests, Array(5).fill('GET /v1/portfolio/verification'), 'one fresh request after the manual restart');
+    await stalled.close();
     assert.deepEqual(unexpectedLocal, []); assert.deepEqual(blockedRequests, []); assert.deepEqual(errors, []);
     console.log(JSON.stringify({ layoutCases: cases, locales, viewports, nativeBackgroundFixture: true, productionLogin: false, productionMp4Decoded: false }));
   } finally {

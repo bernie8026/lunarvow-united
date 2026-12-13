@@ -347,6 +347,12 @@ that keeps the requested page and fragment. A connection change can update
 its status. Only an explicit reload retries the page, and no decrypted content
 is cached.
 
+If the provider returns a widget ID but the frame stays blank or unresponsive,
+the status line offers a manual restart after 20 seconds. The original check
+remains usable. Showing the action leaves focus and the check in place, and
+does not send a request or change the verification lifetime. Choosing it starts
+a fresh check on the same page and discards callbacks from the old widget.
+
 The progress display counts every received byte and refreshes at most once
 per animation frame during a download. After verification the browser decodes
 large base64 fields in 128 KiB slices and yields between slices or files on

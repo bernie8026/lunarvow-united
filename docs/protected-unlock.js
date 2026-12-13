@@ -7,6 +7,7 @@
   const panel = document.getElementById("verification-panel");
   const challenge = document.getElementById("gate-challenge");
   const retry = document.getElementById("verification-retry");
+  const reload = document.getElementById("verification-reload");
   const languageGroup = document.getElementById('gate-languages');
   const languageButtons = Array.from(document.querySelectorAll('[data-gate-language]'));
   const status = document.getElementById("gate-status");
@@ -35,6 +36,7 @@
   const dictionary = {
     'zh-HK': {
       languages: '語言', skip: '跳到人機驗證',
+      reload: '驗證沒有反應？重新載入',
       locale: 'zh-tw', title: '個人作品集', intro: '攝影、網頁設計與 STEM 創作', heading: '人機驗證',
       footer: '由 Cloudflare Turnstile 提供驗證', retry: '重新驗證', preparing: '正在準備驗證…',
       ready: '驗證成功後，頁面會自動開啟。', ended: '上次驗證已失效，請重新驗證。', expired: '驗證已過期，請再試一次。',
@@ -46,6 +48,7 @@
     },
     en: {
       languages: 'Language', skip: 'Skip to verification',
+      reload: 'Stuck? Reload verification',
       locale: 'en', title: 'Portfolio', intro: 'Photography, web design and STEM projects', heading: 'Verify you’re human',
       footer: 'Verification by Cloudflare Turnstile', retry: 'Try again', preparing: 'Preparing verification…',
       ready: 'Your page will open automatically after verification.', ended: 'Please verify again to return to this page.', expired: 'Verification expired. Please try again.',
@@ -57,6 +60,7 @@
     },
     'zh-CN': {
       languages: '语言', skip: '跳至人机验证',
+      reload: '验证没有反应？重新加载',
       locale: 'zh-cn', title: '个人作品集', intro: '摄影、网页设计与 STEM 创作', heading: '人机验证',
       footer: '由 Cloudflare Turnstile 提供验证', retry: '重新验证', preparing: '正在准备验证…',
       ready: '验证成功后，页面会自动打开。', ended: '上次验证已失效，请重新验证。', expired: '验证已过期，请重试。',
@@ -68,6 +72,7 @@
     },
     ja: {
       languages: '言語', skip: '認証に移動',
+      reload: '進まない場合は認証を再読み込み',
       locale: 'ja', title: 'ポートフォリオ', intro: '写真・ウェブデザイン・STEM 作品', heading: '人間であることを確認',
       footer: 'Cloudflare Turnstile による検証', retry: 'もう一度試す', preparing: '確認を準備しています…',
       ready: '確認が完了するとページが自動で開きます。', ended: 'ページに戻るには、もう一度確認してください。', expired: '確認の有効期限が切れました。もう一度お試しください。',
@@ -79,6 +84,7 @@
     },
     ko: {
       languages: '언어', skip: '인증으로 건너뛰기',
+      reload: '멈췄나요? 인증 다시 불러오기',
       locale: 'ko', title: '포트폴리오', intro: '사진, 웹 디자인 및 STEM 프로젝트', heading: '사람인지 확인합니다',
       footer: 'Cloudflare Turnstile 제공', retry: '다시 시도', preparing: '인증 준비 중…',
       ready: '인증이 완료되면 페이지가 자동으로 열립니다.', ended: '이 페이지로 돌아가려면 다시 인증해 주세요.', expired: '인증이 만료되었습니다. 다시 시도해 주세요.',
@@ -90,6 +96,7 @@
     },
     th: {
       languages: 'ภาษา', skip: 'ข้ามไปยังการยืนยัน',
+      reload: 'หากค้าง ให้โหลดการยืนยันใหม่',
       locale: 'th', title: 'แฟ้มผลงาน', intro: 'ภาพถ่าย การออกแบบเว็บ และโครงการ STEM', heading: 'ยืนยันว่าคุณเป็นมนุษย์',
       footer: 'ตรวจสอบโดย Cloudflare Turnstile', retry: 'ลองอีกครั้ง', preparing: 'กำลังเตรียมการยืนยัน…',
       ready: 'หน้าเว็บจะเปิดโดยอัตโนมัติเมื่อยืนยันสำเร็จ', ended: 'โปรดยืนยันอีกครั้งเพื่อกลับไปยังหน้านี้', expired: 'การยืนยันหมดอายุ โปรดลองอีกครั้ง',
@@ -101,6 +108,7 @@
     },
     ru: {
       languages: 'Язык', skip: 'К проверке',
+      reload: 'Зависло? Обновить проверку',
       locale: 'ru', title: 'Портфолио', intro: 'Фотография, веб-дизайн и проекты STEM', heading: 'Проверка',
       footer: 'Проверка от Cloudflare Turnstile', retry: 'Повторить', preparing: 'Подготовка проверки…',
       ready: 'Подтвердите, что вы человек. Страница откроется автоматически.', ended: 'Чтобы вернуться на страницу, пройдите проверку ещё раз.', expired: 'Время проверки истекло. Попробуйте ещё раз.',
@@ -125,7 +133,7 @@
   let state = "preparing", kind = "", busy = false, registration, previousFocus;
   let download={loaded:0,total:0};
   let lastTrack = '';
-  let widget, config, widgetSize, apiPromise;
+  let widget, config, widgetSize, apiPromise, helpTimer;
   let attempt = 0, widgetRevision = 0;
   function renderLoading() {
     if(!loading)return;
@@ -196,7 +204,7 @@
   function focusVerification() {
     // Keep the requested URL (including a deep link's fragment) untouched.
     const next = retry.hidden ? challenge.querySelector('iframe, button') : retry;
-    (next || panel).focus();
+    (next || (reload && !reload.disabled ? reload : panel)).focus();
     panel.scrollIntoView({ block: 'nearest' });
   }
   document.getElementById('gate-skip')?.addEventListener('click', focusVerification);
@@ -482,8 +490,14 @@
     if (!paths.has('index.html')) throw new Error('Missing homepage');
     return {files, paths};
   }
+  function cancelHelp() {
+    clearTimeout(helpTimer);
+    if (reload) reload.disabled = true;
+  }
+
   function clearWidget() {
     ++widgetRevision;
+    cancelHelp();
     if (widget !== undefined) {
       try { window.turnstile.remove(widget); } catch {}
       widget = undefined;
@@ -551,6 +565,7 @@
           // Invalidate this widget before the async exchange. Late callbacks
           // after resizing or changing the language must not reuse a token.
           ++widgetRevision;
+          cancelHelp();
           sessionEnded = false;
           openPortfolio(token, config.archiveId);
         },
@@ -565,8 +580,13 @@
         'unsupported-callback': () => report('unsupported'),
       });
       if (id === undefined) return report('unavailable');
-      if (current()) widget = id;
-      else window.turnstile.remove(id);
+      if (!current()) return window.turnstile.remove(id);
+      widget = id;
+      // The provider can return an ID while its frame is still loading.
+      // Offer help without expiring the check, moving focus or sending a request.
+      if (reload) helpTimer = setTimeout(() => {
+        if (current()) reload.disabled = false;
+      }, 20000);
     } catch { report('unavailable'); }
   }
 
@@ -580,7 +600,7 @@
       requestAnimationFrame(() => {
         queued = false;
         if (busy || widget === undefined || widgetSize === sizeForWidth()) return;
-        const focused = challenge.contains(document.activeElement);
+        const focused = challenge.contains(document.activeElement) || document.activeElement === reload;
         showChallenge();
         if (focused && !busy && widget !== undefined) focusVerification();
       });
@@ -725,12 +745,17 @@
       }
     }
   }
-  retry.addEventListener('click', () => {
-    if (busy || retry.hidden) return;
+  function restartVerification() {
     // Retain the visitor's place when the retry button is removed. Tab then
     // reaches the fresh challenge, including if the iframe appears later.
     panel.focus({ preventScroll: true });
     initialise();
+  }
+  retry.addEventListener('click', () => {
+    if (!busy && !retry.hidden) restartVerification();
+  });
+  reload?.addEventListener('click', () => {
+    if (!busy && !reload.disabled && widget !== undefined) restartVerification();
   });
   initialise();
 })();
