@@ -309,13 +309,23 @@
         attribute(controls.plus, "aria-disabled", String(picture.hidden || scale >= 4));
         attribute(controls.reset, "aria-disabled", String(picture.hidden));
       }
-      function redraw(continuous = false) {
+      // Keep the requested crop separate from the offset that currently
+      // fits. A narrow screen can temporarily force one axis to centre.
+      let crop = null;
+      function redraw({input = false, continuous = false} = {}) {
         if (closed || !board.hidden) return;
         const width = plane.clientWidth, height = plane.clientHeight;
-        const w = picture.naturalWidth || width || 1, h = picture.naturalHeight || height || 1;
+        if (!width || !height) return;
+        const w = picture.naturalWidth || width, h = picture.naturalHeight || height;
         const fit = Math.min(width / w, height / h);
+        if (!input && crop) {
+          const ratio = fit / crop.fit;
+          x = crop.x * ratio;
+          y = crop.y * ratio;
+        }
         x = clamp(x, Math.max(0, (w * fit * scale - width) / 2));
         y = clamp(y, Math.max(0, (h * fit * scale - height) / 2));
+        if (input) crop = scale > 1 ? {x, y, fit} : null;
         // Clamp each input to preserve its focal point. For continuous gestures
         // commit just the latest position each frame. Buttons stay synchronous.
         if (continuous) {
@@ -330,7 +340,7 @@
         scale = Math.max(1, Math.min(4, value));
         x = focus.x - (start.focus.x - start.x) * scale / start.scale;
         y = focus.y - (start.focus.y - start.y) * scale / start.scale;
-        redraw(continuous);
+        redraw({input:true, continuous});
       }
       const requested = new Set();
       function remember(thumb) {
@@ -379,7 +389,7 @@
         const image = batch[next].image;
         index = next;
         pointers.clear(); gesture = null;
-        x = y = 0; scale = 1;
+        x = y = 0; scale = 1; crop = null;
         const source = imageURL(image);
         if (references && previewSources.has(source)) {
           remember(image);
@@ -481,7 +491,10 @@
           if (origin.slide && origin !== chosen) {
             main.querySelector('[data-ref-photo-select="' + chosen.slide.dataset.refPhotoSlide + '"]')?.click();
           }
-          (origin.slide ? chosen : origin).button.focus({preventScroll:true});
+          // On WebKit a newly revealed slide can still have no layout
+          // when its button first receives focus. Check that it is visible.
+          const button = (origin.slide ? chosen : origin).button;
+          if (button.getClientRects().length) button.focus({preventScroll:true});
         }
       }
       // A row of thumbnails can turn into a long list on rotation. Keep
@@ -567,7 +580,7 @@
           if (key === "ArrowRight") x -= 60;
           if (key === "ArrowUp") y += 60;
           if (key === "ArrowDown") y -= 60;
-          redraw();
+          redraw({input:true});
         } else if (batch.length > 1 && (key === "ArrowLeft" || key === "ArrowRight")) {
           display(index + (key === "ArrowRight" ? 1 : -1));
         } else return;
@@ -577,9 +590,22 @@
 
       // All offsets are measured from the centre of the visible image plane.
       // Preserve the point under the fingers while their midpoint also moves.
-      function point(event) {
-        const box = plane.getBoundingClientRect();
+      function point(event, box = plane.getBoundingClientRect()) {
         return {x:event.clientX - box.left - box.width / 2, y:event.clientY - box.top - box.height / 2};
+      }
+      // Rotation can leave a drag or pinch captured in the old coordinate
+      // system. Ignore its tail, including a release that looks like a tap.
+      let dragBox;
+      function pointerPoint(event) {
+        const box = plane.getBoundingClientRect();
+        if (!pointers.size) dragBox = box;
+        else if (box.width !== dragBox.width || box.height !== dragBox.height ||
+                 box.left !== dragBox.left || box.top !== dragBox.top) {
+          pointers.clear();
+          gesture = null;
+          return null;
+        }
+        return point(event, box);
       }
       function fingers() {
         const [a, b] = pointers.values();
@@ -597,13 +623,17 @@
       }, {passive:false});
       on(plane, "pointerdown", event => {
         if (event.button !== 0 || pointers.size >= 2 || picture.hidden) return;
+        const at = pointerPoint(event);
+        if (!at) return;
         plane.setPointerCapture(event.pointerId);
-        pointers.set(event.pointerId, point(event));
+        pointers.set(event.pointerId, at);
         gesture = {...fingers(), x, y, scale, moved:false};
       });
       on(plane, "pointermove", event => {
         if (!pointers.has(event.pointerId) || !gesture) return;
-        pointers.set(event.pointerId, point(event));
+        const at = pointerPoint(event);
+        if (!at) return;
+        pointers.set(event.pointerId, at);
         const {focus, distance} = fingers();
         if (distance && gesture.distance) {
           gesture.moved = true;
@@ -611,11 +641,14 @@
         } else {
           const dx = focus.x - gesture.focus.x, dy = focus.y - gesture.focus.y;
           if (Math.hypot(dx, dy) > 6) gesture.moved = true;
-          if (gesture.moved && scale > 1) { x = gesture.x + dx; y = gesture.y + dy; redraw(true); }
+          if (gesture.moved && scale > 1) { x = gesture.x + dx; y = gesture.y + dy; redraw({input:true, continuous:true}); }
         }
       });
       function finish(event) {
-        if (!pointers.delete(event.pointerId) || !gesture) return;
+        if (!pointers.has(event.pointerId) || !gesture) return;
+        const focus = pointerPoint(event);
+        if (!focus) return;
+        pointers.delete(event.pointerId);
         // WebKit can deliver the entire tail of a drag before the next
         // animation frame. Commit the final offset as the pointer releases.
         if (pending !== null && event.type === "pointerup") redraw();
@@ -626,7 +659,7 @@
         }
         gesture = null;
         if (event.type !== "pointerup" || start.continued) return;
-        const focus = point(event), dx = focus.x - start.focus.x, dy = focus.y - start.focus.y;
+        const dx = focus.x - start.focus.x, dy = focus.y - start.focus.y;
         if (!start.moved && Math.hypot(dx, dy) < 8) zoom(scale === 1 ? 2 : 1, focus);
         else if (scale === 1 && batch.length > 1 && Math.abs(dx) > 38 && Math.abs(dx) > Math.abs(dy) * 1.35) {
           display(index + (dx < 0 ? 1 : -1));

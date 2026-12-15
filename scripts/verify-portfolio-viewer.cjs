@@ -49,6 +49,47 @@ async function viewerInteractions(page, chapter) {
   await page.keyboard.press('ArrowRight');
   assert.equal(await image.getAttribute('src'), source, 'an enlarged image pans in place');
   if (series) {
+    const layout = () => page.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    if (chapter === 'photography') {
+      const crop = () => image.evaluate(node => {
+        const plane = node.closest('.pv-plane');
+        const fit = Math.min(plane.clientWidth / node.naturalWidth, plane.clientHeight / node.naturalHeight);
+        const transform = new DOMMatrixReadOnly(getComputedStyle(node).transform);
+        return {point:transform.e / (fit * transform.a), fit, zoom:transform.a};
+      });
+      const before = await crop();
+      assert(before.point < -1);
+      await page.setViewportSize({width:320, height:640});
+      await layout();
+      const small = await crop();
+      assert(small.fit < before.fit);
+      assert.equal(small.zoom, before.zoom);
+      assert(Math.abs(small.point - before.point) < 1, 'keep the chosen detail centred after resizing');
+      // Landscape can force a narrow photo to the centre. Remember the
+      // requested crop when there is space to return to it in portrait.
+      await page.setViewportSize({width:390, height:844});
+      await layout();
+      await page.mouse.move(110, 220);
+      await page.mouse.down();
+      await page.mouse.move(145, 215);
+      await layout();
+      const dragged = await crop();
+      assert(dragged.point > before.point);
+      await page.setViewportSize({width:844, height:390});
+      await layout();
+      await page.mouse.move(146, 215);
+      await page.mouse.up();
+      await page.setViewportSize({width:390, height:844});
+      await layout();
+      assert(Math.abs((await crop()).point - dragged.point) < 1, 'rotation cancels stale drag coordinates');
+      await page.mouse.move(145, 215);
+      await page.mouse.down();
+      await page.mouse.move(110, 220);
+      await page.mouse.up();
+      await layout();
+      assert(Math.abs((await crop()).point - before.point) < 1, 'the next drag uses the new frame');
+    }
     const position = await image.evaluate(node => node.style.transform);
     await control('overview').click();
     const tiles = dialog.locator('.pv-tile');
@@ -60,8 +101,6 @@ async function viewerInteractions(page, chapter) {
     assert(await tiles.last().evaluate(n => n === document.activeElement));
     if (chapter === 'photography') {
       const board = dialog.locator('.pv-board');
-      const layout = () => page.evaluate(() => new Promise(resolve =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const focusedInView = () => tiles.last().evaluate(tile => {
         const row = tile.getBoundingClientRect(), box = tile.closest('.pv-board').getBoundingClientRect();
         return document.activeElement === tile && row.top >= box.top && row.bottom <= box.bottom;
@@ -156,6 +195,8 @@ async function viewerInteractions(page, chapter) {
   assert(await page.evaluate(() => document.activeElement.matches('.pv-launch:enabled')));
   if (chapter === 'photography') {
     assert.equal(await page.locator('[data-ref-photo-select="1"]').getAttribute('aria-pressed'), 'true');
+    assert(await page.locator('[data-ref-photo-slide="1"] .pv-launch').evaluate(n => n === document.activeElement),
+      'continue navigating from the photo selected in the viewer');
     await page.keyboard.press('Home');
     // A failed image must be recoverable without leaving the open viewer.
     const inline = page.locator('[data-ref-photo-slide]:visible > img');
