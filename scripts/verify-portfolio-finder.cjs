@@ -186,6 +186,62 @@ async function availableTabs(page, url) {
   await driver.detach();
 }
 
+async function keyboardAtZoom(page, url) {
+  const driver = await page.context().newCDPSession(page);
+  const settle = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const zoom = async scale => {
+    await driver.send('Emulation.setPageScaleFactor', {pageScaleFactor:scale});
+    await page.waitForFunction(s => Math.abs(visualViewport.scale - s) < .01, scale);
+    await settle();
+  };
+  try {
+    // With a rail the next control begins four pixels inside the visible
+    // window. On a short phone the header scroll padding can exceed its height.
+    for (const [width,height,scale] of [[1024,768,2],[568,320,4]]) {
+      await page.setViewportSize({width,height});
+      await page.goto(url);
+      await page.locator('.pf-trigger').waitFor();
+      const before = await page.evaluate(wide => {
+        const area = document.querySelector('main');
+        area.innerHTML = '<button id="near">Prev</button><button id="edge">Next</button>';
+        const layout = wide ? [[312,180],[508,180]] : [[20,84],[20,174]];
+        for (const [i,button] of [...area.children].entries()) {
+          button.style.cssText = 'position:absolute;top:0;left:0;width:68px;height:46px';
+          const origin = button.getBoundingClientRect();
+          button.style.left = (layout[i][0] - origin.left) + 'px';
+          button.style.top = (layout[i][1] - origin.top) + 'px';
+        }
+        window.scrollTo({top:0,behavior:'instant'});
+        document.getElementById('near').focus({preventScroll:true});
+        return getComputedStyle(document.documentElement).scrollPaddingBlockStart;
+      },width>1000);
+      await zoom(scale);
+      for (const [key,id] of [['Tab','edge'],['Shift+Tab','near']]) {
+        await page.keyboard.press(key);
+        await settle();
+        const result = await page.evaluate(() => {
+          const target = document.activeElement, r = target.getBoundingClientRect(), v = visualViewport;
+          const bar = document.querySelector('.masthead').getBoundingClientRect();
+          const rail = bar.width < innerWidth - 2;
+          const left = Math.max(v.offsetLeft, rail ? bar.right : 0);
+          const top = Math.max(v.offsetTop, rail ? 0 : bar.bottom);
+          return {
+            id:target.id, scale:v.scale, padding:getComputedStyle(document.documentElement).scrollPaddingBlockStart,
+            full:r.left >= left-1 && r.right <= v.offsetLeft+v.width+1 && r.top >= top-1 && r.bottom <= v.offsetTop+v.height+1,
+            hit:target.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))
+          };
+        });
+        assert.deepEqual(result,{id,scale,padding:before,full:true,hit:true},
+          key + ' shows the entire control at ' + scale + 'x and restores normal scroll padding');
+      }
+      await zoom(1);
+    }
+  } finally {
+    await driver.detach();
+  }
+}
+
 async function verifyFinder(browser, url) {
   const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, reducedMotion:'reduce'});
   const errors = [], network = [], titles = new Set();
@@ -489,6 +545,7 @@ async function verifyFinder(browser, url) {
     assert.deepEqual(network, [], 'no network access while typing or browsing');
     await olderDirectory(page);
     await availableTabs(page,url);
+    await keyboardAtZoom(page,url);
     assert.deepEqual(errors, []);
     console.log('PASS local portfolio search in seven languages, touch, keyboard, session cleanup and private navigation');
   } finally {
