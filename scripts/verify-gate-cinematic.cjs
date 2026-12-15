@@ -74,7 +74,8 @@ async function assertLayout(page, width, height, locale, scale = 100) {
   assert(result.labels.every(Boolean), label + ' video controls have localized descriptions');
   assert.match(result.track, /Gerry & The Pacemakers/, label + ' retains the artist credit');
   assert.equal(result.theme, 'auto', label + ' verification follows system contrast preference');
-  assert(result.field.top >= -1 && result.field.bottom <= height + 1, label + ' entire check is visible without scrolling');
+  assert(result.field.top >= -1 && result.field.bottom <= height + 1,
+    `${label} entire check is visible without scrolling (top ${result.field.top}, bottom ${result.field.bottom})`);
   assert(result.heading.bottom <= result.field.top + 1, label + ' heading clears the check');
   assert(result.guidance.bottom <= result.field.top + 1 || result.field.bottom <= result.guidance.top + 1,
     label + ' the message and reload area stay clear of the check');

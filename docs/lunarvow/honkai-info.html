@@ -536,8 +536,10 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   .gate-form { padding-inline: 8px; }
   .gate-form-heading, .gate-guidance { padding-inline: 8px; }
 }
-/* Let wider language names use the spare space between touch targets. */
+/* Allow for wider fallback fonts in the brand and language choices. */
 @container gate-window (width < 12em) {
+  .gate-brand-name { font-size: 1rem; }
+  .gate-brand-name small { font-size: .56rem; letter-spacing: .09em; }
   .gate-languages { padding-inline: 2px; }
   .gate-languages button { flex-basis: max-content; }
 }
