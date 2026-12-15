@@ -291,10 +291,36 @@ async function verifyFinder(browser, url) {
     }
     await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
     await page.setViewportSize({width:360,height:780});
+    const driver = await page.context().newCDPSession(page);
+    const toggle = page.locator('.menu-toggle'), chapters = page.locator('#main-nav a');
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    for (let i = 0; i < await chapters.count(); i++) await page.keyboard.press('Tab');
+    // Preserve the last focused chapter when a pinch changes the available
+    // columns. Check the actual text, including long translated names.
+    for (const scale of [2,4,1]) {
+      await driver.send('Emulation.setPageScaleFactor', {pageScaleFactor:scale});
+      await page.waitForFunction(value => Math.abs(visualViewport.scale - value) < .01, scale);
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      assert(await chapters.last().evaluate(link => {
+        const {offsetLeft:x, offsetTop:y, width, height} = visualViewport;
+        const inside = r => r.left >= x-1 && r.top >= y-1 && r.right <= x+width+1 && r.bottom <= y+height+1;
+        const toolbar = document.querySelector('.menu-toggle').getBoundingClientRect();
+        const box = link.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(link.querySelector('span[data-i18n]'));
+        const hit = document.elementFromPoint(box.x+box.width/2, box.y+box.height/2);
+        return document.activeElement === link && link.contains(hit) && inside(toolbar) && inside(box) &&
+          inside(text.getBoundingClientRect()) && toolbar.bottom <= box.top+1;
+      }), 'last chapter and Close stay in view at '+scale+'x');
+    }
+    await page.locator('main a[href]').first().focus();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false', 'leaving the header reveals the page');
+    assert(!await page.locator('.masthead').evaluate(h => h.hasAttribute('data-pf-menu')));
+
     await tapSearch();
     // Pinch zoom narrows the visual viewport while CSS breakpoints and the
     // layout viewport retain their original width.
-    const driver = await page.context().newCDPSession(page);
     await input.fill('STEM');
     for (const scale of [2,3,1]) {
       await driver.send('Emulation.setPageScaleFactor', {pageScaleFactor:scale});

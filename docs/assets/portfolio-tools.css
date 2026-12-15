@@ -262,6 +262,7 @@ body[data-page] :is(.pf-dialog button, .masthead[data-portfolio-find] .pf-trigge
     min-width: 0;
     text-align: start;
     line-height: 1.35;
+    white-space: normal;
     overflow-wrap: anywhere;
     box-sizing: border-box;
   }
@@ -359,6 +360,88 @@ html body[data-page][data-theme="light"] .masthead[data-portfolio-find="full"] .
   html body[data-page] .masthead[data-portfolio-find="full"] .menu-toggle::before {
     forced-color-adjust: none;
     color: ButtonText;
+  }
+}
+
+/* A pinched page still has a full-size layout viewport. Keep the original
+   menu and links in the smaller visible rectangle while the menu is open. */
+@media screen and (max-width: 1000px) {
+  html body[data-page][data-portfolio-clarity] .masthead[data-portfolio-find="full"][data-pf-menu] {
+    --pf-menu-hit: calc(44px / var(--pf-menu-scale));
+    --pf-safe-top: calc(env(safe-area-inset-top) / var(--pf-menu-scale));
+    --pf-safe-right: calc(env(safe-area-inset-right) / var(--pf-menu-scale));
+    --pf-safe-left: calc(env(safe-area-inset-left) / var(--pf-menu-scale));
+    --pf-safe-bottom: calc(env(safe-area-inset-bottom) / var(--pf-menu-scale));
+    --pf-menu-type: min(1rem, var(--pf-menu-width) / 9, var(--pf-menu-height) / 8.5);
+    --pf-menu-pad: min(12px, var(--pf-menu-width) * .04, var(--pf-menu-height) * .025);
+    --pf-menu-bar: min(56px, max(24px, var(--pf-menu-type) * 2.15, var(--pf-menu-hit) * 1.25));
+    --pf-menu-head: calc(var(--pf-menu-bar) + var(--pf-safe-top));
+    overflow: visible;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    &::before, & > .main-nav, & > .menu-toggle {
+      position: fixed;
+      box-sizing: border-box;
+      inset: var(--pf-menu-top) auto auto var(--pf-menu-left);
+      width: var(--pf-menu-width);
+      margin: 0;
+      color: var(--pf-ink);
+    }
+    &::before, & > .main-nav { box-shadow: 0 0 0 1px var(--pf-panel); }
+    &::before {
+      content: attr(data-pf-menu);
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      height: var(--pf-menu-head);
+      padding: var(--pf-safe-top) calc(var(--pf-menu-bar) + var(--pf-safe-right)) 0 max(var(--pf-menu-pad), var(--pf-safe-left));
+      background: var(--pf-panel);
+      font: 650 var(--pf-menu-type)/1.1 var(--pf-font);
+      letter-spacing: normal;
+      overflow-wrap: anywhere;
+    }
+    & > .menu-toggle {
+      z-index: 3;
+      width: var(--pf-menu-bar);
+      height: var(--pf-menu-bar);
+      top: calc(var(--pf-menu-top) + var(--pf-safe-top));
+      left: calc(var(--pf-menu-left) + var(--pf-menu-width) - var(--pf-menu-bar) - var(--pf-safe-right));
+      min-width: 0;
+      min-height: 0;
+      outline-offset: -4px;
+      background: transparent;
+    }
+    & > .menu-toggle:is(:hover, :focus-visible) { background: var(--pf-surface); }
+    & > .menu-toggle::before, & > .menu-toggle::after { width: min(20px, var(--pf-menu-bar) * .45); }
+    & > .main-nav {
+      z-index: 2;
+      top: calc(var(--pf-menu-top) + var(--pf-menu-head));
+      height: calc(var(--pf-menu-height) - var(--pf-menu-head));
+      max-height: none;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--pf-menu-type) * 12), 1fr));
+      gap: 1px;
+      padding: var(--pf-menu-pad) max(var(--pf-menu-pad), var(--pf-safe-right))
+        max(var(--pf-menu-pad), var(--pf-safe-bottom)) max(var(--pf-menu-pad), var(--pf-safe-left));
+      scroll-padding-block: var(--pf-menu-pad) max(var(--pf-menu-pad), var(--pf-safe-bottom));
+      background: var(--pf-panel);
+      border-top: 1px solid var(--pf-line);
+    }
+    & > .main-nav a {
+      gap: .5em;
+      padding: .38em .4em;
+      min-height: max(var(--pf-menu-hit), 24px, 2.8em);
+      font: 500 calc(var(--pf-menu-type) * .9375)/1.25 var(--pf-font);
+      letter-spacing: normal;
+      color: var(--pf-ink);
+      border-radius: .6em;
+      outline-offset: -2px;
+    }
+    & > .main-nav a > span[data-i18n] { min-width: 0; font-size: inherit; }
+    & > .main-nav a > .nav-index { font-size: .78em; line-height: inherit; }
+    & > .main-nav a:is([aria-current="page"], :hover, :focus-visible) {
+      color: var(--pf-action);
+      background: var(--pf-selected);
+    }
   }
 }
 
