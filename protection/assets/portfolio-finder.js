@@ -585,6 +585,60 @@
       filters.scrollLeft = 0;
       input.focus({preventScroll:true});
     }
+    // At pinch zoom the layout viewport can contain a result that is still
+    // entirely outside the visible area. Native scrolling can pan both axes.
+    function revealMagnified(element) {
+      const viewport = window.visualViewport;
+      if (!element || !viewport || viewport.scale <= 1.01) return false;
+      const wide = element.getBoundingClientRect().width > viewport.width;
+      element.scrollIntoView({
+        block:"center",
+        inline:wide && !element.matches("img") ? "start" : "center",
+        behavior:"instant"
+      });
+      // Scroll padding is based on the full layout. After panning, the
+      // sticky header may already be outside the visual viewport.
+      const box = element.getBoundingClientRect(), bar = header.getBoundingClientRect();
+      const top = Math.max(viewport.offsetTop, bar.width >= document.documentElement.clientWidth - 2 ? bar.bottom : 0);
+      const height = viewport.offsetTop + viewport.height - top;
+      if (height > 0) {
+        const middle = (height - box.height) / 2;
+        const gap = box.top - top - (element.matches("img") ? middle : Math.max(0, middle));
+        if (Math.abs(gap) > 1) window.scrollBy({top:gap, behavior:"instant"});
+      }
+      return true;
+    }
+
+    function revealHeading(heading, section) {
+      if (revealMagnified(heading)) return;
+      if (section) section.scrollIntoView({block:"start", behavior:"instant"});
+      const box = heading.getBoundingClientRect(), bar = header.getBoundingClientRect();
+      const top = bar.width >= document.documentElement.clientWidth - 2 ? bar.bottom : 0;
+      if (box.top < top - 1 || box.bottom > innerHeight + 1) {
+        heading.scrollIntoView({block:"start", behavior:"instant"});
+      }
+    }
+
+    // A fragment links to a whole section. Its matched heading can be
+    // several screens into it. After the router positions that fragment,
+    // follow just this selection, unless the reader has already moved on.
+    let fragment;
+    const stopFollowing = () => { fragment = null; };
+    for (const type of ["pointerdown", "touchstart", "wheel", "keydown"]) {
+      on(window, type, stopFollowing, {capture:true, passive:true});
+    }
+    on(window, "popstate", () => {
+      const pending = fragment;
+      if (!pending) return;
+      queueMicrotask(() => {
+        if (pending !== fragment) return;
+        stopFollowing();
+        const {heading, hash} = pending;
+        if (!disposed && !main.inert && !dialog.open && location.hash === hash &&
+            document.activeElement === heading && main.contains(heading)) revealHeading(heading);
+      });
+    });
+
     function visit(index) {
       const item = results[index];
       if (!item || !dialog.open) return;
@@ -599,6 +653,7 @@
             button.disabled || !button.getClientRects().length || button.closest('[inert], [hidden], [aria-hidden="true"]')) return;
         button.click();
         target.focus({preventScroll:true});
+        if (revealMagnified(target.querySelector("[data-ref-photo-slide]:not([hidden]) img, .ref-stem-part-heading") || target)) return;
         const bar = header.getBoundingClientRect(), rect = target.getBoundingClientRect();
         const top = bar.width >= document.documentElement.clientWidth - 2 ? bar.bottom : 0;
         const offset = top + Math.max(12, (innerHeight - top - rect.height) / 2);
@@ -617,6 +672,7 @@
         requestAnimationFrame(() => {
           if (disposed || dialog.open || main.inert || document.activeElement !== tab ||
               tab.getAttribute("aria-selected") !== "true") return;
+          if (revealMagnified(tab)) return;
           const preview = tab.closest(".skills-console")?.querySelector(".skill-model") || target;
           const rect = preview.getBoundingClientRect(), button = tab.getBoundingClientRect();
           const bar = header.getBoundingClientRect();
@@ -628,12 +684,15 @@
       } else if (item.target.isConnected && item.heading.isConnected && item.heading.getClientRects().length) {
         if (item.heading.matches("summary") && item.target.matches("details")) item.target.open = true;
         const id = encodeURIComponent(item.target.id);
-        if (id && location.hash !== "#" + id) location.hash = id;
+        if (id && location.hash !== "#" + id) {
+          fragment = {heading:item.heading, hash:"#" + id};
+          location.hash = id;
+        }
         const temporary = !item.heading.hasAttribute("tabindex") && !item.heading.matches("summary");
         if (temporary) item.heading.tabIndex = -1;
         item.heading.focus({preventScroll:true});
         if (temporary) item.heading.addEventListener("blur", () => item.heading.removeAttribute("tabindex"), {once:true});
-        item.target.scrollIntoView({block:"start"});
+        revealHeading(item.heading, item.target);
       }
     }
 

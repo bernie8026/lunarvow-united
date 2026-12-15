@@ -76,6 +76,8 @@ async function availableTabs(page, url) {
   await page.goto(url);
   await page.locator('.pf-trigger').waitFor();
   const input = page.locator('.pf-input'), result = page.locator('.pf-option');
+  await page.setViewportSize({width:390,height:844});
+  const driver = await page.context().newCDPSession(page);
   for (const chapter of ['skills','projects']) {
     const skill = chapter === 'skills';
     await page.evaluate(({chapter,skill}) => {
@@ -135,7 +137,53 @@ async function availableTabs(page, url) {
     await page.locator('#pick-0').evaluate(tab => tab.setAttribute('aria-controls','pane-1'));
     await input.press('Enter');
     assert.deepEqual(await page.evaluate(() => window.tabVisits),[1],'a changed panel must not be activated');
+
+    // Put the result below the first screen. Keep the same selected tab
+    // and the visitor's page scale when the finder closes.
+    await page.evaluate(() => {
+      const group = document.querySelector('main > section');
+      group.style.paddingBlock = '125vh';
+      document.querySelector('#pick-1').style.cssText = 'width:56px;height:48px;';
+    });
+    for (const scale of [2,4]) {
+      await page.evaluate(() => window.scrollTo({top:0,left:0,behavior:'instant'}));
+      await page.keyboard.press('/');
+      await input.fill(skill ? 'optics' : 'second object');
+      await driver.send('Emulation.setPageScaleFactor',{pageScaleFactor:scale});
+      await page.waitForFunction(value => Math.abs(visualViewport.scale - value) < .01, scale);
+      await input.press('Enter');
+      assert(await page.locator('#pick-1').evaluate(async (tab, scale) => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const box = tab.getBoundingClientRect(), v = visualViewport;
+        const top = Math.max(v.offsetTop, document.querySelector('.masthead').getBoundingClientRect().bottom);
+        return document.activeElement === tab && Math.abs(v.scale - scale) < .01 &&
+          box.left >= v.offsetLeft - 1 && box.right <= v.offsetLeft + v.width + 1 &&
+          box.top >= top - 1 && box.bottom <= v.offsetTop + v.height + 1;
+      },scale), chapter + ' search result remains visible at ' + scale + 'x');
+      assert.equal(page.url(),before);
+      await driver.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});
+    }
+
+    // The page router positions a linked section on history changes. The
+    // heading the visitor wanted can be well below that section's start.
+    await page.evaluate(() => {
+      const group = document.querySelector('main > section');
+      group.id = 'deep-section';
+      group.insertAdjacentHTML('beforeend','<h3 id="deep-title">Specific result</h3>');
+      window.addEventListener('popstate', () => group.scrollIntoView({behavior:'instant'}), {once:true});
+    });
+    await page.keyboard.press('/');
+    await input.fill('Specific result');
+    await input.press('Enter');
+    assert(await page.locator('#deep-title').evaluate(async heading => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const box = heading.getBoundingClientRect();
+      return location.hash === '#deep-section' && document.activeElement === heading &&
+        box.top >= document.querySelector('.masthead').getBoundingClientRect().bottom - 1 &&
+        box.bottom <= innerHeight + 1;
+    }), 'the matched heading stays visible after the section jump');
   }
+  await driver.detach();
 }
 
 async function verifyFinder(browser, url) {

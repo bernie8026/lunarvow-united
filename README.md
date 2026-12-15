@@ -169,7 +169,10 @@ welcome screen in any of its seven languages, even after switching languages.
 On phones, the search panel and chapter menu follow the visible area when
 you zoom in. The menu wraps long chapter names and keeps the focused link
 in view as you change the zoom. Tab into the page to close the menu.
-Each new search starts with the first result in view.
+Each new search starts with the first result in view. When a page is
+magnified, choosing a local result brings its tab, heading or photograph
+into the visible area and keeps the zoom level. A heading deep in a long
+section stays in view after the browser follows the section link.
 The browser's Back and Forward controls can restore recent reading positions
 during the same visit.
 
