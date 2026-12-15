@@ -1095,6 +1095,33 @@ html body[data-page] #main .ref-credits summary {
       flex:none;display:grid;place-items:center;min-width:48px;min-height:48px;
       padding:6px;border-radius:50%;background:var(--ap-raised);color:var(--ap-ink);font-size:1.125rem;line-height:1.2;
     }
+    & dialog[data-detail-zoom] {
+      --detail-gap:clamp(2px,min(var(--detail-width),var(--detail-height)) * .028,14px);
+      --detail-side:max(var(--detail-gap),max(env(safe-area-inset-left),env(safe-area-inset-right)) / var(--detail-scale));
+      --detail-above:max(var(--detail-gap),env(safe-area-inset-top) / var(--detail-scale));
+      --detail-below:max(var(--detail-gap),env(safe-area-inset-bottom) / var(--detail-scale));
+      --detail-button:clamp(24px,min(var(--detail-width) * .2,var(--detail-height) * .3),48px);
+      position:fixed;box-sizing:border-box;
+      inset:calc(var(--detail-top) + var(--detail-above)) calc(100% - var(--detail-left) - var(--detail-width))
+            calc(100% - var(--detail-top) - var(--detail-height) + var(--detail-below)) var(--detail-left);
+      margin:auto;min-width:0;min-height:0;max-width:none;
+      width:min(620px,var(--detail-width) - 2 * var(--detail-side));
+      height:fit-content;max-height:calc(var(--detail-height) - var(--detail-above) - var(--detail-below));
+      padding:0 clamp(5px,var(--detail-width) * .05,24px) var(--detail-gap);
+      overflow:auto;overflow-wrap:anywhere;border-radius:calc(2 * var(--detail-gap) + 3px);
+      & .dialog-top {
+        gap:var(--detail-gap);justify-content:space-between;
+        padding-block:min(8px,var(--detail-gap));margin-bottom:var(--detail-gap);
+      }
+      & .dialog-top .file-label {
+        min-width:0;letter-spacing:normal;line-height:1.25;font-size:clamp(9px,var(--detail-width) * .065,13px);
+      }
+      & .dialog-close {
+        min-width:var(--detail-button);min-height:var(--detail-button);
+        padding:0;font-size:min(1.125rem,var(--detail-button) * .7);
+      }
+      & .dialog-close:focus-visible {outline-offset:-2px}
+    }
   }
 
   html body[data-page="contact"] #main {

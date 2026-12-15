@@ -126,6 +126,71 @@
     return refresh;
   }
 
+  // Native dialogs centre on the layout viewport. Under pinch zoom a
+  // phone may display only a small part of that area.
+  function fitDetails({main, on, cleanup}) {
+    const view = window.visualViewport;
+    const dialogs = [...main.querySelectorAll('dialog')].filter(d => d.querySelector('.dialog-top .dialog-close'));
+    if (!view || !dialogs.length) return;
+    let frame, current, progress = 0;
+    function clear(d) {
+      if (!d?.hasAttribute('data-detail-zoom')) return;
+      d.removeAttribute('data-detail-zoom');
+      for (const name of ['left','top','width','height','scale']) d.style.removeProperty('--detail-' + name);
+    }
+    function place(d) {
+      if (view.scale <= 1.01) return clear(d);
+      d.style.setProperty('--detail-left',view.offsetLeft + 'px');
+      d.style.setProperty('--detail-top',view.offsetTop + 'px');
+      d.style.setProperty('--detail-width',view.width + 'px');
+      d.style.setProperty('--detail-height',view.height + 'px');
+      d.style.setProperty('--detail-scale',view.scale);
+      if (!d.hasAttribute('data-detail-zoom')) d.setAttribute('data-detail-zoom','');
+    }
+    function follow() {
+      if (frame || !current?.open) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!current?.open) return;
+        const zoomed = current.hasAttribute('data-detail-zoom');
+        if (!zoomed && view.scale <= 1.01) return;
+        const resized = !zoomed || view.scale <= 1.01 ||
+          current.style.getPropertyValue('--detail-width') !== view.width + 'px' ||
+          current.style.getPropertyValue('--detail-height') !== view.height + 'px';
+        place(current);
+        if (resized) current.scrollTop = progress * (current.scrollHeight - current.clientHeight);
+      });
+    }
+    function opened() {
+      const next = dialogs.find(d => d.open);
+      if (current !== next) clear(current);
+      current = next;
+      progress = 0;
+      if (!current) return;
+      place(current);
+      current.scrollTop = 0;
+    }
+    const changes = new MutationObserver(opened);
+    for (const d of dialogs) {
+      // Position before autofocus, with an observer for older browsers.
+      on(d,'beforetoggle',event => { if (event.newState === 'open') place(d); });
+      changes.observe(d,{attributes:true,attributeFilter:['open']});
+      on(d,'scroll',() => {
+        if (d !== current || !d.open || frame) return;
+        const extent = d.scrollHeight - d.clientHeight;
+        if (extent > 0) progress = Math.max(0,Math.min(1,d.scrollTop / extent));
+      });
+    }
+    on(view,'resize',follow);
+    on(view,'scroll',follow);
+    opened();
+    cleanup(() => {
+      changes.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      dialogs.forEach(clear);
+    });
+  }
+
   function projects({main, on, cleanup}) {
     const zone = main.querySelector('[data-filter-zone="projects"]');
     const search = zone?.querySelector('input[data-search]');
@@ -134,6 +199,7 @@
     const all = zone?.querySelector('[data-filter="all"]');
     if (!search || !result || !reset || !all || !zone.querySelector('[data-filter-item]')) return;
 
+    fitDetails({main, on, cleanup});
     const row = document.createElement('div');
     row.className = 'chapter-results';
     const clear = document.createElement('button');

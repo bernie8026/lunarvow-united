@@ -193,7 +193,10 @@ does not change the recorded reading position.
 `chapter-tools.js` loads only on the pages it enhances. Education can expand
 or collapse courses and reveal a course found by search. Projects can clear
 the current filters and keep the close button reachable in a long detail
-view. Experience mirrors the site's motion control near the background film.
+view. When a phone page is magnified, the notes fit the visible screen.
+Turning the phone keeps your relative reading position. Opening a project
+again starts at its heading. Experience mirrors the site's motion
+control near the background film.
 On the local contact composer, editing a prepared draft hides its obsolete
 preview until the visitor prepares a new one. The helper tracks that change
 as a boolean and adds no network request or saved draft.
