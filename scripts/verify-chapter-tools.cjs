@@ -112,6 +112,55 @@ const projects = `<section data-filter-zone="projects">
     update();
   </script>`;
 
+async function detailZoom(page) {
+  const driver = await page.context().newCDPSession(page);
+  const dialog = page.locator('main dialog');
+  const paint = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const magnify = async factor => {
+    await driver.send('Emulation.setPageScaleFactor', {pageScaleFactor:factor});
+    await page.waitForFunction(z => Math.abs(visualViewport.scale - z) < .01, factor);
+    await paint();
+  };
+  const check = async fraction => {
+    await paint();
+    const result = await dialog.evaluate(d => {
+      const v = visualViewport, box = d.getBoundingClientRect();
+      const button = d.querySelector('[data-close]'), b = button.getBoundingClientRect();
+      const heading = d.querySelector('.dialog-top').getBoundingClientRect();
+      return {
+        fits:box.left >= v.offsetLeft - 1 && box.top >= v.offsetTop - 1 &&
+          box.right <= v.offsetLeft + v.width + 1 && box.bottom <= v.offsetTop + v.height + 1,
+        space:box.bottom - heading.bottom,
+        hit:button.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)),
+        progress:d.scrollTop / (d.scrollHeight - d.clientHeight)
+      };
+    });
+    assert(result.fits && result.hit && result.space >= 30, 'both the close button and notes fit at page zoom');
+    assert(Math.abs(result.progress - fraction) < .02, 'keep reading progress while the dialog is open');
+  };
+  try {
+    await magnify(2);
+    await dialog.evaluate(d => d.showModal());
+    await check(0);
+    await dialog.evaluate(d => { d.scrollTop = (d.scrollHeight - d.clientHeight) * .4; });
+    await check(.4);
+    await magnify(4);
+    await check(.4);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    await dialog.evaluate(d => d.showModal());
+    await check(0);
+    await dialog.locator('[data-close]').evaluate(button => button.click());
+    await paint();
+    assert(!await dialog.evaluate(d => d.open || d.hasAttribute('data-detail-zoom')));
+    assert(Math.abs(await page.evaluate(() => visualViewport.scale) - 4) < .01);
+  } finally {
+    await magnify(1);
+    await driver.detach();
+  }
+}
+
 module.exports = async function verifyChapters(browser, base, locales) {
   const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
   const failures = [];
@@ -237,6 +286,7 @@ module.exports = async function verifyChapters(browser, base, locales) {
     }),'close target stays visible at the end of long notes');
     await page.locator('[data-close]').tap();
     assert.equal(await page.locator('dialog[open]').count(),0);
+    await detailZoom(page);
     await page.setViewportSize({width:390,height:844});
     await load('experience',experience);
     const motion=page.locator('.chapter-motion'), film=page.locator('.work-film');
