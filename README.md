@@ -214,6 +214,10 @@ window. Scrolling manually pauses this until you navigate by keyboard again.
 On a phone, you can open an image after zooming the page. The viewer fits
 the visible screen as you pan or rotate the phone. Its zoom buttons adjust
 the image independently, so closing the viewer keeps your page zoom.
+When the window changes size, the viewer keeps the same detail centred
+where the image bounds permit. Turning back restores the original crop.
+If you rotate mid-gesture, lift your fingers and start a new drag or pinch.
+On closing the gallery, keyboard focus follows the selected photo.
 
 The service worker recognises a specific version of `assets/navigation.js`.
 For that version, it inserts new styles in cascade order before activation,
