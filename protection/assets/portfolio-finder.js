@@ -709,6 +709,30 @@
       event.preventDefault();
       open();
     }
+    // A pinch changes the visible rectangle without changing the page
+    // layout. Tab may otherwise expose just a sliver of the next control.
+    function panForTab(field, view, toolbar) {
+      const box = field.getBoundingClientRect(), bar = header.getBoundingClientRect();
+      const rail = bar.width < document.documentElement.clientWidth - 2;
+      const left = Math.max(view.offsetLeft, !toolbar && rail ? bar.right : 0);
+      const top = Math.max(view.offsetTop, !toolbar && !rail ? bar.bottom : 0);
+      if (box.left >= left && box.right <= view.offsetLeft + view.width &&
+          box.top >= top && box.bottom <= view.offsetTop + view.height) return;
+
+      const align = toolbar ? "nearest" : "center";
+      const inline = box.width > view.width ? "start" : align;
+      // On a short phone the layout's sticky-header padding can exceed
+      // the entire visible height. Ignore it for this instant pan only.
+      const style = document.documentElement.style;
+      const adjust = !rail && !style.scrollPaddingBlockStart;
+      try {
+        if (adjust) style.scrollPaddingBlockStart = "0px";
+        field.scrollIntoView({block:align, inline, behavior:"instant"});
+      } finally {
+        if (adjust) style.removeProperty("scroll-padding-block-start");
+      }
+    }
+
     // Native Tab scrolling may show only the first line of a message field
     // or leave the video behind a sticky header. Adjust only the gap that
     // remains after focus settles. Pointer, modal and reader scrolls stay put.
@@ -716,22 +740,23 @@
       if (event.key !== "Tab" || event.ctrlKey || event.metaKey || event.isComposing || event.defaultPrevented) return;
       requestAnimationFrame(() => {
         const field = document.activeElement, viewport = window.visualViewport;
-        if (disposed || event.defaultPrevented || document.hidden || main.inert || !field ||
-            !(main.contains(field) || field.closest("footer.footer")) ||
+        if (disposed || event.defaultPrevented || document.hidden || main.inert || !field) return;
+        const magnified = viewport?.scale > 1.01;
+        const toolbar = magnified && (field.matches("a.skip") || (header.contains(field) && !nav.contains(field)));
+        if (!(toolbar || main.contains(field) || field.closest("footer.footer")) ||
             !field.matches("textarea, input, select, video[controls], button, summary, a[href], [role=tabpanel], .ref-photo-gallery") ||
             field.closest("dialog, [aria-modal=true], [inert]")) return;
         if (viewport && viewport.scale !== 1) {
-          if (viewport.scale <= 1.01 || !menu?.offsetWidth) return;
-          const box = field.getBoundingClientRect();
-          const top = Math.max(viewport.offsetTop, header.getBoundingClientRect().bottom);
-          if (box.left < viewport.offsetLeft || box.right > viewport.offsetLeft + viewport.width ||
-              box.top < top || box.bottom > viewport.offsetTop + viewport.height) {
-            field.scrollIntoView({block:"center", inline:"center", behavior:"instant"});
-          }
+          if (!magnified) return;
+          panForTab(field, viewport, toolbar);
+          if (toolbar) return;
         }
         const rect = field.getBoundingClientRect(), bar = header.getBoundingClientRect();
-        const top = Math.max(viewport?.offsetTop || 0, bar.width >= document.documentElement.clientWidth - 2 ? bar.bottom : 0) + 8;
-        const bottom = (viewport ? viewport.offsetTop + viewport.height : innerHeight) - 8;
+        const start = Math.max(viewport?.offsetTop || 0, bar.width >= document.documentElement.clientWidth - 2 ? bar.bottom : 0);
+        const end = viewport ? viewport.offsetTop + viewport.height : innerHeight;
+        const room = end - start - rect.height;
+        const margin = magnified && room >= 0 ? Math.min(8, room / 2) : 8;
+        const top = start + margin, bottom = end - margin;
         if (bottom <= top || !rect.height) return;
         // A tall group starts at its heading. Native playback controls live
         // at the opposite edge, including on short landscape screens.
