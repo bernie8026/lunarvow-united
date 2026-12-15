@@ -216,6 +216,23 @@
       syncZoom();
       syncMotion();
     }
+    // Fit the modal before autofocus. A page magnified by the browser can
+    // expose only part of the fixed layout, independently of model zoom.
+    const viewport = window.visualViewport;
+    function fitViewport() {
+      if (!viewport) return;
+      const zoomed = viewport.scale > 1.01;
+      dialog.toggleAttribute("data-zoomed", zoomed);
+      if (!zoomed) return;
+      dialog.style.setProperty("--sv-x", viewport.offsetLeft + "px");
+      dialog.style.setProperty("--sv-y", viewport.offsetTop + "px");
+      dialog.style.setProperty("--sv-width", viewport.width + "px");
+      dialog.style.setProperty("--sv-height", viewport.height + "px");
+      dialog.style.setProperty("--sv-scale", viewport.scale);
+    }
+    function followViewport() {
+      if (dialog.open) fitViewport();
+    }
     function dismiss(restoreFocus = true) {
       if (!dialog.contains(visual)) return;
       if (dialog.open) dialog.close();
@@ -228,6 +245,7 @@
     function show() {
       if (blocked() || dialog.open || document.querySelector("dialog[open]") || !dialog.showModal) return;
       try {
+        fitViewport();
         dialog.showModal();
         html.classList.add("skill-view-open");
         find(".skill-view-stage").append(visual);
@@ -270,6 +288,10 @@
       event.stopPropagation();
     }
     const {on} = scope;
+    if (viewport) {
+      on(viewport, "resize", followViewport);
+      on(viewport, "scroll", followViewport);
+    }
     const actions = {
       open:show, close:() => dismiss(), pause:toggle, reset:() => scene.reset(),
       left:() => scene.turn(-15), right:() => scene.turn(15),
