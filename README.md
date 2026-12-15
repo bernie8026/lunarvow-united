@@ -14,6 +14,10 @@ verification the browser opens the requested page, including links to
 [the STEM workshop](https://bernie8026.github.io/lunarvow-united/stem.html#flight-lab).
 Use the footer verification button to close the session across tabs.
 
+On short screens or with enlarged text, the verification box can appear
+above the introduction. If the check takes longer than usual, a reload
+button appears in the space reserved for its status message.
+
 | Task | Controls |
 | --- | --- |
 | Find a page or heading | Choose Search, press `/`, or use `Ctrl+K` or `⌘K`. Filter by pages or the current page. Use the arrow keys and Enter to open a result. |
