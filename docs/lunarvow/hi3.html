@@ -282,6 +282,7 @@ body[data-protected-gate] {
 .gate-challenge { width: 100%; }
 .gate-challenge > div { width: 100%; line-height: 0; text-align: center; }
 .gate-challenge iframe { margin-inline: auto; vertical-align: middle; }
+.gate-challenge :is(iframe, button) { scroll-margin-block: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-bottom)); }
 .verification-retry {
   width: 100%;
   padding: .75rem 1rem;
@@ -587,7 +588,7 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   .gate-loading-progress::before, .gate-loading-steps [data-state="current"]::before { forced-color-adjust: none; background: Highlight; }
 }
 </style>
-<script src="/lunarvow-united/protected-unlock.js?v=focus-1" defer fetchpriority="high"></script>
+<script src="/lunarvow-united/protected-unlock.js?v=focus-2" defer fetchpriority="high"></script>
 </head>
 <body data-protected-gate>
 <div class="gate-cinema" id="gate-video-stage" aria-hidden="true">

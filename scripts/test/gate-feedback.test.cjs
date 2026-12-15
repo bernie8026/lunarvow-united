@@ -85,6 +85,7 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
   const context = {
     document: {
       currentScript: { src: base + 'protected-unlock.js' }, documentElement: {},
+      handlers: {}, addEventListener(name, fn) { this.handlers[name] = fn; },
       getElementById: id => elements[id] || null, querySelector: () => ({ content: service }),
       querySelectorAll: selector => selector === '[data-loader-step]' ? stages : selector === '[data-gate-copy]' ? copies
         : selector === '[data-gate-language]' ? buttons : [],
@@ -139,6 +140,31 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
     error: () => elements['gate-status'].dataset.kind === 'error',
   };
 }
+
+test('Tab keeps a newly focused verification frame in view without changing the check', async () => {
+  const view = await gate();
+  const doc = view.context.document;
+  const scrolled = [];
+  const frame = { scrollIntoView(options) { scrolled.push([options.block, options.inline]); } };
+  view.elements['gate-challenge'].contains = node => node === frame;
+  const before = view.requests.length;
+  const count = view.widgets.length;
+  doc.activeElement = view.reload;
+  doc.handlers.keydown({key:'Tab', shiftKey:true});
+  doc.activeElement = frame;
+  await view.flush();
+  assert.deepEqual(scrolled, [['nearest', 'nearest']]);
+  for (const event of [{key:'Enter'}, {key:'Tab', ctrlKey:true}, {key:'Tab', defaultPrevented:true}]) {
+    doc.handlers.keydown(event);
+    await view.flush();
+  }
+  doc.handlers.keydown({key:'Tab'});
+  doc.activeElement = view.reload;
+  await view.flush();
+  assert.equal(scrolled.length, 1);
+  assert.equal(view.requests.length, before);
+  assert.equal(view.widgets.length, count);
+});
 
 test('all published routes show the same verification panel and no credential UI', () => {
   const template = fs.readFileSync(path.join(root, 'protection/index.html'), 'utf8')
