@@ -553,6 +553,30 @@ async function frameControls(page, name, video) {
   await video.evaluate(v=>{v.playbackRate=1.25});
   await page.waitForFunction(()=>document.querySelector('[data-film="speed"]').value==='1.25');
   await button('speed').selectOption('1');
+  // The site's motion switch stops the film. It must still be possible to
+  // examine a single frame without enabling animation across the portfolio.
+  await video.evaluate(async v=>{await v.play();document.body.classList.add('motion-paused');});
+  await page.waitForFunction(()=>document.querySelector('[data-ref-video]').paused);
+  await button('speed').selectOption('0.5');
+  assert.equal(await video.evaluate(v=>v.playbackRate),.5,'speed selector and player agree while animations are paused');
+  await button('repeat').click();
+  assert.equal(await video.evaluate(v=>v.loop),false);
+  await button('repeat').click();
+  await video.evaluate(v=>{v.currentTime=0;});
+  await atFrame(0);
+  await button('next').click();
+  await atFrame(1);
+  await video.evaluate(v=>v.play());
+  await frame(page);
+  assert(await video.evaluate(v=>!v.paused && v.muted && document.body.classList.contains('motion-paused')),
+    'deliberate playback leaves the site preference alone');
+  await video.evaluate(v=>v.pause());
+  await frame(page);
+  await page.evaluate(()=>document.body.classList.remove('motion-paused'));
+  await frame(page);
+  assert(await video.evaluate(v=>v.paused),'manual pause survives resuming site animations');
+  await button('speed').selectOption('1');
+
 }
 
 async function videoBehavior(page, name) {
