@@ -561,7 +561,8 @@
       const connection = navigator.connection;
       const conserve = () => connection?.saveData || ["slow-2g","2g","3g"].includes(connection?.effectiveType);
       const states = new Map();
-      const paused = () => document.visibilityState === "hidden" || body.classList.contains("motion-paused") ||
+      const motionPaused = () => body.classList.contains("motion-paused");
+      const covered = () => document.visibilityState === "hidden" ||
         body.classList.contains("portfolio-viewing") || document.documentElement.classList.contains("portfolio-finder-open") ||
         document.documentElement.classList.contains("portfolio-session-checking") || !!main.inert;
       function stop(video, state) {
@@ -569,8 +570,8 @@
         if (!video.paused) { state.systemPause = true; video.pause(); }
       }
       function refresh(video, state) {
-        if (!alive || !state.visible || paused()) { stop(video, state); return; }
-        if (!video.hasAttribute("data-ref-autoplay") || reduced?.matches || conserve() || !video.paused) return;
+        if (!alive || !state.visible || covered()) { stop(video, state); return; }
+        if (motionPaused() || !video.hasAttribute("data-ref-autoplay") || reduced?.matches || conserve() || !video.paused) return;
         if (state.userPaused) { state.showStill?.(); return; }
         video.muted = true;
         video.play()?.catch?.(() => {});
@@ -631,7 +632,7 @@
         on(video, "play", () => {
           video.muted = true;
           state.userPaused = false;
-          if (paused()) stop(video, state);
+          if (covered()) stop(video, state);
         });
         let notice;
         function unavailable() {
@@ -648,7 +649,7 @@
         on(video, "error", unavailable);
         on(video, "loadeddata", () => { if (notice) notice.hidden = true; });
         const study = window.PORTFOLIO_FILM_STUDY?.mount(video, {
-          on, cleanup, language, restore, blocked:() => !alive || paused(),
+          on, cleanup, language, restore, blocked:() => !alive || covered(),
           resumeFrame:state.userPaused ? saved?.frame : undefined,
           remember(frame) { if (state.userPaused) visit.frame = frame; },
           onVisible(callback) { state.showStill = callback; },
@@ -662,7 +663,14 @@
       const refreshAll = () => { for (const [video, state] of states) refresh(video, state); };
       const stopAll = () => { for (const [video, state] of states) stop(video, state); };
       on(document, "visibilitychange", refreshAll); on(window, "pagehide", stopAll);
-      const motion = new MutationObserver(refreshAll);
+      // Pausing site motion stops a running film once. A later manual step
+      // or Play remains available without restarting the site's animations.
+      let wasPaused = motionPaused();
+      const motion = new MutationObserver(() => {
+        const paused = motionPaused();
+        if (paused && !wasPaused) stopAll(); else refreshAll();
+        wasPaused = paused;
+      });
       motion.observe(body, {attributes:true, attributeFilter:["class"]});
       motion.observe(document.documentElement, {attributes:true, attributeFilter:["class"]});
       motion.observe(main, {attributes:true, attributeFilter:["inert"]});
