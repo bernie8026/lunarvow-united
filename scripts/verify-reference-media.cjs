@@ -609,6 +609,64 @@ async function videoBehavior(page, name) {
   await page.evaluate(() => { window.__fixtureDetachedVideo = document.querySelector('[data-reference-media] video[data-ref-video]'); });
 }
 
+async function changingConnection(context, base) {
+  const page = await context.newPage();
+  const errors = [], requests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('.mp4')) requests.push(request.url());
+  });
+  try {
+    await page.addInitScript(() => {
+      const link = Object.assign(new EventTarget(), {effectiveType:'4g', saveData:false});
+      Object.defineProperty(navigator, 'connection', {configurable:true, value:link});
+      const preference = Object.assign(new EventTarget(), {matches:true});
+      const media = window.matchMedia.bind(window);
+      window.matchMedia = query => query.includes('prefers-reduced-data') ? preference : media(query);
+      window.updateLink = change => {
+        const target = 'matches' in change ? preference : link;
+        Object.assign(target, change);
+        target.dispatchEvent(new Event('change'));
+      };
+    });
+    await page.goto(base + 'photography.html');
+    await mount(page, 'photography');
+    const video = page.locator('[data-ref-video]');
+    await video.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.querySelector('[data-ref-video]').poster);
+    await frame(page);
+    assert.equal(requests.length, 0, 'reduced data prevents speculative film requests');
+    const signal = async change => {
+      await page.evaluate(value => window.updateLink(value), change);
+      await frame(page);
+    };
+    await video.evaluate(node => node.play());
+    await signal({effectiveType:'3g'});
+    await signal({matches:false});
+    await signal({downlink:.73, rtt:344});
+    assert(await video.evaluate(node => !node.paused && node.muted),
+      'speed updates on a slow connection respect manual playback');
+    await signal({matches:true});
+    assert(await video.evaluate(node => node.paused), 'a new data preference takes effect even on 3G');
+    await video.evaluate(node => node.play());
+    await signal({matches:false});
+    assert(await video.evaluate(node => !node.paused), 'disabling the preference on 3G respects Play');
+    await video.evaluate(node => node.pause());
+    await frame(page);
+    await signal({effectiveType:'4g'});
+    assert(await video.evaluate(node => node.paused), 'a faster connection respects a manual pause');
+    await video.evaluate(node => node.play());
+    await signal({saveData:true});
+    assert(await video.evaluate(node => node.paused), 'entering data saving stops a running film');
+    await video.evaluate(node => node.play());
+    await signal({downlink:1.6});
+    assert(await video.evaluate(node => !node.paused && node.muted), 'manual Play remains available');
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
 async function interruptedFilm(page, base) {
   await page.emulateMedia({ reducedMotion:'reduce' });
   const route = /\/assets\/references\/studio-lighting-demo\.mp4(?:\?|$)/;
@@ -1211,6 +1269,7 @@ async function run() {
     await progressivePhotos(page, origin + prefix);
     await zoomedPhotography(browser, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
+    await changingConnection(context, origin + prefix);
     await interruptedFilm(page, origin + prefix);
     for (const name of pages) {
       await page.goto(origin + prefix + name + '.html', { waitUntil: 'load' });
