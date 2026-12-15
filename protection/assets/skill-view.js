@@ -50,6 +50,8 @@
   const button = name => '<button type="button" data-sv="' + name + '">' + glyph(name) + '</button>';
   const panel = (...buttons) => '<div class="skill-view-tools" role="group">' + buttons.map(button).join("") + '</div>';
 
+  // A bounded map of model numbers and camera angles in this document.
+  const visits = new Map();
   function mount(scope) {
     const {body, documentElement:html} = document;
     if (body?.dataset.page !== "skills" || body.hasAttribute("data-protected-gate") ||
@@ -140,11 +142,56 @@
     const language = () => Object.hasOwn(controls, html.lang) ? html.lang : "en";
     const blocked = () => document.hidden || main.inert || !main.isConnected || html.classList.contains("portfolio-session-checking");
     const motionOff = () => reduced.matches || body.classList.contains("motion-paused");
+    // The older router remembers only the latest tab for this chapter.
+    // Each history entry can instead have its own selection and still view.
+    const route = history.state?.portfolioRoute;
+    let pendingView;
+    function rememberView() {
+      if (!route) return;
+      visits.delete(route);
+      const index = tabs.findIndex(tab => tab.getAttribute("aria-selected") === "true");
+      if (index < 0 || tabs[index].hidden) return;
+      const {scene, model, yaw, elevation} = canvas.dataset;
+      let pose = pendingView?.index === index ? pendingView : null;
+      if ((held || motionOff()) && Number(scene) === index && model !== "loading" &&
+          Number.isFinite(+yaw) && Number.isFinite(+elevation)) {
+        pose = {index, yaw:+yaw, elevation:+elevation};
+      }
+      visits.set(route, {index, held, pose});
+      if (visits.size > 12) visits.delete(visits.keys().next().value);
+    }
+    function restorePose() {
+      if (!pendingView || closed) return;
+      if (Number(canvas.dataset.scene) !== pendingView.index) {
+        pendingView = null;
+        return;
+      }
+      if (blocked() || body.classList.contains("is-booting") ||
+          html.classList.contains("portfolio-finder-open") || canvas.dataset.model === "loading") return;
+      const {yaw, elevation} = pendingView;
+      pendingView = null;
+      if (!held && !motionOff()) return;
+      scene.reset();
+      if (yaw || elevation) scene.turn(yaw, elevation);
+    }
+    function restoreView() {
+      const saved = visits.get(route);
+      const tab = saved && tabs[saved.index];
+      if (closed || !tab?.isConnected || !zone.contains(tab) || !tab.matches('button[type="button"]') ||
+          tab.matches(':disabled, [aria-disabled="true"]') || tab.closest('[hidden], [aria-hidden="true"]')) return;
+      if (tab.getAttribute("aria-selected") !== "true") tab.click();
+      if (tab.getAttribute("aria-selected") !== "true") return;
+      pendingView = saved.pose;
+      held = saved.held;
+      syncMotion();
+    }
+
     function syncMotion() {
       if (closed) return;
       const disabled = motionOff(), still = held || disabled || blocked() || html.classList.contains("portfolio-finder-open");
       zone.dataset.skillMotion = still ? "still" : "moving";
       scene.hold(held);
+      restorePose();
       window.SkillLoreOrbit?.pause?.(still || dialog.open || body.classList.contains("is-booting"));
       for (const node of all('[data-sv="pause"]')) {
         node.hidden = disabled;
@@ -168,6 +215,7 @@
     }
     function syncImage() {
       const busy = canvas.dataset.model === "loading";
+      restorePose();
       slot.setAttribute("aria-busy", String(busy));
       slot.setAttribute("aria-label",busy ? controls[language()][15] : object.textContent || controls[language()][0]);
     }
@@ -341,7 +389,11 @@
     loading.observe(canvas, {attributes:true,attributeFilter:["data-model","data-zoom"]});
     zone.dataset.skillView = "ready";
     update();
+    // Restore after the router has reapplied its filters and the last
+    // chapter-wide tab. Let the selected model finish loading before turning.
+    if (visits.has(route)) queueMicrotask(restoreView);
     scope.cleanup(() => {
+      rememberView();
       closed = true;
       loading.disconnect();
       state.disconnect();
