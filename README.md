@@ -329,6 +329,10 @@ in the STEM document, including when the router opens it from another page.
 The editor supports 24 instructions and 48 undo steps. It shows available
 space at an invalid row, the end point and the distance travelled. Recent
 programmes are kept in memory for Back and Forward in the same document.
+Returning during a movement or turn restores the last frame, the active
+instruction and the playback speed. Choose Resume to continue from there
+or Previous to return to the start of that instruction. A new visit starts
+with the default example.
 
 ## Verification background video
 
