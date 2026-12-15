@@ -11,7 +11,8 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   const tau = Math.PI * 2;
   const size = 102400;
   const loads = new Map();
-  const controller = new AbortController();
+  const connection = navigator.connection;
+  const reducedData = matchMedia('(prefers-reduced-data: reduce)');
   const from = new Float32Array(size * 4);
   const live = new Float32Array(size * 4);
   const dust = new Float32Array(size * 4);
@@ -28,7 +29,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   let diameter, side, cx, cy, scale, count, flux, pixels, image, depthGrid, stride;
   let paused = false, visible = true, stopped = false, held = false, expanded = false;
   let phase = 'waiting', progress = 0, drag, rotation = 0, wait = 0;
-  let elevation = 0, magnification = 1, warmup = 0;
+  let elevation = 0, magnification = 1, warmup = 0, pendingChoice = 0;
   let offsetX = 0, offsetY = 0;
   let pointer = 0, tilt = 0, light, requestId = 0;
   zone.classList.add('skills-fitted');
@@ -74,33 +75,46 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     }
     return {xyz, parts};
   }
+  function cancelOtherLoads(keep) {
+    for (const [index, entry] of loads) {
+      // A selected neighbour can reuse its transfer. Once all bytes have
+      // arrived, keep the model for a return visit to this tab.
+      if (index === keep || !entry.controller) continue;
+      loads.delete(index);
+      entry.controller.abort();
+    }
+  }
   function loadModel(index, priority) {
-    if (loads.has(index)) return loads.get(index);
+    if (loads.has(index)) return loads.get(index).task;
     const url = new URL('skills-0' + (index + 1) + '.bin?v=2', scope.src);
-    const task = (async () => {
-      const response = await fetch(url, { signal: controller.signal, priority });
+    const entry = {controller:new AbortController()};
+    const {signal} = entry.controller;
+    entry.task = (async () => {
+      const response = await fetch(url, { signal, priority });
       if (!response.ok) throw Error('Particle model unavailable');
-      // Keep the cancellable network transfer separate from decompression.
-      // Each packed object is under 300 KiB. A quick departure can stop it
-      // before the browser allocates the larger point and component buffers.
       const packed = await response.blob();
-      if (stopped) throw Error('Scene disposed');
+      entry.controller = null;
+      if (stopped || signal.aborted) throw Error('Model no longer needed');
       const stream = packed.stream().pipeThrough(new DecompressionStream('gzip'));
-      return decode(await new Response(stream).arrayBuffer());
+      const unpacked = await new Response(stream).arrayBuffer();
+      if (stopped) throw Error('Scene disposed');
+      return decode(unpacked);
     })();
-    loads.set(index, task);
-    task.catch(() => loads.delete(index));
-    return task;
+    loads.set(index, entry);
+    entry.task.catch(() => {
+      // An aborted request can settle after a rapid return to the same item.
+      if (loads.get(index) === entry) loads.delete(index);
+    });
+    return entry.task;
+  }
+  function constrained() {
+    return connection?.saveData || /^(slow-2g|2g|3g)$/.test(connection?.effectiveType) || reducedData.matches;
   }
   function warmAdjacent(index) {
-    const connection = navigator.connection;
-    // Give the current selection the bandwidth first. On a metered or
-    // constrained network, only load an object the visitor actually chose.
-    if (stopped || !visible || covered() || connection?.saveData ||
-        /^(slow-2g|2g|3g)$/.test(connection?.effectiveType) ||
-        matchMedia('(prefers-reduced-data: reduce)').matches) return;
+    if (stopped || !visible || covered() || constrained()) return;
     for (const relative of [1,7]) loadModel((index + relative) % 8, 'low').catch(() => {});
   }
+
   function fallback(index) {
     const data = makeScene(index, size);
     for (let j = 0; j < data.length; j += 4) {
@@ -118,6 +132,11 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     if (stopped || !Number.isFinite(next) || (!initial && next === active)) return;
     const id = ++requestId;
     if (warmup) scope.clearTimeout(warmup);
+    const switching = !loads.has(next) && (pendingChoice || loads.get(active)?.controller);
+    if (pendingChoice) {
+      scope.clearTimeout(pendingChoice);
+      cancelOtherLoads(next);
+    }
     active = next;
     canvas.dataset.scene = String(next);
     canvas.dataset.theme = themes[next];
@@ -127,7 +146,6 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     let loaded = false;
     function show(cloud, kind) {
       if (id !== requestId || stopped) return;
-      loaded = true;
       if (data) {
         from.set(live);
         label('morph');
@@ -135,19 +153,33 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       data = cloud.xyz;
       groups = cloud.parts;
       model = next;
-      rotation = elevation = wait = 0;
-      setZoom(1);
+      // While the full model is arriving, the visitor can already turn,
+      // pan and zoom its procedural preview. Keep that view on replacement.
+      if (!loaded) {
+        rotation = elevation = wait = 0;
+        setZoom(1);
+        loaded = true;
+      }
       canvas.dataset.model = kind;
       sync();
     }
     function recover() {
       if (!loaded && !stopped && id === requestId) show(fallback(next), 'procedural');
     }
-    const timer = scope.setTimeout(recover, 2200);
-    loadModel(next, 'high').then(cloud => {
-      show(cloud, 'cloud');
-      if (!stopped && id === requestId) warmup = scope.setTimeout(() => warmAdjacent(next), 850);
-    }, recover).finally(() => scope.clearTimeout(timer));
+    function request() {
+      if (stopped || id !== requestId) return;
+      pendingChoice = 0;
+      cancelOtherLoads(next);
+      const timer = scope.setTimeout(recover, 2200);
+      loadModel(next, 'high').then(cloud => {
+        show(cloud, 'cloud');
+        if (!stopped && id === requestId) warmup = scope.setTimeout(() => warmAdjacent(next), 850);
+      }, recover).finally(() => scope.clearTimeout(timer));
+    }
+    // Reuse an in-flight transfer on a quick backtrack. On a longer
+    // sequence, stop the old transfer and load only the settled choice.
+    if (switching) pendingChoice = scope.setTimeout(request, 150);
+    else request();
     sync();
   }
   // Monotone tone curves keep glints white, interiors teal, and the space
@@ -340,6 +372,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   }
   function sync() {
     if (stopped) return;
+    if ((!expanded && !visible) || covered()) cancelOtherLoads(active);
     const run = enabled();
     if (!run) {
       // Pausing animation still allows manual rotation and pinch. Theme
@@ -529,6 +562,9 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   on(document, 'portfolio:motion', sync);
   on(document, 'visibilitychange', sync);
   on(reduced, 'change', sync);
+  const limitData = () => { if (constrained()) cancelOtherLoads(active); };
+  if (connection?.addEventListener) on(connection, 'change', limitData);
+  on(reducedData, 'change', limitData);
   const fit = () => resize();
   on(mobile, 'change', fit);
   on(window, 'resize', fit);
@@ -585,7 +621,8 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       if (stopped) return;
       stopped = true;
       if (warmup) scope.clearTimeout(warmup);
-      controller.abort();
+      if (pendingChoice) scope.clearTimeout(pendingChoice);
+      cancelOtherLoads();
       loads.clear();
       finish(true);
       cancelStill();
