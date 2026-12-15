@@ -298,15 +298,15 @@
       target?.addEventListener(type, callback, { ...options, signal: abort.signal });
     // Engines may consider a sliver of a focused link visible. Keep the
     // entire label in view without moving the toolbar or the page behind it.
-    if (fits) on(nav, "focusin", event => {
-      const link = event.target.closest("a");
-      if (!link?.matches(":focus-visible") || menu.getAttribute("aria-expanded") !== "true" ||
+    function revealChapter(link) {
+      if (!link?.matches("a:focus-visible") || !nav.contains(link) || menu.getAttribute("aria-expanded") !== "true" ||
           !menu.offsetWidth || nav.scrollHeight <= nav.clientHeight) return;
       const box = nav.getBoundingClientRect(), item = link.getBoundingClientRect();
-      const distance = item.top < box.top + 3 ? item.top - box.top - 3 :
-        item.bottom > box.bottom - 3 ? item.bottom - box.bottom + 3 : 0;
+      const bottom = box.bottom - (parseFloat(getComputedStyle(nav).scrollPaddingBottom) || 3);
+      const distance = item.top < box.top + 3 ? item.top - box.top - 3 : Math.max(0, item.bottom - bottom);
       if (distance) nav.scrollTop += distance;
-    });
+    }
+    if (fits) on(nav, "focusin", event => revealChapter(event.target.closest("a")));
     // Supply full spoken names for abbreviated labels. Existing names supplied
     // by the document or its language controls remain authoritative.
     const labels = [];
@@ -395,6 +395,7 @@
     function refresh() {
       strings = texts[language()];
       triggerLabel.textContent = strings.open;
+      fitMenu();
       if (addMenuName) menu.setAttribute("aria-label", strings.menu);
       if (addThemeName) theme.setAttribute("aria-label", strings.theme);
       filters.setAttribute("aria-label", strings.group);
@@ -480,7 +481,48 @@
       if (results.length) select(0);
     }
 
+    // At pinch zoom, part of the normal toolbar can be outside the visual
+    // viewport. Reposition the existing menu, keeping its links and tab order.
+    function clearMenuFit() {
+      if (!header.hasAttribute("data-pf-menu")) return;
+      delete header.dataset.pfMenu;
+      for (const key of ["width", "height", "left", "top", "scale"]) {
+        header.style.removeProperty("--pf-menu-" + key);
+      }
+    }
+    function fitMenu() {
+      const viewport = window.visualViewport;
+      if (disposed || !fits || menu.getAttribute("aria-expanded") !== "true") return clearMenuFit();
+      if (!(viewport?.scale > 1.01) || !viewport.width || !viewport.height || !menu.offsetWidth) {
+        clearMenuFit();
+        revealChapter(document.activeElement);
+        return;
+      }
+      if (header.dataset.pfMenu !== strings.menu) header.dataset.pfMenu = strings.menu;
+      header.style.setProperty("--pf-menu-scale", viewport.scale);
+      const sizes = {width:viewport.width, height:viewport.height, left:viewport.offsetLeft, top:viewport.offsetTop};
+      for (const [key, value] of Object.entries(sizes)) header.style.setProperty("--pf-menu-" + key, value + "px");
+      revealChapter(document.activeElement);
+    }
+    if (fits) on(document, "focusin", event => {
+      const field = event.target;
+      if (menu.getAttribute("aria-expanded") === "true" && menu.offsetWidth &&
+          !menu.contains(field) && !nav.contains(field) &&
+          (header.hasAttribute("data-pf-menu") || !header.contains(field))) menu.click();
+      if (!(window.visualViewport?.scale > 1.01) || !menu.offsetWidth || !header.contains(field) ||
+          !field.matches(":focus-visible") || nav.contains(field)) return;
+      requestAnimationFrame(() => {
+        if (disposed || document.activeElement !== field) return;
+        const r = field.getBoundingClientRect(), v = window.visualViewport;
+        if (r.left < v.offsetLeft || r.right > v.offsetLeft + v.width ||
+            r.top < v.offsetTop || r.bottom > v.offsetTop + v.height) {
+          field.scrollIntoView({block:"center", inline:"center", behavior:"instant"});
+        }
+      });
+    });
+
     function fitViewport() {
+      fitMenu();
       if (!dialog.open) return;
       const viewport = window.visualViewport;
       const height = viewport?.height || innerHeight;
@@ -502,7 +544,9 @@
       revealSelection();
     }
     function scheduleFit() {
-      if (dialog.open && !frame) frame = requestAnimationFrame(() => { frame = 0; fitViewport(); });
+      if (!frame && (dialog.open || (fits && menu.getAttribute("aria-expanded") === "true"))) {
+        frame = requestAnimationFrame(() => { frame = 0; fitViewport(); });
+      }
     }
     function reset() {
       input.value = "";
@@ -616,7 +660,16 @@
         if (disposed || event.defaultPrevented || document.hidden || main.inert || !field ||
             !(main.contains(field) || field.closest("footer.footer")) ||
             !field.matches("textarea, input, select, video[controls], button, summary, a[href], [role=tabpanel], .ref-photo-gallery") ||
-            field.closest("dialog, [aria-modal=true], [inert]") || (viewport && viewport.scale !== 1)) return;
+            field.closest("dialog, [aria-modal=true], [inert]")) return;
+        if (viewport && viewport.scale !== 1) {
+          if (viewport.scale <= 1.01 || !menu?.offsetWidth) return;
+          const box = field.getBoundingClientRect();
+          const top = Math.max(viewport.offsetTop, header.getBoundingClientRect().bottom);
+          if (box.left < viewport.offsetLeft || box.right > viewport.offsetLeft + viewport.width ||
+              box.top < top || box.bottom > viewport.offsetTop + viewport.height) {
+            field.scrollIntoView({block:"center", inline:"center", behavior:"instant"});
+          }
+        }
         const rect = field.getBoundingClientRect(), bar = header.getBoundingClientRect();
         const top = Math.max(viewport?.offsetTop || 0, bar.width >= document.documentElement.clientWidth - 2 ? bar.bottom : 0) + 8;
         const bottom = (viewport ? viewport.offsetTop + viewport.height : innerHeight) - 8;
@@ -694,10 +747,12 @@
     on(document, "portfolio:language", () => queueMicrotask(() => { if (!disposed) refresh(); }));
     on(document, "portfolio:navigated", () => { dismiss(false); refresh(); });
     const observer = new MutationObserver(changes => {
+      if (changes.some(change => change.target === menu)) fitMenu();
       if (document.documentElement.classList.contains("portfolio-session-checking")) dismiss(false);
       if (strings !== texts[language()] || (dialog.open && changes.some(change => change.attributeName === "data-portfolio-media"))) refresh();
     });
     observer.observe(document.documentElement, {attributes:true, attributeFilter:["class", "lang"]});
+    if (fits) observer.observe(menu, {attributes:true, attributeFilter:["aria-expanded"]});
     observer.observe(document.body, {attributes:true, attributeFilter:["data-portfolio-media"]});
     refresh();
 
@@ -705,6 +760,8 @@
       if (disposed) return;
       disposed = true;
       observer.disconnect();
+      clearMenuFit();
+      if (frame) cancelAnimationFrame(frame);
       abort.abort();
       dismiss(false);
       dialog.remove();

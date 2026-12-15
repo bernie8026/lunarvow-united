@@ -166,7 +166,9 @@ pages. The finder reads the current navigation, footer and visible headings.
 It reuses the existing links so language choices, history and section
 destinations survive a search. Visitors can search for the topics on the
 welcome screen in any of its seven languages, even after switching languages.
-On phones, the search panel follows the visible area when you zoom in.
+On phones, the search panel and chapter menu follow the visible area when
+you zoom in. The menu wraps long chapter names and keeps the focused link
+in view as you change the zoom. Tab into the page to close the menu.
 Each new search starts with the first result in view.
 The browser's Back and Forward controls can restore recent reading positions
 during the same visit.
