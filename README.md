@@ -566,6 +566,10 @@ Wikimedia CC BY / CC BY-SA and Pexels materials are external references.
 MP4 clips use H.264 and native byte-range playback. Loading is deferred until
 the clip is in view or the visitor requests it. Automatic playback is muted
 and respects reduced motion, data saving, visibility and foreground dialogs.
+Browsers that report reduced data use or a connection of 3G or slower
+show a poster until you start the film. Turning on data saving during
+playback pauses the film. After you press Play again, changes to the
+speed estimate on a slow connection leave the film running.
 Pausing site animations also stops a running film. You can still examine
 one frame at a time, change speed or repeat, or press Play without turning
 the other animations back on.

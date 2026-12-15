@@ -559,7 +559,9 @@
     function manageMedia(target) {
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
       const connection = navigator.connection;
-      const conserve = () => connection?.saveData || ["slow-2g","2g","3g"].includes(connection?.effectiveType);
+      const reducedData = window.matchMedia?.("(prefers-reduced-data: reduce)");
+      const conserve = () => reducedData?.matches || connection?.saveData ? "preference"
+        : ["slow-2g","2g","3g"].includes(connection?.effectiveType) ? "network" : null;
       const states = new Map();
       const motionPaused = () => body.classList.contains("motion-paused");
       const covered = () => document.visibilityState === "hidden" ||
@@ -676,11 +678,23 @@
       motion.observe(main, {attributes:true, attributeFilter:["inert"]});
       const changed = event => { if (event.matches) stopAll(); else refreshAll(); };
       reduced?.addEventListener?.("change", changed);
-      const networkChanged = () => { if (conserve()) stopAll(); else refreshAll(); };
+      // A connection change can be a small update to the speed estimate.
+      // Pause once when the connection slows or the visitor turns on
+      // data saving. A later manual Play survives changes in estimates.
+      let saving = conserve();
+      function networkChanged() {
+        const previous = saving;
+        saving = conserve();
+        if (saving === previous) return;
+        if (!saving) refreshAll();
+        else if (!previous || saving === "preference") stopAll();
+      }
+      reducedData?.addEventListener?.("change", networkChanged);
       connection?.addEventListener?.("change", networkChanged);
       cleanup(() => {
         stopAll(); observer?.disconnect(); previews?.disconnect(); motion.disconnect();
         reduced?.removeEventListener?.("change", changed);
+        reducedData?.removeEventListener?.("change", networkChanged);
         connection?.removeEventListener?.("change", networkChanged);
       });
     }
