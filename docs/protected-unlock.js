@@ -803,6 +803,15 @@
   retry.addEventListener('click', () => {
     if (!busy && !retry.hidden && Date.now() >= retryAt) restartVerification();
   });
+  // When focus crosses into a frame, a focus event inside that document
+  // may not reach this page. Keep its outer box visible after keyboard travel.
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+    requestAnimationFrame(() => {
+      const target = document.activeElement;
+      if (target && challenge.contains(target)) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  });
   // Some browsers leave a wrapped action partly below the viewport on Tab.
   // Moving to it is distinct from revealing it while a check is in progress.
   reload?.addEventListener('focus', () => {

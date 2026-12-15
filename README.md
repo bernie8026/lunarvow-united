@@ -18,7 +18,9 @@ On short screens or with enlarged text, the verification box can appear
 above the introduction. If the check takes longer than usual, a reload
 button appears in the space reserved for its status message. Tabbing to
 the button brings its full label and focus ring above the bottom edge of
-the screen. Press Enter or Space to restart the check.
+the screen. Press Enter or Space to restart the check. When you tab back
+to the verification frame, the page scrolls just enough to reveal it
+and leaves keyboard navigation inside the frame to the browser.
 
 | Task | Controls |
 | --- | --- |
