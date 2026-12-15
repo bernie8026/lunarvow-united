@@ -237,6 +237,11 @@ it follows the visible screen as you zoom or turn the phone. Pinching the
 model changes its size independently of the page. Closing the viewer keeps
 the page magnification and returns focus to the expand button.
 
+Back and Forward recall the model selected on each of the last 12 Skills
+visits in the same document. Paused models and reduced-motion views keep
+their viewing angle, even if the model takes time to load. The viewer
+stays closed on return. This state lives in memory and is cleared on reload.
+
 The renderer pauses behind foreground overlays and releases resources on exit. While
 paused or in reduced motion, continuous drags and zoom gestures update the
 model once per display frame. A theme update during a drag or pinch leaves

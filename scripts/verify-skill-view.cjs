@@ -51,7 +51,12 @@ function prepare() {
     setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window),
     MutationObserver, ResizeObserver, IntersectionObserver
   };
-  window.PORTFOLIO_PAGES = {register(name, src, mount) { mount(scope); }};
+  window.initialMain ||= document.querySelector('main').cloneNode(true);
+  window.mountView = () => window.registeredView(scope);
+  window.PORTFOLIO_PAGES = {register(name, src, mount) {
+    window.registeredView = mount;
+    mount(scope);
+  }};
   window.unmount = () => cleanup.splice(0).reverse().forEach(close => close());
   const find = selector => document.querySelector(selector);
   const tabs = [];
@@ -61,6 +66,7 @@ function prepare() {
   for (const [i, title] of themes.entries()) {
     const tab = document.createElement('button'), card = document.createElement('article');
     tab.id = 'tab-' + i;
+    tab.type = 'button';
     tab.className = 'skill-index-entry';
     tab.setAttribute('role','tab');
     tab.setAttribute('aria-label',title);
@@ -91,6 +97,51 @@ function prepare() {
   select(0);
   return installSkillParticles(scope,canvas,canvas.getContext('2d'),themes,
     () => { throw Error('unexpected model fallback'); });
+}
+
+// Reuse the same registered module across different mounts in one document.
+// The simulated older router applies its chapter-wide tab after each mount.
+async function checkVisits(page, model, control) {
+  const mount = async (route, lastTab, hidden) => {
+    await page.evaluate(route => {
+      window.unmount();
+      document.documentElement.classList.remove('portfolio-session-checking');
+      document.querySelector('main').replaceWith(window.initialMain.cloneNode(true));
+      history.replaceState({portfolioRoute:route},'');
+    },route);
+    assert(await page.evaluate(prepare));
+    return page.evaluate(async ({lastTab, hidden}) => {
+      window.mountView();
+      if (hidden !== undefined) document.getElementById('tab-' + hidden).hidden = true;
+      document.getElementById('tab-' + lastTab).click();
+      await Promise.resolve();
+      return document.querySelector('[role=tab][aria-selected=true]').id;
+    },{lastTab,hidden});
+  };
+  const ready = i => page.waitForFunction(i => {
+    const d = document.querySelector('canvas').dataset;
+    return d.scene === String(i) && d.model === 'cloud';
+  }, i);
+  async function choose(route, i, direction) {
+    assert.equal(await mount(route,i), 'tab-' + i);
+    await ready(i);
+    await control('pause').click();
+    await control('reset').click();
+    await control(direction).click();
+  }
+  await choose('first',3,'left');
+  await choose('second',6,'right');
+  for (const [route,index,other,yaw] of [['first',3,6,-15],['second',6,3,15]]) {
+    assert.equal(await mount(route,other),'tab-' + index,'each entry keeps its own model');
+    await ready(index);
+    assert.equal(await model.getAttribute('data-running'),'false');
+    assert.equal(Number(await model.getAttribute('data-yaw')),yaw);
+    assert.deepEqual(await page.evaluate(() => history.state),{portfolioRoute:route});
+    assert.equal(await page.locator('dialog[open]').count(),0);
+  }
+  assert.equal(await mount('first',6,3),'tab-6','do not activate a filtered model');
+  await ready(6);
+  await page.evaluate(() => unmount());
 }
 
 // Page magnification is independent of the model's own 100–200% zoom.
@@ -265,6 +316,7 @@ module.exports = async function checkSkillView(browser) {
     assert.equal(await page.locator('.skill-view-dialog, .skill-view-open, .skill-model, [data-skill-view]').count(),0);
     assert.equal(await page.locator('.skill-stage .skill-visual [data-lore-canvas]').count(),1);
     assert.equal(await page.locator('article[role=tabpanel]').count(),8);
+    await checkVisits(page, model, control);
     assert.deepEqual(errors,[]);
     assert.deepEqual(unexpected,[]);
   } finally { await page.close(); }
