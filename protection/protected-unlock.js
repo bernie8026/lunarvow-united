@@ -803,6 +803,11 @@
   retry.addEventListener('click', () => {
     if (!busy && !retry.hidden && Date.now() >= retryAt) restartVerification();
   });
+  // Some browsers leave a wrapped action partly below the viewport on Tab.
+  // Moving to it is distinct from revealing it while a check is in progress.
+  reload?.addEventListener('focus', () => {
+    if (reload.matches(':focus-visible')) reload.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   reload?.addEventListener('click', () => {
     if (!busy && !reload.disabled && widget !== undefined) restartVerification();
   });

@@ -16,7 +16,9 @@ Use the footer verification button to close the session across tabs.
 
 On short screens or with enlarged text, the verification box can appear
 above the introduction. If the check takes longer than usual, a reload
-button appears in the space reserved for its status message.
+button appears in the space reserved for its status message. Tabbing to
+the button brings its full label and focus ring above the bottom edge of
+the screen. Press Enter or Space to restart the check.
 
 | Task | Controls |
 | --- | --- |
