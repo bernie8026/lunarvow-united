@@ -46,6 +46,8 @@ async function assertLayout(page, width, height, locale, scale = 100) {
       fit: getComputedStyle(video).objectFit, pointer: getComputedStyle(cinema).pointerEvents,
       decorative: cinema.getAttribute('aria-hidden'), videoTab: video.getAttribute('tabindex'),
       title: rect(document.querySelector('h1')), field: rect(field),
+      heading: rect(document.querySelector('.gate-form-heading')),
+      guidance: rect(document.querySelector('.gate-guidance')),
       border: ['Top', 'Right', 'Bottom', 'Left'].map(side => ({ width: parseFloat(style['border' + side + 'Width']), style: style['border' + side + 'Style'], color: style['border' + side + 'Color'] })),
       controls: [...document.querySelectorAll('.gate-languages button,#gate-challenge button,#gate-video-toggle,#gate-video-sound,#gate-video-source')].filter(node => !node.hidden).map(node => ({
         id: node.id || node.getAttribute('data-gate-language'), text: node.textContent.trim(), ...rect(node),
@@ -67,14 +69,16 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     };
   });
   assert.equal(result.language, locale, label + ' renders requested language');
-  if (scale === 100) assert.equal(result.langRows, 1, label + ' keeps all seven languages in one row');
+  assert.equal(result.langRows, 1, label + ' keeps all seven languages in one row');
   assert(result.mark > 0, label + ' shared logo is available');
   assert(result.labels.every(Boolean), label + ' video controls have localized descriptions');
   assert.match(result.track, /Gerry & The Pacemakers/, label + ' retains the artist credit');
   assert.equal(result.theme, 'auto', label + ' verification follows system contrast preference');
-  if (scale === 100) {
-    assert(result.field.top >= -1 && result.field.bottom <= height + 1, label + ' entire check is visible without scrolling');
-  }
+  assert(result.field.top >= -1 && result.field.bottom <= height + 1,
+    `${label} entire check is visible without scrolling (top ${result.field.top}, bottom ${result.field.bottom})`);
+  assert(result.heading.bottom <= result.field.top + 1, label + ' heading clears the check');
+  assert(result.guidance.bottom <= result.field.top + 1 || result.field.bottom <= result.guidance.top + 1,
+    label + ' the message and reload area stay clear of the check');
   assert(result.mediaOverflow <= 1, label + ' keeps the video credit inside the player controls');
   assert(Math.abs(result.slot.height - result.field.height) < 1, label + ' reserves the provider height');
   assert.equal(result.pressed, 1, label + ' has one selected language');
@@ -106,7 +110,8 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     }
   }
   const input = page.locator('#gate-challenge button');
-  await page.locator('[data-gate-language]').last().focus();
+  const lastLanguage = page.locator('[data-gate-language]').last();
+  await lastLanguage.focus();
   await page.keyboard.press('Tab');
   await input.scrollIntoViewIfNeeded();
   const focus = await input.evaluate(node => {
@@ -114,6 +119,9 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     return { active: document.activeElement === node, visible: box.top >= -1 && box.bottom <= innerHeight + 1, outline: parseFloat(style.outlineWidth), outlineStyle: style.outlineStyle };
   });
   assert(focus.active && focus.visible && focus.outline >= 2 && focus.outlineStyle !== 'none', label + ' verification focus remains visible');
+  await page.keyboard.press('Shift+Tab');
+  assert(await lastLanguage.evaluate(node => node === document.activeElement),
+    label + ' reverse navigation returns to the language choices');
 }
 
 (async () => {
@@ -235,11 +243,17 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     assert(await page.locator('#gate-challenge button').evaluate(node => node === document.activeElement),
       'a focused check keeps keyboard focus after rotation');
     assert.equal(new URL(page.url()).hash, '#work');
-    for (const [width, height, scale] of [[667, 375, 150], [844, 390, 200], [896, 560, 200], [320, 568, 200]]) {
+    // Text-only zoom can change the space for the provider without changing
+    // the viewport. Include split screens and short browser windows too.
+    for (const [width, height, scale] of [
+      [320, 350, 200], [320, 568, 200], [360, 740, 150], [390, 844, 200],
+      [568, 320, 150], [667, 375, 150], [844, 390, 200], [896, 560, 200],
+      [624, 720, 175], [800, 600, 150], [1024, 695, 200],
+    ]) {
       await page.setViewportSize({ width, height });
       await page.evaluate(size => { document.documentElement.style.fontSize = size + '%'; }, scale);
       await frames(page);
-      for (const locale of ['zh-HK', 'en', 'ru']) {
+      for (const locale of locales) {
         await page.locator(`[data-gate-language="${locale}"]`).click(); await frames(page);
         await assertLayout(page, width, height, locale, scale); cases++;
       }

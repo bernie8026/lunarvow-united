@@ -230,6 +230,13 @@ body[data-protected-gate] {
 .gate-form-mark svg { width: 1.7rem; height: 1.7rem; }
 /* Reserve the optional action's touch target in the status line from the
    first paint, so the live check never moves under a visitor's hand. */
+/* Keep the reading order on a separate grid. The outer panel takes
+   programmatic focus while the provider loads and has tabindex="-1". */
+.gate-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  reading-flow: grid-rows;
+}
 .gate-guidance { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
 .gate-guidance > * { grid-area: 1 / 1; }
 .verification-reload {
@@ -424,44 +431,117 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   .gate-status { margin-top: .4rem; font-size: .9rem; }
   .gate-slot { margin-top: .8rem; }
 }
-/* Container ems follow the actual page text size, including text-only zoom.
-   Reserve space for the 300px check and move the video link below both columns. */
-@media (min-width: 30rem) and (max-height: 31rem) {
+/* The single-column layout serves phones and split screens. When text
+   grows too large for the space, put the check ahead of the introduction. */
+@container gate-window (width < 19.5em) {
+  .gate-header { padding-inline: max(8px, env(safe-area-inset-left), env(safe-area-inset-right)); }
+}
+@media (max-width: 53rem) and (height > 35rem) {
+  @container gate-window (width < 19.5em) or ((width >= 480px) and (width < 36em)) {
+    .gate-header { gap: 12px; padding-top: max(12px, env(safe-area-inset-top)); }
+    .gate-brand { gap: min(.5rem, 10px); }
+    .gate-brand-mark { height: min(2.8rem, 64px); }
+    [data-protected-gate] main {
+      grid-template-areas: "form" "intro" "video";
+      padding-top: 18px;
+    }
+    .gate-form {
+      padding: 16px;
+      border-radius: 24px;
+    }
+    .gate-form h2 { font-size: 1.25rem; }
+    .gate-form-mark { display: none; }
+    .gate-guidance { order: 1; margin-top: .5rem; }
+    .gate-status { margin-top: 0; }
+    .verification-reload { margin-bottom: 0; }
+    .gate-slot { margin-top: 12px; }
+  }
+}
+
+/* Short screens need room for the complete check, even when visitors
+   enlarge just the text. Keep the live control above its changing message.
+   The language bar can share a row with the brand as long as all seven
+   targets still fit. */
+@media (max-height: 35rem), (min-width: 53rem) and (max-height: 48rem) {
+  @container gate-window (width < 44em) {
+    .gate-form {
+      align-self: start;
+      padding-block: 12px;
+      border-radius: min(1.25rem, 24px);
+    }
+    .gate-guidance { order: 1; margin-top: min(.4rem, 8px); }
+    .gate-status { margin-top: 0; }
+    .verification-reload { margin-bottom: 0; }
+    .gate-slot { margin-top: 10px; }
+    .verification-retry { min-height: 65px; padding-block: .25rem; }
+  }
   @container gate-window (width < 39em) {
     .gate-header {
       flex-flow: row wrap;
       justify-content: center;
-      gap: .45rem .75rem;
-      padding-block: max(.55rem, env(safe-area-inset-top)) 0;
+      gap: 8px .5rem;
+      padding-block: max(8px, env(safe-area-inset-top)) 0;
     }
+    .gate-brand { gap: min(.5rem, 10px); }
     .gate-brand-mark { height: 2.35rem; }
-    .gate-languages { width: min(100%, 22rem); min-width: min(316px, 100vw - 4px); }
+    .gate-languages { flex: 1 1 316px; max-width: 22rem; min-width: min(316px, 100vw - 4px); }
     .gate-languages button { flex: 1 1 44px; padding-inline: 0; }
     [data-protected-gate] main {
       max-width: none;
       grid-template-areas: "intro form" "video video";
-      grid-template-columns: minmax(0, 1fr) min(300px + 1.5rem, 74%);
+      grid-template-columns: minmax(0, 1fr) min(max(300px + 1.5rem, 51%), 74%);
       gap: 1rem .8rem;
-      padding-block: .75rem;
+      padding-block: 12px .75rem;
     }
     .gate-intro { text-align: start; }
     .gate-intro h1 { font-size: clamp(1.25rem, 18cqi, 2rem); }
     .gate-intro:is(:lang(ru), :lang(ja)) h1 { font-size: clamp(1.25rem, 13.75cqi, 2rem); }
     .gate-intro-copy { font-size: 1rem; margin: .5rem 0 0; }
-    .gate-form { padding: .875rem .75rem; }
+    .gate-form { padding-inline: .75rem; }
+    .gate-form-heading { gap: .45rem; }
     .gate-form h2 { font-size: 1.25rem; }
     .gate-status { font-size: .9rem; }
     .gate-video-panel { justify-self: center; }
   }
-  @container gate-window (width < 23em) {
+  /* The em breakpoints follow the text size. When the introduction and
+     the 300px control cannot share a row, keep the control on screen. */
+  @container gate-window (width < 27em) or (width < 520px) {
     [data-protected-gate] main {
-      grid-template-areas: "intro" "form" "video";
+      grid-template-areas: "form" "intro" "video";
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto auto auto;
     }
     .gate-intro { text-align: center; }
     .gate-intro h1 { font-size: min(14cqi, 1.875rem); }
   }
+  @container gate-window (width < 21em) {
+    .gate-form { padding-inline: 16px; }
+    .gate-form-mark { display: none; }
+  }
+}
+@media (max-height: 21rem) {
+  .gate-header { padding-top: max(4px, env(safe-area-inset-top)); gap: 5px .5rem; }
+  .gate-brand-mark { height: 2rem; }
+  .gate-brand-name { line-height: 1.1; }
+  .gate-brand-name small { margin-top: 4px; }
+  [data-protected-gate] main { padding-top: 8px; }
+  .gate-form { padding-top: 8px; }
+  .gate-slot { margin-top: 6px; }
+}
+
+/* At 320px wide a small outer gutter still leaves 300px for the
+   flexible control, avoiding an extra 75px of height. */
+@media (max-height: 27rem) and (max-width: 30rem) {
+  body[data-protected-gate] { --gutter: clamp(2px, 50vw - 158px, 12px); }
+  .gate-form { padding-inline: 8px; }
+  .gate-form-heading, .gate-guidance { padding-inline: 8px; }
+}
+/* Allow for wider fallback fonts in the brand and language choices. */
+@container gate-window (width < 12em) {
+  .gate-brand-name { font-size: 1rem; }
+  .gate-brand-name small { font-size: .56rem; letter-spacing: .09em; }
+  .gate-languages { padding-inline: 2px; }
+  .gate-languages button { flex-basis: max-content; }
 }
 @container gate-window (width < 21em) {
   .gate-video-controls { flex-wrap: wrap; justify-content: center; padding: .45rem .6rem; gap: .2rem .55rem; }
@@ -549,14 +629,16 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
     </div>
     <h2 id="verification-title" data-gate-copy="heading">人機驗證</h2>
   </div>
-  <div class="gate-guidance">
-    <button type="button" class="verification-reload" id="verification-reload" data-gate-copy="reload" disabled>驗證沒有反應？重新載入</button>
-    <p class="gate-status" id="gate-status" role="status" aria-live="polite">正在準備驗證…</p>
-  </div>
-  <div class="gate-check">
-    <div class="gate-slot">
-      <div class="gate-challenge" id="gate-challenge" hidden></div>
-      <button type="button" class="verification-retry" id="verification-retry" data-gate-copy="retry" hidden>重新驗證</button>
+  <div class="gate-fields">
+    <div class="gate-guidance">
+      <button type="button" class="verification-reload" id="verification-reload" data-gate-copy="reload" disabled>驗證沒有反應？重新載入</button>
+      <p class="gate-status" id="gate-status" role="status" aria-live="polite">正在準備驗證…</p>
+    </div>
+    <div class="gate-check">
+      <div class="gate-slot">
+        <div class="gate-challenge" id="gate-challenge" hidden></div>
+        <button type="button" class="verification-retry" id="verification-retry" data-gate-copy="retry" hidden>重新驗證</button>
+      </div>
     </div>
   </div>
 </section>

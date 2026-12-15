@@ -148,11 +148,14 @@ async function runCase(width, requested, expected, height=844) {
       });
     }
     if (height < 500) {
-      await challenge.evaluate(button=>{
-        document.documentElement.style.fontSize='200%';
-        button.scrollIntoView({block:'center',behavior:'instant'});
-      });
-      assert(await page.evaluate(()=>scrollY>64),'this challenge requires scrolling');
+      await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+      await page.waitForFunction(() => window.fixtureChallenges.at(-1).size === 'compact');
+      const box = await challenge.boundingBox();
+      assert(box.y >= 0 && box.y + box.height <= height + 1, 'the enlarged check starts in view');
+      // A visitor may scroll down to read the guidance below the check.
+      // Start the transition from that scrolled position to exercise its reset.
+      await challenge.evaluate(button => button.scrollIntoView({block:'start', behavior:'instant'}));
+      assert(await page.evaluate(() => scrollY > 64), 'the entrance is scrolled before verification');
     }
     await challenge.click();
     await contentReady(page);
