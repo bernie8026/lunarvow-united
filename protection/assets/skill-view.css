@@ -563,6 +563,71 @@
       & .skill-view-count, & .skill-view-ratio { min-width: 40px; font-size: 13px; }
       & .skill-view-tips { display: none; }
     }
+    /* Browser zoom changes the part of the page that is visible. Let
+       controls grow until the complete set would no longer fit. */
+    &[data-zoomed] {
+      --sv-key: clamp(44px / var(--sv-scale), min(var(--sv-width) * .145, var(--sv-height) * .15), 44px);
+      --sv-gap: min(8px, var(--sv-key) * .13);
+      inset: var(--sv-y) auto auto var(--sv-x);
+      width: var(--sv-width);
+      height: var(--sv-height);
+      padding: max(var(--sv-gap), env(safe-area-inset-top) / var(--sv-scale))
+        max(var(--sv-gap), env(safe-area-inset-right) / var(--sv-scale))
+        max(var(--sv-gap), env(safe-area-inset-bottom) / var(--sv-scale))
+        max(var(--sv-gap), env(safe-area-inset-left) / var(--sv-scale));
+      gap: var(--sv-gap);
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto auto;
+      & .skill-view-heading { grid-area: auto; gap: var(--sv-gap); padding-bottom: var(--sv-gap); }
+      & #skill-view-name {
+        font-size: min(1rem, var(--sv-key) * .4);
+        white-space: normal;
+        overflow-wrap: anywhere;
+        max-height: 3em;
+        overflow-y: auto;
+      }
+      & .skill-view-stage { grid-area: auto; }
+      & .skill-view-footer {
+        display: grid;
+        grid-area: auto;
+        grid-template-columns: 1fr 1fr;
+        justify-items: center;
+        gap: var(--sv-gap) 0;
+      }
+      & .skill-view-tools {
+        grid-area: 1 / 1 / 2 / -1;
+        padding: min(2px, var(--sv-key) * .045);
+        gap: min(4px, var(--sv-key) * .08);
+      }
+      & .skill-view-steps { grid-area: 2 / 1; gap: 0; }
+      & .skill-view-zoom { grid-area: 2 / 2; gap: 0; }
+      & .skill-view-count, & .skill-view-ratio {
+        min-width: calc(var(--sv-key) * 1.04);
+        font-size: min(.875rem, var(--sv-key) * .315);
+      }
+      & .skill-view-tips { font-size: min(.8125rem, var(--sv-key) * .31); }
+      & button[data-sv] {
+        width: var(--sv-key);
+        height: var(--sv-key);
+        outline-offset: -1px;
+      }
+      & button[data-sv] svg { width: min(20px, var(--sv-key) * .52); height: auto; }
+      & button[data-sv="reset"]::after { display: none; }
+      @media (orientation: landscape) and (min-width: 480px) {
+        --sv-key: clamp(44px / var(--sv-scale), min(var(--sv-width) * .092, var(--sv-height) * .15), 44px);
+        grid-template-columns: minmax(0, 1fr) calc(4.5 * var(--sv-key) + 2px);
+        grid-template-rows: auto minmax(0, 1fr);
+        & .skill-view-heading { grid-area: 1 / 2; }
+        & .skill-view-stage { grid-area: 1 / 1 / 3; }
+        & .skill-view-footer {
+          display: flex;
+          grid-area: 2 / 2;
+          flex-direction: column;
+          align-self: center;
+        }
+        & .skill-view-tips { display: none; }
+      }
+    }
     @media (prefers-reduced-motion: no-preference) {
       &[open] { animation: skill-view-enter .16s ease-out; }
     }

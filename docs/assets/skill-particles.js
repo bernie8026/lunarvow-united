@@ -342,7 +342,9 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     if (stopped) return;
     const run = enabled();
     if (!run) {
-      finish(true);
+      // Pausing animation still allows manual rotation and pinch. Theme
+      // and layout notifications must not release an active pointer.
+      if (!interactive()) finish(true);
       if (frame) cancelAnimationFrame(frame);
       frame = last = 0;
       if (data && still() && !document.body.classList.contains('is-booting') && phase !== 'orbit') label('orbit');
@@ -363,7 +365,10 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     if (!rect.width || !ring.width || ring.width > rect.width + 1 || ring.height > rect.height + 1) return;
     // Limit the backing store on high-DPI and ultra-wide displays. Only the
     // dial's square region is rasterised or transferred on each frame.
-    const ratio = Math.min(devicePixelRatio || 1, 2, 900 / ring.width);
+    // A magnified dialog occupies fewer layout pixels. Keep the same
+    // density on the physical display and retain the dial's 900px cap.
+    const pageScale = expanded ? Math.max(1, window.visualViewport?.scale || 1) : 1;
+    const ratio = Math.min(Math.min(devicePixelRatio || 1, 2) * pageScale, 900 / ring.width);
     const width = Math.round(rect.width * ratio), height = Math.round(rect.height * ratio);
     const extent = Math.ceil(ring.width * ratio * 1.04);
     const left = Math.round((ring.left + ring.width * .5 - rect.left) * ratio - extent / 2);

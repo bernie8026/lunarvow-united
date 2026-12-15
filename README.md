@@ -227,10 +227,15 @@ quarters of the dial gives one turn. Each change flows from the current
 points into the next shape over 640 ms, even when interrupted. The propellers,
 clock hands (12× display time) and other moving parts use local pivots.
 Reduced motion keeps manual rotation and skips automatic movement. The
-expanded viewer reuses the original canvas and the active model. The renderer
-pauses behind foreground overlays and releases resources on exit. While
+expanded viewer reuses the original canvas and the active model. On a phone
+it follows the visible screen as you zoom or turn the phone. Pinching the
+model changes its size independently of the page. Closing the viewer keeps
+the page magnification and returns focus to the expand button.
+
+The renderer pauses behind foreground overlays and releases resources on exit. While
 paused or in reduced motion, continuous drags and zoom gestures update the
-model once per display frame. Repeated resize events reuse the current
+model once per display frame. A theme update during a drag or pinch leaves
+the gesture active. Repeated resize events reuse the current
 image until the dial geometry or display resolution changes. Restoring the
 canvas context always redraws the scene.
 

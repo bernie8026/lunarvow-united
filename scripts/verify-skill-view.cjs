@@ -93,6 +93,67 @@ function prepare() {
     () => { throw Error('unexpected model fallback'); });
 }
 
+// Page magnification is independent of the model's own 100–200% zoom.
+async function checkPageZoom(page, toolbar, dialog, model) {
+  const driver = await page.context().newCDPSession(page);
+  const paint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  async function magnify(factor) {
+    await driver.send('Emulation.setPageScaleFactor', {pageScaleFactor:factor});
+    await page.waitForFunction(value => Math.abs(visualViewport.scale - value) < .01, factor);
+    await paint();
+  }
+  async function checkFit() {
+    const result = await dialog.evaluate(node => {
+      const {offsetLeft:x, offsetTop:y, width, height, scale} = visualViewport;
+      const fits = element => {
+        const b = element.getBoundingClientRect();
+        return b.left >= x - 1 && b.top >= y - 1 && b.right <= x + width + 1 && b.bottom <= y + height + 1 &&
+          Math.min(b.width, b.height) * scale >= 43.5 &&
+          element.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+      };
+      const canvas = node.querySelector('canvas');
+      return {
+        hidden: Array.from(node.querySelectorAll('button')).filter(b => !b.hidden && !fits(b)).map(b => b.dataset.sv),
+        visible: fits(canvas),
+        sharp: canvas.width >= canvas.getBoundingClientRect().width * scale - 1,
+      };
+    });
+    assert.deepEqual(result, {hidden:[], visible:true, sharp:true}, 'the entire model and its controls fit the visible viewport');
+  }
+  await page.setViewportSize({width:390,height:844});
+  await magnify(2);
+  await toolbar.evaluate(node => node.click());
+  await dialog.waitFor();
+  await paint();
+  await checkFit();
+  await page.keyboard.press('+');
+  await magnify(4);
+  await checkFit();
+  assert.equal(await model.getAttribute('data-zoom'), '125');
+  await page.setViewportSize({width:667,height:375});
+  await magnify(2);
+  await checkFit();
+
+  // A palette update must not end a touch gesture when motion is reduced.
+  await page.keyboard.press('0');
+  const point = await model.evaluate(canvas => {
+    const b = canvas.getBoundingClientRect();
+    return {x:b.left + b.width / 2 - visualViewport.offsetLeft, y:b.top + b.height / 2 - visualViewport.offsetTop};
+  });
+  const touch = (type, ...touchPoints) => driver.send('Input.dispatchTouchEvent', {type, touchPoints});
+  await touch('touchStart', point);
+  await page.evaluate(() => document.dispatchEvent(new Event('portfolio:theme')));
+  await touch('touchMove', {...point, x:point.x + 30});
+  await touch('touchEnd');
+  await paint();
+  assert(Math.abs(Number(await model.getAttribute('data-yaw'))) > 5, 'the drag continues through the theme update');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached'});
+  assert(await toolbar.evaluate(node => document.activeElement === node && Math.abs(visualViewport.scale - 2) < .01));
+  await magnify(1);
+  await driver.detach();
+}
+
 module.exports = async function checkSkillView(browser) {
   const page = await browser.newPage({viewport:{width:390,height:844}, reducedMotion:'reduce', hasTouch:true});
   const errors = [], unexpected = [];
@@ -193,6 +254,7 @@ module.exports = async function checkSkillView(browser) {
     await dialog.waitFor({state:'detached'});
     assert(await toolbar.evaluate(n => document.activeElement === n));
     assert.equal(await page.locator('.skill-model-slot [data-lore-canvas]').count(),1);
+    await checkPageZoom(page, toolbar, dialog, model);
     await page.emulateMedia({reducedMotion:'no-preference'});
     await control('pause').click();
     assert.equal(await model.getAttribute('data-running'),'false');
