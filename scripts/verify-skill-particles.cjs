@@ -5,6 +5,76 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const assets = path.resolve(__dirname, '../protection/assets');
 
+async function checkModelLoading(page, settled) {
+  // Hold the first transfer and both speculative loads open so these
+  // checks don't depend on how quickly the browser serves local files.
+  const swap = await page.evaluate(() => {
+    const get = window.fetch;
+    const requests = window.modelRequests = [];
+    window.fetch = (url, options) => {
+      const {priority, signal} = options;
+      requests.push({priority, signal});
+      if (requests.length > 1 && priority !== 'low') return get(url, options);
+      return new Promise((_, reject) => signal.addEventListener('abort',
+        () => reject(signal.reason), {once:true}));
+    };
+    window.restoreFetch = () => { window.fetch = get; };
+    // A quick return reuses the pending transfer. Returning to the first
+    // (cached) model cancels it, then the same item can start afresh.
+    for (const i of [4,3,4]) SkillLoreScene.select(i);
+    const back = [requests.length, requests[0].signal.aborted];
+    navigator.connection.saveData = false;
+    SkillLoreScene.select(0);
+    SkillLoreScene.select(4);
+    return [...back, requests.length, requests[0].signal.aborted];
+  });
+  assert.deepEqual(swap, [1,false,2,true], 'reuse, cancel and restart a pending model');
+  await settled(4);
+  await page.waitForFunction(() => modelRequests.filter(x => x.priority === 'low').length === 2);
+  const saved = await page.evaluate(() => {
+    navigator.connection.saveData = true;
+    navigator.connection.dispatchEvent(new Event('change'));
+    SkillLoreScene.select(0);
+    SkillLoreScene.select(4);
+    restoreFetch();
+    return modelRequests.map(x => x.signal.aborted);
+  });
+  assert.deepEqual(saved, [true,false,true,true], 'stop speculative loads and keep completed models');
+  await settled(4);
+}
+
+async function checkDelayedModel(page, settled) {
+  // Make the slower model arrive only after the visitor has moved its
+  // procedural preview. Other requests stay on the normal fixture route.
+  let release;
+  const delay = new Promise(resolve => { release = resolve; });
+  await page.route(/\/skills-03\.bin(?:\?|$)/, async route => {
+    await delay;
+    await route.fallback();
+  }, {times:1});
+  try {
+    await page.evaluate(() => {
+      window.allowPreview = true;
+      SkillLoreScene.hold(true);
+      SkillLoreScene.select(2);
+    });
+    await page.waitForFunction(() => document.querySelector('canvas').dataset.model === 'procedural');
+    await page.evaluate(() => {
+      SkillLoreScene.expand(true);
+      SkillLoreScene.turn(30, -15);
+      SkillLoreScene.zoom(.5);
+    });
+  } finally { release(); }
+  await settled(2);
+  assert.deepEqual(await page.evaluate(() => {
+    const {zoom,yaw,elevation} = document.querySelector('canvas').dataset;
+    window.allowPreview = false;
+    SkillLoreScene.expand(false);
+    SkillLoreScene.hold(false);
+    return [Number(zoom),Number(yaw),Number(elevation)];
+  }), [150,30,-15], 'keep the preview framing when its full model arrives');
+}
+
 module.exports = async function checkSkillParticles(browser) {
   const page = await browser.newPage({viewport:{width:1366,height:900}});
   const errors = [];
@@ -28,6 +98,9 @@ module.exports = async function checkSkillParticles(browser) {
     await page.addScriptTag({path:path.join(assets, 'skill-particles.js')});
     await page.evaluate(() => {
       const cv = document.querySelector('canvas');
+      Object.defineProperty(navigator, 'connection', {
+        value:Object.assign(new EventTarget(), {effectiveType:'4g',saveData:true}), configurable:true
+      });
       window.phases = new Set();
       new MutationObserver(() => phases.add(cv.dataset.phase)).observe(cv, {attributes:true,attributeFilter:['data-phase']});
       const scope = {
@@ -40,7 +113,10 @@ module.exports = async function checkSkillParticles(browser) {
         ResizeObserver, IntersectionObserver, MutationObserver
       };
       installSkillParticles(scope, cv, cv.getContext('2d'), Array(8).fill('fixture'),
-        () => { throw Error('Unexpected procedural fallback'); });
+        (index,count) => {
+          if (index === 2 && window.allowPreview) return new Float32Array(count*4);
+          throw Error('Unexpected procedural fallback');
+        });
     });
     const canvas = page.locator('canvas');
     const settled = i => page.waitForFunction(i => {
@@ -57,6 +133,8 @@ module.exports = async function checkSkillParticles(browser) {
     await page.evaluate(() => document.body.classList.remove('is-booting'));
     await settled(0);
     assert(await visible() > 1500);
+    await checkModelLoading(page, settled);
+    await checkDelayedModel(page, settled);
     await page.evaluate(() => { for (const i of [1,4,7,5,0,6]) SkillLoreScene.select(i); });
     await settled(6);
     assert(await page.evaluate(() => ['assemble','morph','orbit'].every(name => phases.has(name))));
@@ -137,6 +215,6 @@ module.exports = async function checkSkillParticles(browser) {
     await page.evaluate(() => unmount());
     assert.equal(await page.evaluate(() => typeof window.SkillLoreScene), 'undefined');
     assert.deepEqual(errors, []);
-    console.log('Skills: entrance, seamless morph, 360-degree drag, rapid reselection, 8 models, reduced motion and cleanup passed.');
+    console.log('Skills: entrance, seamless morph, 360-degree drag, rapid reselection, 8 models, interrupted and delayed loads, reduced motion and cleanup passed.');
   } finally { await page.close(); }
 };
