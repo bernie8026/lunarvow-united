@@ -415,6 +415,32 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     assert.equal(statusRequests.length, 6);
     assert.equal(denied, 1);
     assert.equal(new URL(stalled.url()).hash, '#work');
+    // In a short landscape window with enlarged text, tab to the manual
+    // action without the test driver scrolling it into view first.
+    await stalled.setViewportSize({width:644,height:303});
+    await stalled.evaluate(() => {
+      const style = document.getElementById('industrial-gate');
+      style.textContent = style.textContent.replaceAll('env(safe-area-inset-bottom)', '10px');
+      window.scrollTo(0, 0);
+    });
+    await stalled.waitForFunction(() => window.fixtureChallenges.at(-1).size === 'flexible');
+    await check.focus();
+    const waitingCheck = await check.boundingBox();
+    await stalled.clock.fastForward(21000);
+    await reload.waitFor();
+    assert.deepEqual(await check.boundingBox(), waitingCheck, 'offering help still leaves the check in place');
+    const widgets = await stalled.evaluate(() => window.fixtureChallenges.length);
+    await stalled.keyboard.press('Tab');
+    const focusedHelp = await reload.evaluate(node => {
+      const box = node.getBoundingClientRect();
+      const ring = parseFloat(getComputedStyle(node).outlineWidth);
+      return document.activeElement === node && ring >= 2 && box.top >= ring && box.bottom + ring <= innerHeight - 10;
+    });
+    assert(focusedHelp, 'the reload button and focus ring clear the bottom safe area');
+    await stalled.keyboard.press('Shift+Tab');
+    assert(await check.evaluate(node => node === document.activeElement));
+    assert.equal(await stalled.evaluate(() => window.fixtureChallenges.length), widgets);
+    assert.equal(statusRequests.length, 6, 'moving focus never reloads the check');
     await stalled.close();
     assert.deepEqual(unexpectedLocal, []); assert.deepEqual(blockedRequests, []); assert.deepEqual(errors, []);
     console.log(JSON.stringify({ layoutCases: cases, locales, viewports, nativeBackgroundFixture: true, productionLogin: false, productionMp4Decoded: false }));

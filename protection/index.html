@@ -241,6 +241,7 @@ body[data-protected-gate] {
 .gate-guidance > * { grid-area: 1 / 1; }
 .verification-reload {
   justify-self: start;
+  scroll-margin-block: calc(6px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-bottom));
   max-width: 100%;
   margin-bottom: -.4rem;
   border-radius: .3rem;
@@ -586,7 +587,7 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   .gate-loading-progress::before, .gate-loading-steps [data-state="current"]::before { forced-color-adjust: none; background: Highlight; }
 }
 </style>
-<script src="__BASE_PATH__protected-unlock.js?v=cinema-2" defer fetchpriority="high"></script>
+<script src="__BASE_PATH__protected-unlock.js?v=focus-1" defer fetchpriority="high"></script>
 </head>
 <body data-protected-gate>
 <div class="gate-cinema" id="gate-video-stage" aria-hidden="true">
