@@ -241,6 +241,56 @@ async function run() {
       await lab.waitFor();assert.equal(await lab.count(),1);assert.deepEqual(await pose(),[0,0,0]);
       assert.equal(await speed.inputValue(),'1');assert(await action('undo').isDisabled());
     }
+    // Return to the same history entry midway through a leg or a turn.
+    const navigate=async(name,entry)=>{
+      await page.evaluate(({name,entry})=>{
+        document.dispatchEvent(new Event('portfolio:navigation-start'));
+        window.__fixtureNavigate(name,entry);
+      },{name,entry});
+      if(name==='stem')await lab.waitFor();
+    };
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await navigate('stem','immediate');
+    await action('run').evaluate(button=>{button.click();button.click();});
+    await navigate('about','away');
+    await navigate('stem','immediate');
+    assert.equal(await lab.getAttribute('data-flight-state'),'paused');
+    await action('previous').click();
+    assert.equal(await lab.getAttribute('data-flight-state'),'ready','rewind before the first animation frame');
+    for(const line of [0,1]){
+      const entry='workshop-'+line;
+      await navigate('stem',entry);
+      await speed.selectOption('0.5');
+      if(line)await action('step').click();
+      const start=await craft.getAttribute('transform');
+      await action('run').click();
+      const frame=await page.waitForFunction(initial=>{
+        const n=document.querySelector('[data-flight-craft]');
+        const pose=n.getAttribute('transform');
+        if(pose===initial)return false;
+        document.querySelector('[data-flight-action="run"]').click();
+        return pose;
+      },start);
+      const stopped=await frame.jsonValue();
+      await frame.dispose();
+      await state('paused');
+      await navigate('about','away');
+      await navigate('stem',entry);
+      assert.equal(await lab.getAttribute('data-flight-state'),'paused');
+      assert.equal(await speed.inputValue(),'0.5');
+      assert.equal(await craft.getAttribute('transform'),stopped,'return restores the displayed frame');
+      assert.equal(await lab.locator('[aria-current="step"]').getAttribute('data-flight-row'),String(line));
+      const resumed=await action('run').evaluate(button=>new Promise(done=>{
+        button.click();
+        requestAnimationFrame(()=>{
+          button.click();
+          done(document.querySelector('[data-flight-craft]').getAttribute('transform'));
+        });
+      }));
+      assert.equal(resumed,stopped,'resume continues from that point');
+      await action('previous').click();
+      assert.equal(await craft.getAttribute('transform'),start,'previous rewinds the partial instruction');
+    }
     assert.deepEqual(await page.evaluate(()=>window.__sensitiveReads),[]);
     assert.deepEqual(errors,[]);assert.deepEqual(offsite,[]);assert.deepEqual(missing,[]);
     await require('./test-route-loader-ui.cjs')(page);

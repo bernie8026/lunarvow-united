@@ -206,7 +206,9 @@
     const points=states=>states.map(s=>coord(s).join(',')).join(' ');
     const label=(key,n)=>words[key].replace('{n}',String(n));
     const text=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
+    let trailPrefix='', rowRefs=[], framePosition;
     function draw(position) {
+      framePosition=position;
       const pose=position||plan.states[cursor], [x,y]=coord(pose);
       const location='translate('+x+' '+y+')';
       footprint.setAttribute('transform',location);
@@ -239,7 +241,6 @@
         text(distance,String(commands.reduce((sum,c)=>isTurn(c.op)?sum:sum+Number(c.amount),0)));
       }
     }
-    let trailPrefix='', rowRefs=[];
     function stateUI() {
       host.dataset.flightState=state;
       const playing=state==='playing', atOrigin=state==='ready'||state==='invalid';
@@ -326,9 +327,9 @@
       if(raf)cancelAnimationFrame(raf);
       raf=0;stamp=null;
     }
-    function place(){
+    function place(position){
       trailPrefix=points(plan.states.slice(0,cursor+1));
-      draw();stateUI();
+      draw(position);stateUI();
     }
     function calculate(render=true){
       cancel();
@@ -356,12 +357,12 @@
       program.finishEdit();
       showRows();stateUI();
     }
-    function seek(line){
+    function seek(line,paused=null){
       if(!plan.ok||!Number.isInteger(line)||line<0||line>commands.length)return;
       cancel();
-      cursor=line;phase=0;
-      state=cursor===0?'ready':cursor===commands.length?'complete':'paused';
-      place();
+      cursor=line;phase=paused?.phase??0;
+      state=cursor===commands.length?'complete':cursor===0&&!paused?'ready':'paused';
+      place(paused?.position);
     }
     function pause(){
       if(state!=='playing')return;
@@ -420,7 +421,7 @@
       const key=b.dataset.flightAction;
       if(key==='run'){run();return;}
       if(['reset','step','previous'].includes(key)){
-        const destination=key==='reset'?0:key==='step'?cursor+1:phase>0?cursor:cursor-1;
+        const destination=key==='reset'?0:key==='step'?cursor+1:phase>0?cursor:Math.max(0,cursor-1);
         seek(destination);
         if(b.disabled)buttons.run.focus({preventScroll:true});
         return;
@@ -490,13 +491,15 @@
       if(departing&&route){
         program.finishEdit();
         visits.delete(route);
-        visits.set(route,{program,cursor,speed});
+        // Time alone cannot reproduce the last frame if motion was reduced.
+        const paused=state==='paused'?{phase,position:framePosition}:null;
+        visits.set(route,{program,cursor,speed,paused});
         if(visits.size>6)visits.delete(visits.keys().next().value);
       }
     }
     instances.set(host,dispose);
     calculate(false);updateCopy();
-    if(saved?.cursor)seek(saved.cursor);
+    if(saved)seek(saved.cursor,saved.paused);
     // The older page router restores raw form controls by index on the same
     // task. Reconcile once, as rows may have been added, removed or reordered.
     queueMicrotask(()=>{
