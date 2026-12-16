@@ -172,6 +172,9 @@ destinations survive a search. Visitors can look up welcome topics and menu
 titles in any of the seven languages. Chapter numbers also work, including
 `第六章`, `Chapter 06` and pasted labels such as `06 攝影作品`. Results keep
 the current display language and only point to links already on the page.
+At larger text sizes, the language bar gives longer labels more space
+while keeping a 44-pixel tap target for each language. The two digits
+on each STEM diagram marker stay together with wider letter spacing.
 On phones, the search panel and chapter menu follow the visible area when
 you zoom in. The menu wraps long chapter names and keeps the focused link
 in view as you change the zoom. Tab into the page to close the menu.

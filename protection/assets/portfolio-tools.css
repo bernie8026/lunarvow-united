@@ -144,6 +144,9 @@ body[data-page] :is(.pf-dialog button, .masthead[data-portfolio-find] .pf-trigge
   }
   html body[data-page] .masthead[data-portfolio-find="full"] {
     --pf-pad: clamp(12px, 3vw, 24px);
+    /* Seven 44px targets and the usual 8px frame. At larger text sizes
+       leave room for wider scripts, including the Loma Thai typeface. */
+    --pf-language-width: clamp(316px, 11rem, 336px);
     box-sizing: border-box;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto auto auto;
@@ -196,8 +199,12 @@ body[data-page] :is(.pf-dialog button, .masthead[data-portfolio-find] .pf-trigge
     align-items: center;
     justify-self: center;
     gap: 0;
-    padding: 3px;
-    width: auto;
+    /* At large text sizes let longer labels use the side insets. Keep
+       each touch target at least 44px wide even when a label is short. */
+    --pf-language-inset: max(0px, 44px - 1.75rem);
+    padding: 3px min(3px, var(--pf-language-inset));
+    border-inline-width: min(1px, var(--pf-language-inset));
+    width: var(--pf-language-width);
     max-width: 100%;
     margin: 0;
     box-sizing: border-box;
@@ -205,10 +212,11 @@ body[data-page] :is(.pf-dialog button, .masthead[data-portfolio-find] .pf-trigge
   }
   html body[data-page] .masthead[data-portfolio-find="full"] .languages button {
     flex: 1 0 44px;
-    min-width: 44px;
+    min-width: max-content;
     min-height: 44px;
     margin: 0;
-    padding-inline: 2px;
+    padding-inline: 0;
+    white-space: nowrap;
     font: 500 .8rem/1.15 var(--pf-font);
     border: none;
     border-radius: 24px;
@@ -292,12 +300,12 @@ body[data-page] :is(.pf-dialog button, .masthead[data-portfolio-find] .pf-trigge
   html body[data-page] .masthead[data-portfolio-find="full"] .languages {
     margin-top: 6px;
     max-width: none;
-    width: min(100vw - 4px, max(316px, min(100%, 24rem)));
+    width: min(100vw, max(var(--pf-language-width), min(100%, 24rem)));
   }
 }
 @media (max-width: 740px) and (min-width: 552px) and (max-height: 31rem) {
   html body[data-page] .masthead[data-portfolio-find="full"] {
-    grid-template-columns: minmax(44px, 1fr) minmax(0, 316px) auto auto auto;
+    grid-template-columns: minmax(44px, 1fr) minmax(0, var(--pf-language-width)) auto auto auto;
     grid-template-areas: "brand languages find theme menu" "nav nav nav nav nav";
     grid-template-rows: auto minmax(0, 1fr);
     --pf-pad: 10px;

@@ -430,6 +430,19 @@ async function stemInteractions(page) {
   const original = page.viewportSize();
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 800 });
+    if (width === 320) {
+      const spacing = await page.addStyleTag({content:`
+        html { font-size: 200% !important; }
+        .ref-stem-marker { line-height: 1.5 !important; letter-spacing: .12em !important; }
+      `});
+      try {
+        assert(await points.locator('.ref-stem-marker').evaluateAll(markers => markers.length === 4 && markers.every(marker => {
+          const label = document.createRange();
+          label.selectNodeContents(marker);
+          return label.getClientRects().length === 1;
+        })), 'each enlarged diagram number stays on one line');
+      } finally { await spacing.evaluate(style => style.remove()); }
+    }
     const targets = await points.evaluateAll(nodes => nodes.map(node => {
       const rect = node.getBoundingClientRect();
       const name = node.getAttribute('aria-labelledby').split(' ').map(id => document.getElementById(id).textContent).join(' ');

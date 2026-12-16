@@ -325,6 +325,25 @@ async function verifyFinder(browser, url) {
     await page.keyboard.press('Home');
     assert(await focus(page, '[data-language="zh-HK"]'));
     assert.equal(await page.locator('html').getAttribute('lang'),'zh-HK','moving focus does not change language');
+    const spacing = await page.addStyleTag({content:`
+      html { font-size: 200% !important; }
+      .languages button { line-height: 1.5 !important; letter-spacing: .12em !important; word-spacing: .16em !important; }
+    `});
+    try {
+      for (const [width, height] of [[320,568], [568,320], [896,414]]) {
+        await page.setViewportSize({width, height});
+        const labels = await languageButtons.evaluateAll(buttons => buttons.map(button => {
+          const target = button.getBoundingClientRect(), text = document.createRange();
+          text.selectNodeContents(button);
+          const label = text.getBoundingClientRect();
+          const fits = target.width >= 43.9 && target.height >= 43.9 && target.left >= -1 && target.right <= innerWidth + 1 &&
+            label.width > 0 && label.left >= target.left - 1 && label.right <= target.right + 1;
+          return {lang:button.lang, top:target.top, button:target.width, text:label.width, fits};
+        }));
+        assert(labels.length === 7 && labels.every(item => item.fits && item.top === labels[0].top),
+          'enlarged and spaced language labels must fit on ' + width + 'px ' + JSON.stringify(labels));
+      }
+    } finally { await spacing.evaluate(style => style.remove()); }
     const menuNames = [];
     const layouts = [[390,844], [667,375], [320,568], [740,360], [741,360], [624,360], [360,780]];
     for (const [index, language] of languages.entries()) {

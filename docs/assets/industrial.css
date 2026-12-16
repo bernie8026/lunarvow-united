@@ -836,7 +836,7 @@ html body[data-page] #main .ref-credits summary {
     /* Keep project copy legible at the lower edge of the viewport, even
        when the old scroll animation has only just started. */
     & :is(.home-section-copy,.home-feature-description,.home-caption,.home-browser,.navigation-row) {opacity:1!important}
-    & .home-section-copy {padding:0;max-width:42rem;margin-inline:auto;min-width:0;text-align:center;overflow-wrap:anywhere}
+    & .home-section-copy {padding:0;max-width:min(100%,42rem);margin-inline:auto;min-width:0;text-align:center;overflow-wrap:anywhere}
     & .home-section-copy h2 {font:650 var(--ap-subhead)/1.12 var(--ap-font);letter-spacing:-.035em;color:var(--ap-ink);margin:.25em auto}
     & .home-feature-line {font:550 clamp(1.1rem,1.8vw,1.5rem)/1.4 var(--ap-font);color:var(--ap-ink);margin:12px auto}
     & .home-feature-description {font:400 1.0625rem/1.6 var(--ap-font);color:var(--ap-muted);text-wrap:pretty;margin:12px auto}
@@ -1021,6 +1021,7 @@ html body[data-page] #main .ref-credits summary {
     & :is(.edu-campus-name,.edu-campus-heading h2,.edu-program h2,.edu-study-intro h2) {
       font:650 var(--ap-subhead)/1.15 var(--ap-font);letter-spacing:-.035em;
     }
+    & :is(.edu-campus-heading,.edu-campus-story) {min-width:0}
     & .edu-campus-window {border-radius:var(--ap-radius);overflow:hidden}
     & .edu-campus-photo figcaption {border:0;color:var(--ap-muted);font-size:.875rem;letter-spacing:0}
     & .edu-status {color:var(--ap-blue);background:var(--ap-tint);border-radius:999px;padding:8px 16px;border:0}
@@ -1386,7 +1387,7 @@ html body[data-page] #main .ref-credits summary {
     & :is(.ref-stem-product img,.ref-stem-hardware-photo,.ref-stem-lab-figure img) {border-radius:var(--ap-radius)}
     & .ref-stem-product figcaption {color:var(--ap-muted);font:400 .875rem/1.55 var(--ap-font);padding:.75rem 0 0}
     & .ref-stem-marker {
-      font:600 .8rem/1 var(--ap-font);color:#fff;background:#1d1d1fe6;border-color:#fff9;box-shadow:0 1px 5px #0003;
+      font:600 .8rem/1 var(--ap-font);white-space:nowrap;color:#fff;background:#1d1d1fe6;border-color:#fff9;box-shadow:0 1px 5px #0003;
       &[data-active="true"] {background:var(--ap-action);color:#fff;border-color:#fff;box-shadow:0 0 0 4px #ffffff70}
     }
     & .ref-stem-parts {border:0;gap:.4rem}
