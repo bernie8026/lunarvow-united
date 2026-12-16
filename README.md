@@ -168,8 +168,10 @@ These styles leave the print layout and the nested archive alone.
 The worker adds `portfolio-finder.js` and `portfolio-tools.css` to portfolio
 pages. The finder reads the current navigation, footer and visible headings.
 It reuses the existing links so language choices, history and section
-destinations survive a search. Visitors can search for the topics on the
-welcome screen in any of its seven languages, even after switching languages.
+destinations survive a search. Visitors can look up welcome topics and menu
+titles in any of the seven languages. Chapter numbers also work, including
+`第六章`, `Chapter 06` and pasted labels such as `06 攝影作品`. Results keep
+the current display language and only point to links already on the page.
 On phones, the search panel and chapter menu follow the visible area when
 you zoom in. The menu wraps long chapter names and keeps the focused link
 in view as you change the zoom. Tab into the page to close the menu.

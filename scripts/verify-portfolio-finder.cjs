@@ -299,6 +299,7 @@ async function verifyFinder(browser, url) {
     await page.keyboard.press('Home');
     assert(await focus(page, '[data-language="zh-HK"]'));
     assert.equal(await page.locator('html').getAttribute('lang'),'zh-HK','moving focus does not change language');
+    const menuNames = [];
     const layouts = [[390,844], [667,375], [320,568], [740,360], [741,360], [624,360], [360,780]];
     for (const [index, language] of languages.entries()) {
       const [width,height] = layouts[index];
@@ -311,6 +312,9 @@ async function verifyFinder(browser, url) {
           new Set(languages.map(n => n.getBoundingClientRect().y)).size === 1 && document.documentElement.scrollWidth <= innerWidth + 1;
       });
       assert(geometry, 'touch controls fit on '+width+'px');
+      const names = await page.locator('#main-nav a > span[data-i18n]').allTextContents();
+      assert.equal(names.length, 8);
+      menuNames.push(names);
       await page.locator('.menu-toggle').tap();
       assert.equal(await page.locator('.menu-toggle').getAttribute('aria-expanded'),'true');
       assert(await page.locator('.nav-index').evaluateAll(numbers => numbers.every(number => {
@@ -333,6 +337,37 @@ async function verifyFinder(browser, url) {
       assert.equal(await result.count(), 0);
     }
     assert.equal(titles.size, 7);
+    // A query can come from another language, or from copying a menu
+    // entry with its number. The result must keep the current UI language.
+    await tapSearch();
+    const mismatches = await page.evaluate(names => {
+      const field = document.querySelector('.pf-input');
+      const expected = [...document.querySelectorAll('#main-nav a > span[data-i18n]')].map(n => n.textContent);
+      const wrong = [];
+      function check(q, index) {
+        field.value = q;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        const first = document.querySelector('.pf-option');
+        if (first?.querySelector('.pf-label')?.textContent !== expected[index] ||
+            field.getAttribute('aria-activedescendant') !== first.id) wrong.push(q);
+      }
+      for (const locale of names) locale.forEach((name, i) => {
+        check(name, i);
+        check(String(i + 1).padStart(2, '0') + name.replaceAll(' ', ''), i);
+      });
+      for (const q of ['第 ６ 章', '第六章', 'Chapter 06', '제6장', 'บทที่ 6', 'Глава 6']) check(q, 5);
+      return wrong;
+    }, menuNames);
+    assert.deepEqual(mismatches, []);
+    await input.fill('STEM實驗室');
+    const translated = await page.locator('#main-nav a').last().getAttribute('href');
+    await input.press('Enter');
+    assert.equal(await page.evaluate(() => window.visits.pop()), translated);
+    await tapSearch();
+    await page.locator('.pf-filter').nth(2).click();
+    await input.fill('第七章');
+    assert.equal(await result.count(), 0, 'a chapter match cannot override This page');
+    await input.press('Escape');
     // Keep the final result in view as large text reflows. The Russian
     // shortcuts used to spill out of the footer on a tablet at 200%.
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
@@ -528,6 +563,8 @@ async function verifyFinder(browser, url) {
     await trigger.tap();
     await input.fill('STEM 創作');
     assert.equal(await result.count(), 0, 'a welcome phrase cannot add a missing chapter link');
+    await input.fill('第八章');
+    assert.equal(await result.count(), 0, 'a number cannot create a missing chapter link');
     await input.press('Escape');
     await page.evaluate(() => {
       document.querySelector('#main-nav a:last-child').setAttribute('href','stem.html');
