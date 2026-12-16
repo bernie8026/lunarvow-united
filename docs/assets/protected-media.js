@@ -573,8 +573,10 @@
       }
       function refresh(video, state) {
         if (!alive || !state.visible || covered()) { stop(video, state); return; }
-        if (motionPaused() || !video.hasAttribute("data-ref-autoplay") || reduced?.matches || conserve() || !video.paused) return;
-        if (state.userPaused) { state.showStill?.(); return; }
+        const canAutoplay = video.paused && video.hasAttribute("data-ref-autoplay") &&
+          !motionPaused() && !reduced?.matches && !conserve();
+        if (state.userPaused) { state.showStill?.(canAutoplay); return; }
+        if (!canAutoplay) return;
         video.muted = true;
         video.play()?.catch?.(() => {});
       }

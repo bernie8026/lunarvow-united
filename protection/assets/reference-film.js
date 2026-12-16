@@ -105,10 +105,13 @@
         video.load();
       }
     }
-    // The host only invokes this for visible films when motion and network
-    // preferences allow loading. Explicit user actions work in every mode.
-    if (resume !== null) ctx.onVisible?.(() => {
-      if (resume !== null && !video.error) showFrame();
+    // A visitor can open search while metadata or an earlier step is still
+    // pending. Finish the explicit step when the film is visible again.
+    // Only restoring an old visit may need a new, unsolicited download.
+    ctx.onVisible?.((canRestore = true) => {
+      if (video.error) return;
+      if (requested !== null) seek();
+      else if (canRestore && resume !== null) showFrame();
     });
     function step(delta) {
       if (video.error || ctx.blocked()) return;
@@ -205,8 +208,7 @@
       if (requested === null && resume === null) confirm(target);
       else {
         stopChecking();
-        if (ctx.blocked()) requested = null;
-        else seek();
+        seek();
       }
       paint();
     });
