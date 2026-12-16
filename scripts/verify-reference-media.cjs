@@ -1022,6 +1022,55 @@ async function findInChapter(page, base) {
   assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
 }
 
+async function stemResolution(page, base) {
+  await page.setViewportSize({width:390, height:700});
+  const preview = base + 'assets/references/preview-drone-components.webp';
+  const classroom = base + 'assets/references/preview-tello-classroom.webp';
+  let failures = 0;
+  const offline = route => {
+    failures++;
+    return route.fulfill({status:503, contentType:'text/plain', body:'Unavailable preview'});
+  };
+  const inline = file => page.locator('[data-stem-image="' + file + '"]');
+  const parts = inline('drone-components.jpg'), lab = inline('tello-classroom.jpg');
+  const open = async () => {
+    await page.goto(base + 'stem.html');
+    await mount(page, 'stem');
+    await parts.scrollIntoViewIfNeeded();
+  };
+  await open();
+  await parts.and(page.locator('[src]')).evaluate(img => img.decode());
+  assert.equal(await parts.evaluate(img => img.currentSrc), preview);
+  await lab.scrollIntoViewIfNeeded();
+  await lab.and(page.locator('[src]')).evaluate(img => img.decode());
+  assert.equal(await lab.evaluate(img => img.currentSrc), classroom);
+  const full = /\/(drone-components|tello-classroom)\.jpg$/;
+  const originalRequests = await page.evaluate(() => performance.getEntriesByType('resource').map(t => t.name));
+  assert(!originalRequests.some(url => full.test(url)), 'inline plates fit the small sources');
+  await page.setViewportSize({width:844, height:390});
+  await parts.scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => {
+    const img = document.querySelector('[data-stem-image="drone-components.jpg"]');
+    return img.complete && img.currentSrc === img.src && img.naturalWidth > 0;
+  });
+  await page.setViewportSize({width:390, height:700});
+  await page.route(preview, offline);
+  try {
+    await open();
+    await page.waitForFunction(() => {
+      const img = document.querySelector('[data-stem-image="drone-components.jpg"]');
+      return img.complete && img.naturalWidth > 0 && img.currentSrc === img.src && !img.hasAttribute('srcset');
+    });
+    assert.equal(failures, 1, 'an unavailable preview falls back to its original once');
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+    await lab.evaluate(img => img.decode());
+    assert(await lab.evaluate(img => img.currentSrc === img.src && img.naturalWidth === 1280));
+  } finally {
+    await page.unroute(preview, offline);
+    await page.setViewportSize({width:1440, height:1000});
+  }
+}
+
 async function deferredPlates(page, base) {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(base + 'stem.html', { waitUntil: 'load' });
@@ -1321,6 +1370,7 @@ async function run() {
     await interruptedStep(page);
     await findInChapter(page, origin + prefix);
     await deferredPlates(page, origin + prefix);
+    await stemResolution(page, origin + prefix);
     await progressivePhotos(page, origin + prefix);
     await zoomedPhotography(browser, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
