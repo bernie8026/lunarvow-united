@@ -625,6 +625,39 @@
       }, {rootMargin:"460px 0px"}) : null;
       const pictures = target.querySelectorAll("img[data-ref-src]");
       for (const image of pictures) {
+        if (image.dataset.refSmall) {
+          // Try the other resolution once. Keep src pointing to the full
+          // image so a later print or viewer retry can still request it.
+          let missing, note;
+          on(image, "load", () => {
+            if (!note) return;
+            note.remove();
+            note = null;
+            image.removeAttribute("data-ref-unavailable");
+          });
+          on(image, "error", () => {
+            const small = image.dataset.refSmall, failed = image.currentSrc;
+            if (!failed || (failed !== small && failed !== image.src)) return;
+            const alternative = failed === small ? image.src : small;
+            if (!small || alternative === missing) {
+              // Keep the translated description clear of the viewer button
+              // and diagram markers. The original alt still names the image.
+              if (note || !image.alt) return;
+              note = el("span", "ref-image-note", image.alt);
+              note.setAttribute("aria-hidden", "true");
+              note.dataset.refCopy = image.dataset.refAlt;
+              image.setAttribute("data-ref-unavailable", "");
+              const diagram = image.closest(".ref-stem-hardware-photo");
+              if (diagram) diagram.after(note);
+              else image.before(note);
+              return;
+            }
+            missing = failed;
+            limited.delete(image);
+            if (failed === small) image.removeAttribute("srcset");
+            else image.srcset = small;
+          });
+        }
         if (previews) previews.observe(image); else preview(image);
       }
       // Print can shorten the page and clamp its scroll offset. Firefox
@@ -667,7 +700,9 @@
           for (const image of pictures) {
             previews?.unobserve(image);
             image.loading = "eager";
-            if (image.dataset.refSmall) {
+            if (image.dataset.refSmall || image.hasAttribute("data-ref-unavailable")) {
+              // A failed pair can leave the original as the only source.
+              if (image.hasAttribute("data-ref-unavailable") && !image.hasAttribute("srcset")) image.src = image.src;
               image.removeAttribute("srcset");
               if (!image.naturalWidth) {
                 pending.add(image);

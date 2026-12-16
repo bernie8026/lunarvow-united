@@ -1123,6 +1123,85 @@ async function dataSavingImages(browser, base) {
 }
 
 
+async function missingOriginals(browser, base) {
+  const page = await browser.newPage({viewport:{width:390, height:844}, deviceScaleFactor:3, reducedMotion:'reduce'});
+  page.setDefaultTimeout(7000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const source = base + 'assets/references/';
+  const print = name => page.evaluate(name => window.dispatchEvent(new Event(name)), name);
+  try {
+    for (const [chapter, selector, file] of [
+      ['stem', '[data-stem-image="drone-components.jpg"]', 'drone-components.jpg'],
+      ['photography', '.ref-photo-observations .ref-card:last-child > img', 'cosplay-keqing-prop.webp'],
+    ]) {
+      const full = source + file;
+      let requests = 0;
+      await page.route(full, route => {
+        requests++;
+        return route.fulfill({status:503, body:'Unavailable'});
+      });
+      await page.goto(base + chapter + '.html');
+      await mount(page, chapter);
+      const card = page.locator(selector);
+      await card.scrollIntoViewIfNeeded();
+      const handle = await card.elementHandle();
+      const visiblePreview = () => page.waitForFunction(img =>
+        img.complete && img.naturalWidth > 0 && img.currentSrc === img.dataset.refSmall, handle);
+      await visiblePreview();
+      assert.equal(requests, 1, 'an unavailable original should fall back to the existing preview');
+      assert.equal(await card.evaluate(img => img.src), full);
+      await print('beforeprint');
+      await visiblePreview();
+      await print('afterprint');
+      await page.unroute(full);
+      await print('beforeprint');
+      await page.waitForFunction(img => img.complete && img.naturalWidth > 352 && img.currentSrc === img.src, handle);
+      await print('afterprint');
+    }
+
+    // Either file can fail first. Never cycle between two broken sources.
+    const files = [source + 'drone-components.jpg', source + 'preview-drone-components.webp'];
+    const attempts = [];
+    for (const url of files) await page.route(url, route => {
+      attempts.push(url);
+      return route.fulfill({status:503, body:'Unavailable'});
+    });
+    for (const smallFirst of [false, true]) {
+      if (smallFirst) await page.addInitScript(() => {
+        const connection = Object.assign(new EventTarget(), {saveData:true, effectiveType:'4g'});
+        Object.defineProperty(navigator, 'connection', {configurable:true, value:connection});
+      });
+      attempts.length = 0;
+      await page.goto(base + 'stem.html');
+      await mount(page, 'stem');
+      const image = page.locator('[data-stem-image="drone-components.jpg"]');
+      await image.scrollIntoViewIfNeeded();
+      await page.waitForFunction(({img, expected}) =>
+        img.complete && !img.naturalWidth && img.alt && img.currentSrc === expected,
+        {img:await image.elementHandle(), expected:files[smallFirst ? 0 : 1]});
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual(attempts, smallFirst ? [...files].reverse() : files);
+      assert(await image.evaluate(img => {
+        const diagram = img.parentElement, note = diagram.nextElementSibling;
+        return note.matches('.ref-image-note') && note.getAttribute('aria-hidden') === 'true' &&
+          note.textContent === img.alt && note.getBoundingClientRect().top >= diagram.getBoundingClientRect().bottom;
+      }), 'when both sources fail the translated description should clear the markers');
+    }
+    for (const url of files) await page.unroute(url);
+    await print('beforeprint');
+    await page.waitForFunction(() => {
+      const img = document.querySelector('[data-stem-image="drone-components.jpg"]');
+      return img.complete && img.naturalWidth > 352 && img.currentSrc === img.src &&
+        !img.hasAttribute('data-ref-unavailable') && !document.querySelector('.ref-image-note');
+    });
+    await print('afterprint');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+}
+
+
+
 async function stemResolution(page, base) {
   await page.setViewportSize({width:390, height:700});
   const preview = base + 'assets/references/preview-drone-components.webp';
@@ -1575,6 +1654,7 @@ async function run() {
     await deferredPlates(page, origin + prefix);
     await stemResolution(page, origin + prefix);
     await dataSavingImages(browser, origin + prefix);
+    await missingOriginals(browser, origin + prefix);
     await releasePhotoCards(page, origin + prefix);
     await progressivePhotos(page, origin + prefix);
     await zoomedPhotography(browser, origin + prefix);
