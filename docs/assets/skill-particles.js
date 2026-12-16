@@ -13,10 +13,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   const loads = new Map();
   const connection = navigator.connection;
   const reducedData = matchMedia('(prefers-reduced-data: reduce)');
-  const from = new Float32Array(size * 4);
-  const live = new Float32Array(size * 4);
-  const dust = new Float32Array(size * 4);
-  const sparks = new Float32Array(size);
+  let from, live, dust, sparks;
   const palette = new Uint32Array(1024);
   const originalTouch = canvas.style.touchAction;
   const originalCursor = canvas.style.cursor;
@@ -25,7 +22,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   const elevations = [13, 9, 30, 17, 13, 30, 25, 10];
   const headings = [21, -9, 0, 0, 14, -14, 0, 0];
   const degree = Math.PI / 180;
-  let model = 0, data, groups, frame = 0, last = 0, time = 0;
+  let model = 0, data, packedModel = false, frame = 0, last = 0, time = 0;
   let diameter, side, cx, cy, scale, count, flux, pixels, image, depthGrid, stride;
   let paused = false, visible = true, stopped = false, held = false, expanded = false;
   let phase = 'waiting', progress = 0, drag, rotation = 0, wait = 0;
@@ -42,23 +39,47 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
-  for (let i = 0; i < dust.length; i += 4) {
-    const angle = random01() * tau, h = random01() * 2 - 1;
-    const r = 188 + 420 * Math.sqrt(random01());
-    const a = r * Math.sqrt(1 - h * h);
-    dust[i] = a * Math.cos(angle);
-    dust[i + 1] = a * Math.sin(angle) * .92;
-    dust[i + 2] = r * h * .86;
-    dust[i + 3] = random01();
-    sparks[i / 4] = .016 + dust[i + 3] ** 8 * .74;
+  // A small dial draws a fraction of the model. Grow the animation
+  // buffers in at most three steps and keep existing points through
+  // rotation, resizing or a switch between the page and the viewer.
+  function reserve(points) {
+    const previous = sparks?.length || 0;
+    if (previous >= points) return;
+    let capacity = size / 4;
+    while (capacity < points) capacity *= 2;
+    const grow = (source, length) => {
+      const next = new Float32Array(length);
+      if (source) next.set(source);
+      return next;
+    };
+    from = grow(from, capacity * 4);
+    live = grow(live, capacity * 4);
+    dust = grow(dust, capacity * 4);
+    sparks = grow(sparks, capacity);
+    // Continue the same random sequence for the new points only.
+    for (let i = previous * 4; i < dust.length; i += 4) {
+      const angle = random01() * tau, h = random01() * 2 - 1;
+      const r = 188 + 420 * Math.sqrt(random01());
+      const a = r * Math.sqrt(1 - h * h);
+      dust[i] = a * Math.cos(angle);
+      dust[i + 1] = a * Math.sin(angle) * .92;
+      dust[i + 2] = r * h * .86;
+      dust[i + 3] = random01();
+      sparks[i / 4] = .016 + dust[i + 3] ** 8 * .74;
+    }
   }
+  // Preserve the original float32 brightness for each of the 256 source
+  // levels without retaining a float per point in every cached model.
+  const brightness = new Float32Array(256);
+  for (let i = 0; i < brightness.length; i++) brightness[i] = i / 255;
+
   // Signed XYZ delta streams, brightness and a rigid component ID.
   // A coprime stride retains spatial coverage with smaller drawing budgets.
   function decode(buffer) {
     const bytes = new Uint8Array(buffer);
     if (bytes.length !== 8 + 8 * size || new DataView(buffer).getUint32(0) !== 0x4c565032 ||
         new DataView(buffer).getUint32(4, true) !== size) throw Error('Invalid particle model');
-    const xyz = new Float32Array(size * 4), parts = new Uint8Array(size);
+    const xyz = new Int16Array(size * 4);
     let x = 0, y = 0, z = 0, out = 0;
     for (let i = 8; i < size + 8; i++) {
       x += (bytes[i] | bytes[i + size] << 8) << 16 >> 16;
@@ -67,13 +88,14 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       xyz[out] = x;
       xyz[out+1] = y;
       xyz[out+2] = z;
-      xyz[out+3] = bytes[i + 6*size] / 255;
+      if (xyz[out] !== x || xyz[out+1] !== y || xyz[out+2] !== z) throw Error('Invalid coordinate');
       const group = bytes[i + 7*size];
       if (group > 4) throw Error('Invalid component');
-      parts[out >> 2] = group;
+      // The fourth word carries the component and brightness bytes.
+      xyz[out+3] = (group << 8) | bytes[i + 6*size];
       out = (out + 63317 * 4) % xyz.length;
     }
-    return {xyz, parts};
+    return xyz;
   }
   function cancelOtherLoads(keep) {
     for (const [index, entry] of loads) {
@@ -120,7 +142,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     for (let j = 0; j < data.length; j += 4) {
       data[j] *= 278; data[j + 1] *= 278; data[j + 2] *= 278;
     }
-    return {xyz:data, parts:new Uint8Array(size)};
+    return data;
   }
   function label(name) {
     phase = name;
@@ -147,11 +169,11 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     function show(cloud, kind) {
       if (id !== requestId || stopped) return;
       if (data) {
-        from.set(live);
+        from?.set(live);
         label('morph');
       } else label('assemble');
-      data = cloud.xyz;
-      groups = cloud.parts;
+      data = cloud;
+      packedModel = kind === 'cloud';
       model = next;
       // While the full model is arriving, the visitor can already turn,
       // pan and zoom its procedural preview. Keep that view on replacement.
@@ -291,24 +313,29 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     const moving = phase === 'morph' || phase === 'assemble';
     const entry = phase === 'assemble';
     const centreX = side * (.5 + offsetX), centreY = side * (.5 + offsetY);
-    const m = matrices;
+    const m = matrices, points = data, coded = packedModel;
+    const start = entry ? dust : from;
     const total = count * 4;
     const projection = scale * magnification;
     const exposure = projection * projection * (size / count) * (light ? 1280 : 1150);
     const gain = gains[model];
-    flux.fill(0);
     depthGrid.fill(-900);
     for (let j = 0; j < total; j += 4) {
       const i = j >> 2;
       let x, y, z, level;
-      if (!data) {
+      if (!points) {
         x=dust[j]; y=dust[j+1]; z=dust[j+2]; level=sparks[i];
       } else {
-        const a = data[j], b = data[j+1], d = data[j+2], k = groups[i] * 12;
+        // Procedural fallback scenes have a continuous intensity and no moving parts.
+        const a = points[j], b = points[j+1], d = points[j+2], value = points[j+3];
+        let k = 0;
+        if (coded) {
+          k = (value >> 8) * 12;
+          level = brightness[value & 255] * gain;
+        } else level = value * gain;
         x = a*m[k]+b*m[k+1]+d*m[k+2]+m[k+3];
         y = a*m[k+4]+b*m[k+5]+d*m[k+6]+m[k+7];
         z = a*m[k+8]+b*m[k+9]+d*m[k+10]+m[k+11];
-        level = data[j+3] * gain;
         if (moving) {
           // No empty halfway state. The two forms overlap while a short
           // tangential displacement gives each particle its own curved path.
@@ -316,7 +343,6 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
           u = u < 0 ? 0 : u > 1 ? 1 : u;
           u = u * u * (3 - 2 * u);
           const v = 1 - u, bend = u*v*(entry ? .95 : .38);
-          const start = entry ? dust : from;
           x = start[j]*v + x*u - dust[j+1]*bend;
           y = start[j+1]*v + y*u + dust[j]*bend;
           z = start[j+2]*v + z*u + dust[j+2]*bend;
@@ -331,6 +357,8 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     }
     // A coarse near-surface pass keeps detail on the front without losing
     // translucent edges. Rasterise each point at its subpixel location.
+    const output = pixels, values = flux, colors = palette;
+    let beginning = output.length, end = 0;
     for (let j = 0; j < total; j += 4) {
       const px = centreX + live[j]*projection, py = centreY + live[j+1]*projection;
       if (px < 0 || py < 0 || px >= side - 1 || py >= side - 1) continue;
@@ -338,14 +366,20 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       const z = live[j+2], gap = depthGrid[(py >> 2)*stride + (px >> 2)] - z;
       const shade = gap < 22 ? 1 : gap > 115 ? .13 : 1 - (gap-22)*.00935;
       const glow = live[j+3] * exposure * (1 + z*.00023) * shade;
+      beginning = Math.min(beginning, k);
+      end = Math.max(end, k + side + 2);
       const top = (1 - dy) * glow, bottom = dy * glow;
-      flux[k] += top * (1 - dx); flux[k+1] += top * dx;
-      flux[k+side] += bottom * (1 - dx); flux[k+side+1] += bottom * dx;
+      values[k] += top * (1 - dx); values[k+1] += top * dx;
+      values[k+side] += bottom * (1 - dx); values[k+side+1] += bottom * dx;
     }
-    for (let i = 0; i < pixels.length; i++) {
-      const v = flux[i] | 0;
-      pixels[i] = palette[v > 1023 ? 1023 : v];
+    // Four neighbouring pixels receive each point. Only convert the
+    // interval from the first touched pixel to just past the last.
+    output.fill(colors[0], 0, beginning);
+    output.fill(colors[0], end);
+    for (let i = beginning; i < end; i++) {
+      output[i] = colors[Math.min(1023, values[i] | 0)];
     }
+    values.fill(0, beginning, end);
     ctx.putImageData(image, cx, cy);
   }
   function covered() {
@@ -424,6 +458,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     side = extent;
     cx = left; cy = top;
     scale = projection;
+    reserve(points);
     count = points;
     if (canvas.dataset.activePoints !== String(count)) canvas.dataset.activePoints = String(count);
     if (!image || image.width !== side) {

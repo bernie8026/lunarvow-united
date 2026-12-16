@@ -1347,9 +1347,21 @@ test('Skills runtime mirrors and eight packed 3D models are complete', () => {
     if (name.endsWith('.bin')) {
       const raw = zlib.gunzipSync(data);
       assert.equal(raw.toString('ascii',0,4),'LVP2');
-      assert.equal(raw.readUInt32LE(4),102400);
-      assert.equal(raw.length,8+8*102400);
-      const groups = new Set(raw.subarray(8+7*102400));
+      const count = raw.readUInt32LE(4);
+      assert.equal(count,102400);
+      assert.equal(raw.length,8+8*count);
+      for (let axis = 0; axis < 3; axis++) {
+        const offset = 8 + 2 * axis * count;
+        let position = 0;
+        for (let i = offset; i < offset + count; i++) {
+          const delta = raw[i] + 256 * raw[i + count];
+          position += delta >= 32768 ? delta - 65536 : delta;
+          if (position < -32768 || position > 32767) {
+            assert.fail(name + ' exceeds the signed 16-bit range on axis ' + axis);
+          }
+        }
+      }
+      const groups = new Set(raw.subarray(8+7*count));
       const expected = [3,3,2,1,3,4,1,3][Number(name[8])-1];
       assert.deepEqual([...groups].sort(), Array.from({length:expected+1}, (_,i)=>i), name);
     }

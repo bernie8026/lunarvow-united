@@ -3,6 +3,8 @@
 // public model assets. It never requests a portfolio page or starts a session.
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const zlib = require('node:zlib');
+const fs = require('node:fs');
 const assets = path.resolve(__dirname, '../protection/assets');
 
 async function checkModelLoading(page, settled) {
@@ -43,6 +45,31 @@ async function checkModelLoading(page, settled) {
   await settled(4);
 }
 
+async function checkOutOfRangeModel(page, settled) {
+  // Both X deltas are valid signed words. Their sum is not.
+  const raw = zlib.gunzipSync(fs.readFileSync(path.join(assets, 'skills-03.bin')));
+  const count = raw.readUInt32LE(4);
+  raw[8] = 255;
+  raw[8 + count] = 127;
+  raw[9] = 1;
+  raw[9 + count] = 0;
+  await page.route(/\/skills-03\.bin(?:\?|$)/, route =>
+    route.fulfill({body:zlib.gzipSync(raw), contentType:'application/octet-stream'}), {times:1});
+  await page.evaluate(() => {
+    window.allowPreview = true;
+    SkillLoreScene.select(2);
+  });
+  await page.waitForFunction(() => document.querySelector('canvas').dataset.model !== 'loading');
+  assert.equal(await page.locator('canvas').getAttribute('data-model'), 'procedural',
+    'invalid geometry should fall back without wrapping any coordinates');
+  // The delayed-load check will revisit the same model with valid bytes.
+  await page.evaluate(() => {
+    window.allowPreview = false;
+    SkillLoreScene.select(4);
+  });
+  await settled(4);
+}
+
 async function checkDelayedModel(page, settled) {
   // Make the slower model arrive only after the visitor has moved its
   // procedural preview. Other requests stay on the normal fixture route.
@@ -76,7 +103,7 @@ async function checkDelayedModel(page, settled) {
 }
 
 module.exports = async function checkSkillParticles(browser) {
-  const page = await browser.newPage({viewport:{width:1366,height:900}});
+  const page = await browser.newPage({viewport:{width:320,height:568},deviceScaleFactor:1});
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   try {
@@ -132,8 +159,25 @@ module.exports = async function checkSkillParticles(browser) {
     await page.waitForFunction(() => document.querySelector('canvas').dataset.model === 'cloud');
     await page.evaluate(() => document.body.classList.remove('is-booting'));
     await settled(0);
+    // Start small so both growth steps run with an existing cloud.
+    assert.equal(await canvas.getAttribute('data-active-points'), '24576');
+    await page.evaluate(() => {
+      SkillLoreScene.hold(true);
+      SkillLoreScene.reset();
+      SkillLoreScene.turn(16);
+    });
+    for (const [width,height,minimum] of [[390,844,25600],[1366,900,51200]]) {
+      await page.setViewportSize({width,height});
+      await page.waitForFunction(minimum => {
+        const data = document.querySelector('canvas').dataset;
+        return Number(data.activePoints) > minimum && Number(data.yaw) === 16;
+      }, minimum);
+      assert(await visible() > 1500, 'resizing keeps the paused model visible');
+    }
+    await page.evaluate(() => { SkillLoreScene.reset(); SkillLoreScene.hold(false); });
     assert(await visible() > 1500);
     await checkModelLoading(page, settled);
+    await checkOutOfRangeModel(page, settled);
     await checkDelayedModel(page, settled);
     await page.evaluate(() => { for (const i of [1,4,7,5,0,6]) SkillLoreScene.select(i); });
     await settled(6);
@@ -215,6 +259,6 @@ module.exports = async function checkSkillParticles(browser) {
     await page.evaluate(() => unmount());
     assert.equal(await page.evaluate(() => typeof window.SkillLoreScene), 'undefined');
     assert.deepEqual(errors, []);
-    console.log('Skills: entrance, seamless morph, 360-degree drag, rapid reselection, 8 models, interrupted and delayed loads, reduced motion and cleanup passed.');
+    console.log('Skills: entrance, seamless morph, 360-degree drag, rapid reselection, 8 models, invalid coordinates, interrupted and delayed loads, reduced motion and cleanup passed.');
   } finally { await page.close(); }
 };

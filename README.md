@@ -268,8 +268,15 @@ canvas context always redraws the scene.
 The public artwork in `assets/skills-01.bin` through `skills-08.bin` contains
 geometry, intensity and component IDs. Each gzip payload starts with LVP2,
 a little-endian point count, then six byte planes for delta-coded XYZ, a
-brightness plane and a component plane. The renderer selects up to 102,400 points on desktop
-or 51,200 on phones. When visitors move quickly between models, the renderer
+brightness plane and a component plane. Decoded XYZ coordinates must fit
+signed 16-bit integers. The renderer stores those three coordinates and both
+bytes in eight bytes per point, with a shared brightness table. If a model
+exceeds the coordinate range the procedural preview remains available.
+
+The renderer selects up to 102,400 points on desktop or 51,200 on phones.
+Animation buffers start at the smallest quarter, half or full capacity that
+fits the dial. They grow only when the dial needs more points and keep the
+existing motion through a resize. When visitors move quickly between models, the renderer
 stops unfinished downloads for earlier choices. A quick return can reuse a
 transfer already in progress. When data saving turns on, the connection
 drops to 3G or slower, or the scene is covered, background preloads stop.
