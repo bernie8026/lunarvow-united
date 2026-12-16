@@ -725,36 +725,63 @@ async function filmBehindSearch(page, base) {
 async function interruptedFilm(page, base) {
   await page.emulateMedia({ reducedMotion:'reduce' });
   const route = /\/assets\/references\/studio-lighting-demo\.mp4(?:\?|$)/;
-  let attempts = 0;
-  const unavailable = request => {
-    attempts++;
-    return request.fulfill({ status:503, contentType:'text/plain', body:'Offline fixture' });
-  };
-  await page.route(route,unavailable);
-  await page.goto(base+'photography.html');
-  await mount(page,'photography');
-  const video=page.locator('[data-ref-video]'), next=page.locator('[data-film="next"]');
-  await video.scrollIntoViewIfNeeded();
-  await page.waitForFunction(()=>document.querySelector('[data-ref-video]').poster);
-  assert.equal(attempts,0,'no movie bytes before the first interaction in reduced motion');
-  await next.click();
-  const retry=page.locator('[data-film="retry"]');
-  await retry.waitFor();
-  assert(attempts>0);
-  assert.equal(await page.locator('[data-ref-media-error]:visible').count(),1);
-  await page.evaluate(()=>window.__fixtureLanguage('en'));
-  await frame(page);
-  assert.equal(await retry.textContent(),'Try again');
-  await page.unroute(route,unavailable);
-  await retry.click();
-  await page.waitForFunction(()=>{
-    const v=document.querySelector('[data-ref-video]');
-    return v && !v.paused && !v.error && v.readyState>=2 && v.currentTime>0;
-  });
-  assert(await next.isVisible());
-  assert(!await retry.isVisible());
-  assert.equal(await page.locator('[data-ref-media-error]:visible').count(),0);
-  await video.evaluate(v=>v.pause());
+  const video = page.locator('[data-ref-video]'), next = page.locator('[data-film="next"]');
+  const retry = page.locator('[data-film="retry"]');
+  const notice = page.locator('[data-ref-media-error]:visible');
+  for (const action of ['step','play']) {
+    let attempts = 0;
+    const unavailable = request => {
+      attempts++;
+      return request.fulfill({ status:503, contentType:'text/plain', body:'Offline fixture' });
+    };
+    await page.route(route,unavailable);
+    try {
+      await page.goto(base+'photography.html');
+      await mount(page,'photography');
+      await video.scrollIntoViewIfNeeded();
+      await page.waitForFunction(()=>document.querySelector('[data-ref-video]').poster);
+      assert.equal(attempts,0,'no movie bytes before the first interaction in reduced motion');
+      await page.locator('[data-film="speed"]').selectOption('0.5');
+      await video.evaluate(v => {
+        window.playCount = 0;
+        v.addEventListener('play', () => window.playCount++);
+      });
+      if (action === 'step') {
+        await next.press('Shift+ArrowRight');
+      } else {
+        await video.evaluate(v => { v.play().catch(() => {}); });
+      }
+      await retry.waitFor();
+      assert(attempts > 0);
+      assert.equal(await notice.count(),1);
+      if (action === 'step') {
+        assert(await retry.evaluate(node => node === document.activeElement),
+          'move keyboard focus from the hidden frame controls to Retry');
+      }
+      await page.evaluate(()=>window.__fixtureLanguage('en'));
+      await frame(page);
+      assert.equal(await retry.textContent(),'Try again');
+    } finally {
+      await page.unroute(route,unavailable);
+    }
+    await retry.press('Enter');
+    await page.waitForFunction(action => {
+      const v = document.querySelector('[data-ref-video]');
+      if (v.error || v.readyState < 2) return false;
+      return action === 'play' ? !v.paused && v.currentTime > 0 :
+        v.paused && !v.seeking && Math.floor(v.currentTime / v.duration * Number(v.dataset.refFrames)) === 5;
+    }, action);
+    if (action === 'step') {
+      assert.equal(await page.evaluate(() => window.playCount),0,'a retried step never starts playback');
+      assert.equal(await page.locator('.ref-film-counter span').first().textContent(),'6 / 204');
+    }
+    assert(await next.isVisible());
+    assert(!await retry.isVisible());
+    assert.equal(await notice.count(),0);
+    assert(await video.evaluate(v => document.activeElement === v));
+    assert.deepEqual(await video.evaluate(v => [v.muted, v.playbackRate]), [true,.5]);
+    await video.evaluate(v=>v.pause());
+  }
   await page.emulateMedia({ reducedMotion:'no-preference' });
 }
 
