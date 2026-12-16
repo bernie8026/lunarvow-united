@@ -589,10 +589,27 @@
       }, {threshold:[0,.1,.5]}) : null;
       // Reserve dimensions, but let the active illustration arrive before
       // fetching detailed plates and posters several screens further down.
+      // The small references cover up to 352 CSS pixels. On a narrow
+      // display, honour explicit data saving even on dense screens.
+      const narrow = window.matchMedia?.("(max-width: 392px)");
+      const limited = new Map();
+      function restoreSources() {
+        if (narrow?.matches && conserve() === "preference") return;
+        for (const [image, candidates] of limited) {
+          // Print or an error may have switched to the original already.
+          if (image.srcset === image.dataset.refSmall) image.srcset = candidates;
+        }
+        limited.clear();
+      }
+      if (narrow?.addEventListener) on(narrow, "change", restoreSources);
       const preview = node => {
         if (node.dataset.refSrc) {
           if (node.dataset.refSmall && node.loading === "lazy") {
-            node.srcset = node.dataset.refSmall + " 352w, " + node.dataset.refSrc + " " + node.getAttribute("width") + "w";
+            const candidates = node.dataset.refSmall + " 352w, " + node.dataset.refSrc + " " + node.getAttribute("width") + "w";
+            if (narrow?.matches && conserve() === "preference") {
+              limited.set(node, candidates);
+              node.srcset = node.dataset.refSmall;
+            } else node.srcset = candidates;
           }
           node.src = node.dataset.refSrc;
           delete node.dataset.refSrc;
@@ -736,6 +753,7 @@
         const previous = saving;
         saving = conserve();
         if (saving === previous) return;
+        restoreSources();
         if (!saving) refreshAll();
         else if (!previous || saving === "preference") stopAll();
       }
