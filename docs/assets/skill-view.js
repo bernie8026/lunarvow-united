@@ -75,6 +75,15 @@
     const touch = matchMedia("(pointer: coarse)");
     let closed = false, held = false, priorCaption = "";
     const restore = [];
+    // In a scrollable directory the buttons are the keyboard stops.
+    // Do not replace a tabindex supplied by the chapter.
+    const categories = directory?.querySelector(".directory-controls");
+    if (categories?.querySelector("button") && !categories.hasAttribute("tabindex")) {
+      categories.setAttribute("tabindex", "-1");
+      restore.push(() => {
+        if (categories.getAttribute("tabindex") === "-1") categories.removeAttribute("tabindex");
+      });
+    }
     // The older numbered tabs name the skill, while the model caption
     // describes what is on screen. Expose both to keyboard users and search.
     // Leave newer consoles' own labels and descriptions alone.
@@ -355,6 +364,12 @@
     on(dialog, "close", () => { if (!dialog.open) dismiss(); });
     on(document, "portfolio:skill", () => queueMicrotask(update));
     on(document, "portfolio:language", () => queueMicrotask(update));
+    if (categories) on(categories, "focusin", event => {
+      const item = event.target;
+      if (directory.open && item.matches("button:focus-visible")) {
+        item.scrollIntoView({block:"nearest", inline:"nearest", behavior:"instant"});
+      }
+    });
     on(document, "portfolio:filter", () => {
       if (directory?.open) {
         directory.open = false;

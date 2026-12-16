@@ -205,6 +205,55 @@ async function checkPageZoom(page, toolbar, dialog, model) {
   await driver.detach();
 }
 
+async function categoryKeys(page) {
+  const summary = page.locator('.lore-directory summary');
+  const panel = page.locator('.lore-directory .directory-controls');
+  const items = panel.locator('button');
+  assert.equal(await panel.getAttribute('tabindex'), '-1', 'Tab should go directly to the categories');
+  await page.emulateMedia({forcedColors:'active', reducedMotion:'reduce'});
+  try {
+    await panel.evaluate(el => {
+      el.style.maxHeight = '138px';
+      const list = el.querySelector('.filters');
+      for (const name of ['Audio', 'Web', 'Design']) {
+        const item = document.createElement('button');
+        item.textContent = name;
+        list.append(item);
+      }
+      list.firstElementChild.setAttribute('aria-pressed', 'true');
+    });
+    await summary.focus();
+    await page.keyboard.press('Enter');
+    assert(await panel.isVisible());
+    assert(await summary.locator('span').last().evaluate(icon => ['::before', '::after'].every(part => {
+      const stroke = getComputedStyle(icon, part);
+      return stroke.borderBlockStartStyle === 'solid' && parseFloat(stroke.borderBlockStartWidth) >= 2;
+    })), 'both icon strokes survive a forced background');
+    await page.keyboard.press('Tab');
+    assert(await items.first().evaluate(n => document.activeElement === n &&
+      getComputedStyle(n).textDecorationLine.includes('underline') && getComputedStyle(n).outlineStyle === 'double'));
+    for (const item of [items.last(), items.first()]) {
+      // Isolate the local reveal from native document scrolling.
+      assert(await item.evaluate(n => {
+        n.focus({preventScroll:true});
+        const outer = n.closest('.directory-controls').getBoundingClientRect(), inner = n.getBoundingClientRect();
+        return inner.top >= outer.top + 4 && inner.bottom <= outer.bottom - 4;
+      }), 'the focused choice and its outline stay inside the category list');
+    }
+    await page.evaluate(() => document.dispatchEvent(new Event('portfolio:filter')));
+    assert(await summary.evaluate(n => document.activeElement === n && !n.closest('details').open));
+  } finally {
+    await panel.evaluate(el => {
+      el.style.removeProperty('max-height');
+      const first = el.querySelector('button');
+      first.removeAttribute('aria-pressed');
+      first.parentElement.replaceChildren(first);
+    });
+    await page.emulateMedia({forcedColors:'none', reducedMotion:'reduce'});
+  }
+}
+
+
 module.exports = async function checkSkillView(browser) {
   const page = await browser.newPage({viewport:{width:390,height:844}, reducedMotion:'reduce', hasTouch:true});
   const errors = [], unexpected = [];
@@ -237,6 +286,7 @@ module.exports = async function checkSkillView(browser) {
     const dialog = page.locator('dialog.skill-view-dialog[open]');
     const control = (name, root = page.locator('.skill-model')) => root.locator('[data-sv="' + name + '"]');
     const toolbar = control('open');
+    await categoryKeys(page);
     for (const width of [320,390,768,1280]) {
       await page.setViewportSize({width,height:844});
       const buttons = page.locator('.skill-roster [role=tab]');
@@ -316,6 +366,7 @@ module.exports = async function checkSkillView(browser) {
     assert.equal(await page.locator('.skill-view-dialog, .skill-view-open, .skill-model, [data-skill-view]').count(),0);
     assert.equal(await page.locator('.skill-stage .skill-visual [data-lore-canvas]').count(),1);
     assert.equal(await page.locator('article[role=tabpanel]').count(),8);
+    assert.equal(await page.locator('.lore-directory .directory-controls').getAttribute('tabindex'), null);
     await checkVisits(page, model, control);
     assert.deepEqual(errors,[]);
     assert.deepEqual(unexpected,[]);
