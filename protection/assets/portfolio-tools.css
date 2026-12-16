@@ -196,8 +196,12 @@ body[data-page] :is(.pf-dialog button, .masthead[data-portfolio-find] .pf-trigge
     align-items: center;
     justify-self: center;
     gap: 0;
-    padding: 3px;
-    width: auto;
+    /* At large text sizes let longer labels use the side insets. Keep
+       each touch target at least 44px wide even when a label is short. */
+    --pf-language-inset: max(0px, 44px - 1.5rem);
+    padding: 3px min(3px, var(--pf-language-inset));
+    border-inline-width: min(1px, var(--pf-language-inset));
+    width: 316px;
     max-width: 100%;
     margin: 0;
     box-sizing: border-box;
@@ -205,10 +209,11 @@ body[data-page] :is(.pf-dialog button, .masthead[data-portfolio-find] .pf-trigge
   }
   html body[data-page] .masthead[data-portfolio-find="full"] .languages button {
     flex: 1 0 44px;
-    min-width: 44px;
+    min-width: max-content;
     min-height: 44px;
     margin: 0;
-    padding-inline: 2px;
+    padding-inline: 0;
+    white-space: nowrap;
     font: 500 .8rem/1.15 var(--pf-font);
     border: none;
     border-radius: 24px;
