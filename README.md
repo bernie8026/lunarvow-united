@@ -586,6 +586,15 @@ Leaving Photography releases the card's automatic image sizing and sources.
 This avoids keeping the old chapter in memory or requesting the full photo
 just as the visitor moves to another page.
 The notes describe resizing, encoding and poster frames in all seven languages.
+Printing Photography, STEM or the lighting section keeps the author, source
+and licence links visible even when the credits are collapsed on screen.
+The URLs also appear as text for paper copies and PDF tools that omit links.
+The print styles keep captions close to their images, include all four
+hardware descriptions and leave out playback controls. If a browser takes
+its snapshot before a deferred picture loads, the page can use an available
+preview or the translated description. Let the original load before printing
+for the highest resolution. Returning from print restores the reading position
+if the same chapter and address are still active.
 Wikimedia CC BY / CC BY-SA and Pexels materials are external references.
 MP4 clips use H.264 and native byte-range playback. Loading is deferred until
 the clip is in view or the visitor requests it. Automatic playback is muted

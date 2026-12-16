@@ -610,14 +610,62 @@
       for (const image of pictures) {
         if (previews) previews.observe(image); else preview(image);
       }
-      if (pictures.length) on(window, "beforeprint", () => {
-        for (const image of pictures) {
-          previews?.unobserve(image);
-          image.loading = "eager";
-          if (image.dataset.refSmall) image.removeAttribute("srcset");
-          preview(image);
-        }
+      // Print can shorten the page and clamp its scroll offset. Firefox
+      // fires afterprint while the print layout is still active.
+      let returnFrame = 0, reading;
+      on(window, "beforeprint", () => {
+        cancelAnimationFrame(returnFrame);
+        reading = {left:scrollX, top:scrollY, href:location.href};
       });
+      on(window, "afterprint", () => {
+        const point = reading;
+        reading = null;
+        if (!point) return;
+        returnFrame = requestAnimationFrame(() => {
+          if (!alive || !target.isConnected || point.href !== location.href || window.matchMedia?.("print").matches) return;
+          if (scrollX !== point.left || scrollY !== point.top) {
+            window.scrollTo({left:point.left, top:point.top, behavior:"instant"});
+          }
+        });
+      });
+      cleanup(() => cancelAnimationFrame(returnFrame));
+      if (pictures.length) {
+        // The print snapshot can precede the first load of an offscreen
+        // picture. Reuse a loaded thumbnail or the translated description
+        // until the original arrives. Nothing extra is fetched for the fallback.
+        const pending = new Set();
+        const ready = image => {
+          if (!pending.delete(image)) return;
+          image.style.removeProperty("--ref-print-preview");
+          image.parentElement?.removeAttribute("data-ref-print-alt");
+        };
+        on(target, "load", event => {
+          if (event.target.naturalWidth) ready(event.target);
+        }, true);
+        on(window, "beforeprint", () => {
+          const loaded = new Set();
+          for (const img of target.querySelectorAll("img")) {
+            if (img.naturalWidth) loaded.add(img.currentSrc);
+          }
+          for (const image of pictures) {
+            previews?.unobserve(image);
+            image.loading = "eager";
+            if (image.dataset.refSmall) {
+              image.removeAttribute("srcset");
+              if (!image.naturalWidth) {
+                pending.add(image);
+                if (loaded.has(image.dataset.refSmall)) {
+                  image.style.setProperty("--ref-print-preview", 'url("' + image.dataset.refSmall + '")');
+                } else if (image.alt) {
+                  image.parentElement.dataset.refPrintAlt = image.alt;
+                }
+              }
+            }
+            preview(image);
+          }
+        });
+        on(window, "afterprint", () => pending.forEach(ready));
+      }
       for (const video of target.querySelectorAll("video[data-ref-video]")) {
         video.defaultMuted = video.muted = true; video.playsInline = true;
         if (saved?.rate) video.defaultPlaybackRate = video.playbackRate = saved.rate;

@@ -12,7 +12,7 @@ const prefix = '/lunarvow-united/';
 const locales = ['zh-HK', 'en', 'zh-CN', 'ja', 'ko', 'th', 'ru'];
 const pages = ['photography', 'equipment', 'stem'];
 const creditSource = require('../protection/assets/references/sources.json');
-const onePixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+const onePixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
 const mime = { '.js': 'text/javascript', '.css': 'text/css', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.webm': 'video/webm' };
 
 function oldMain(name, svgRoots = false) {
@@ -1071,6 +1071,71 @@ async function stemResolution(page, base) {
   }
 }
 
+async function printReferences(page, base) {
+  await page.setViewportSize({width:390, height:700});
+  try {
+    for (const name of pages) {
+      await page.goto(base + name + '.html');
+      await mount(page, name);
+      const chapter = page.locator('[data-reference-media]');
+      if (name === 'photography') {
+        await chapter.locator('.ref-photo-thumb img').last().evaluate(img => img.decode());
+      }
+      // Capture the very first instant of printing, before deferred originals can load.
+      const first = await chapter.evaluate(root => {
+        const image = root.querySelectorAll('img[data-ref-small]').item(1);
+        window.dispatchEvent(new Event('beforeprint'));
+        if (!image) return null;
+        return {
+          preview:image.style.getPropertyValue('--ref-print-preview').includes(image.dataset.refSmall),
+          alt:image.parentElement.dataset.refPrintAlt === image.alt
+        };
+      });
+      if (name === 'photography') assert(first.preview, 'print can reuse an already loaded thumbnail');
+      if (name === 'stem') assert(first.alt, 'print can describe an unloaded photo without prefetching it');
+      await chapter.locator('img[data-ref-small]').evaluateAll(images => Promise.all(images.map(img => img.decode())));
+      await page.emulateMedia({media:'print'});
+      const paper = await chapter.evaluate(root => {
+        const panel = root.querySelector('details.ref-credits');
+        const bounds = panel.getBoundingClientRect();
+        const visible = sel => [...root.querySelectorAll(sel)].filter(n => n.getBoundingClientRect().height);
+        return {
+          open:panel.open,
+          urls:visible('.ref-credits a').every(a => getComputedStyle(a, '::after').content.includes(a.href)),
+          links:visible('.ref-credits a').filter(a => a.getBoundingClientRect().bottom <= bounds.bottom + 1).length,
+          copies:visible('.ref-stem-part-copy').length,
+          tools:visible('video,.ref-film-tools,.ref-photo-controls,.ref-photo-thumbs,.flight-lab-transport').length,
+          originals:[...root.querySelectorAll('img[data-ref-small]')].every(img =>
+            img.currentSrc === img.src && !img.style.getPropertyValue('--ref-print-preview') && !img.parentElement.hasAttribute('data-ref-print-alt'))
+        };
+      });
+      assert.deepEqual(paper, {
+        open:false, urls:true, links:{photography:10, equipment:4, stem:8}[name],
+        copies:name === 'stem' ? 4 : 0, tools:0, originals:true
+      }, name + ' prints references, credits and descriptions without controls');
+      await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+      await page.emulateMedia({media:'screen'});
+      assert(await chapter.locator('.ref-credits').evaluate(panel => !panel.open));
+      // Firefox can clamp a deep reading position to the shorter print layout.
+      await frame(page);
+      const y = await page.evaluate(() => {
+        scrollTo({top:document.documentElement.scrollHeight, behavior:'instant'});
+        const position = scrollY;
+        window.dispatchEvent(new Event('beforeprint'));
+        scrollTo({top:0, behavior:'instant'});
+        window.dispatchEvent(new Event('afterprint'));
+        return position;
+      });
+      await frame(page);
+      assert(y > 0 && Math.abs(await page.evaluate(() => scrollY) - y) < 2,
+        name + ' restores the reading position after print');
+    }
+  } finally {
+    await page.emulateMedia({media:'screen'});
+    await page.setViewportSize({width:1440, height:1000});
+  }
+}
+
 async function deferredPlates(page, base) {
   await page.setViewportSize({ width: 390, height: 700 });
   await page.goto(base + 'stem.html', { waitUntil: 'load' });
@@ -1405,6 +1470,7 @@ async function run() {
     await mediaVisits(page, origin + prefix);
     await interruptedStep(page);
     await findInChapter(page, origin + prefix);
+    await printReferences(page, origin + prefix);
     await deferredPlates(page, origin + prefix);
     await stemResolution(page, origin + prefix);
     await releasePhotoCards(page, origin + prefix);

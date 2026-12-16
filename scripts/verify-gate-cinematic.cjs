@@ -155,7 +155,7 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     else if (['assets/anfield-anthem.jpg', 'assets/anfield-anthem.webp'].some(name => url.pathname === prefix + name)) {
       // A generic 1x1 poster is sufficient: this suite verifies layout and
       // playback lifecycle; it does not approve the production film's artwork.
-      content = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'); type = 'image/png';
+      content = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64'); type = 'image/png';
     }
     else { unexpectedLocal.push(request.method + ' ' + url.pathname); response.writeHead(404); response.end('Unknown fixture resource'); return; }
     const body = Buffer.isBuffer(content) ? content : Buffer.from(content);
