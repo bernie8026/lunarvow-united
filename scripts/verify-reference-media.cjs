@@ -1105,6 +1105,42 @@ async function deferredPlates(page, base) {
   await page.setViewportSize({ width: 1440, height: 1000 });
 }
 
+async function releasePhotoCards(page, base) {
+  await page.setViewportSize({width:390, height:760});
+  const large = base + 'assets/references/cosplay-keqing-prop.webp';
+  const landscape = page.locator('.ref-photo-observations .ref-card > img').last();
+  const requests = [];
+  const watch = request => {
+    if (request.url() === large) requests.push(request.url());
+  };
+  page.on('request', watch);
+  try {
+    await page.goto(base + 'photography.html');
+    await mount(page, 'photography');
+    for (const inView of [false, true]) {
+      if (inView) {
+        await cleanupAndNavigate(page, 'photography');
+        await landscape.scrollIntoViewIfNeeded();
+        await landscape.and(page.locator('[src]')).evaluate(img => img.decode());
+        assert.match(await landscape.evaluate(img => img.currentSrc), /preview-cosplay-keqing-prop\.webp$/);
+      }
+      const previous = await landscape.elementHandle();
+      try {
+        await cleanupAndNavigate(page, 'about');
+        const gone = await previous.evaluate(img => !img.isConnected &&
+          !img.sizes.startsWith('auto') && !img.hasAttribute('srcset') && !img.hasAttribute('src'));
+        assert(gone, 'release automatic sizing for both deferred and visible cards');
+        assert.deepEqual(requests, [], 'leaving the card never downloads the full photo');
+      } finally {
+        await previous.dispose();
+      }
+    }
+  } finally {
+    page.off('request', watch);
+    await page.setViewportSize({width:1440, height:1000});
+  }
+}
+
 async function progressivePhotos(page, base) {
   await page.setViewportSize({ width:390, height:740 });
   const target = base + 'assets/references/cosplay-keqing-prop.webp';
@@ -1371,6 +1407,7 @@ async function run() {
     await findInChapter(page, origin + prefix);
     await deferredPlates(page, origin + prefix);
     await stemResolution(page, origin + prefix);
+    await releasePhotoCards(page, origin + prefix);
     await progressivePhotos(page, origin + prefix);
     await zoomedPhotography(browser, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
