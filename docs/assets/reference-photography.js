@@ -338,13 +338,15 @@
           detail.removeAttribute("sizes");
         });
       }
-      ctx.on(detail, "error", () => {
-        if (detail.currentSrc === small) detail.removeAttribute("srcset");
-      });
       ctx.on(preview, "error", () => {
         // The thumbnail is already fetching the full photo. A deferred
         // card can reuse it without retrying the same broken preview.
-        if (detail.dataset.refSrc) delete detail.dataset.refSmall;
+        if (detail.dataset.refSrc) {
+          delete detail.dataset.refSmall;
+          // There are no responsive candidates left. Drop automatic sizing
+          // before setting src so the fallback layout cannot retry the file.
+          detail.removeAttribute("sizes");
+        }
         preview.src = full;
       }, {once:true});
       const settle = () => {

@@ -596,9 +596,11 @@ browser reports an explicit data-saving preference and the page is at most
 392 CSS pixels wide, those four images use the smaller file even on a
 high-density screen. Widen the window or turn off data saving to restore
 normal image selection. A slower connection alone keeps the usual image
-quality. An unavailable preview falls back to the original. The viewer and
-print layout request the full-size source. While it loads, the gallery
-and viewer can display an existing preview. If the transfer fails,
+quality. If either the original or its preview fails, the inline photo
+tries the other size. If both fail, viewers can still read the translated
+description clear of the diagram markers and the enlarge button.
+Opening the viewer or printing can still request the original. While it
+loads, the gallery and viewer can display an existing preview. If the transfer fails,
 the viewer offers a localised retry control in place of the zoom controls.
 Leaving Photography releases the card's automatic image sizing and sources.
 This avoids keeping the old chapter in memory or requesting the full photo

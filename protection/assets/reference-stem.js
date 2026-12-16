@@ -163,14 +163,10 @@
       const src = ctx.asset(image.dataset.stemImage);
       if (image.loading === "lazy" && ctx.deferImage) {
         if (image.dataset.stemPreview) {
-          const small = ctx.asset(image.dataset.stemPreview);
-          image.dataset.refSmall = small;
+          image.dataset.refSmall = ctx.asset(image.dataset.stemPreview);
           // A 352px image fits between two 20px gutters. The explicit
           // breakpoint also lets WebKit reselect on rotation.
           image.sizes = "(max-width: 392px) calc(100vw - 40px), 1280px";
-          ctx.on(image, "error", () => {
-            if (image.currentSrc === small) image.removeAttribute("srcset");
-          });
         }
         ctx.deferImage(image, src);
       } else image.src = src;

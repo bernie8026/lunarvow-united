@@ -67,6 +67,27 @@ body[data-page] #main .ref-chapter .ref-film-tools {
   @media print {display:none}
 }
 
+/* The image retains its accessible name and its full viewer target. */
+.ref-chapter .ref-image-note {display:none}
+@media screen {
+  .ref-chapter img[data-ref-unavailable] {opacity:0}
+  /* WebKit gives broken images a square box. Preserve the 4:3 plate. */
+  body[data-page="stem"] .ref-chapter img[data-ref-unavailable] {
+    height:0; padding-block-start:75%; box-sizing:content-box;
+  }
+  .ref-chapter .ref-image-note {display:block; overflow-wrap:anywhere; font-size:1rem; line-height:1.6}
+  .ref-chapter .ref-stem-hardware-photo + .ref-image-note {margin-top:.375rem; padding-block:.375rem}
+  .ref-chapter :is(.ref-card,.ref-stem-lab-figure):has(> .ref-image-note) {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    & > :is(img,.ref-image-note) {grid-area:1/1}
+    & > .ref-image-note {
+      display:grid; align-content:center; padding:64px 1rem 1rem;
+      background:var(--ap-surface); border-radius:var(--ap-radius);
+    }
+  }
+}
+
 @media print {
   html:has(#main .ref-chapter), body:has(#main .ref-chapter) {color-scheme:light; background:white}
   #main .ref-chapter {
