@@ -191,6 +191,8 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     await recorder.close();
     assert(mediaFixture.length > 0, 'native decoder fixture was recorded');
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: 'no-preference', serviceWorkers: 'allow' });
+    let releaseSettings;
+    const settingsReady = new Promise(resolve => { releaseSettings = resolve; });
     await context.route('**/*', async route => {
       const request = route.request(), url = new URL(request.url());
       if (url.origin === origin) { await route.continue(); return; }
@@ -200,6 +202,7 @@ async function assertLayout(page, width, height, locale, scale = 100) {
       }
       if (url.origin === authOrigin && url.pathname === '/v1/portfolio/verification' && request.method() === 'GET') {
         statusRequests.push(request.method() + ' ' + url.pathname);
+        await settingsReady;
         await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' }, body: JSON.stringify({ ok: true, sitekey: 'synthetic-widget-layout', archiveId: 'synthetic-gate-layout-only', action: 'portfolio_open' }) }); return;
       }
       blockedRequests.push(request.method() + ' ' + url.origin + url.pathname); await route.abort('blockedbyclient');
@@ -209,7 +212,12 @@ async function assertLayout(page, width, height, locale, scale = 100) {
     await page.addInitScript(() => Object.defineProperty(navigator, 'connection', {
       configurable: true, value: Object.assign(new EventTarget(), { effectiveType: '4g', saveData: false }),
     }));
-    await page.goto(origin + prefix + '?lang=zh-HK#work', { waitUntil: 'load' });
+    await page.goto(origin + prefix + '?lang=zh-HK#work', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => !document.querySelector('#gate-video-toggle').disabled);
+    assert.equal(await page.locator('#verification-panel').getAttribute('data-state'), 'preparing');
+    assert.equal(await page.locator('#gate-video-background').getAttribute('src'), null);
+    assert.equal(mediaRequests.length, 0, 'the film does not compete with the settings request');
+    releaseSettings();
     await page.waitForFunction(() => document.querySelector('#gate-challenge button') && !document.querySelector('#gate-video-toggle').disabled, null, { timeout: 15000 });
     const video = page.locator('#gate-video-background');
     await page.waitForFunction(() => { const v = document.querySelector('#gate-video-background'); return !v.paused && v.readyState >= 2; });

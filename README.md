@@ -375,8 +375,11 @@ service worker supports before requesting new paths.
 The original upload is not included. `gate-background.js` owns only the public
 media controls and has no access to credentials, keys or browser storage.
 
-Playback starts muted when the browser permits it. Sound requires pressing the
-sound button. A normal pause retains the current frame. Leaving the tab or
+The poster stays visible while the check is prepared. Automatic playback
+waits until the check has been ready for a second, so a quick visit can
+skip downloading the film. Play and sound still work during that wait.
+Automatic playback starts muted when the browser permits it. Sound requires
+pressing the sound button. A normal pause retains the current frame. Leaving the tab or
 page, starting verification or enabling reduced motion or data saving pauses
 and mutes the film. The player stops an unfinished transfer and remembers
 the playback position. A fully buffered film stays available. Returning

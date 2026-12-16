@@ -8,7 +8,7 @@ const forbidden = name => { throw new Error('Background controller crossed its b
 
 // Playback promises and events remain separate, matching native media. No login
 // fields, credentials, storage or network APIs are available in this model.
-function gate({ language = 'en', reduced = false, manual = false, hidden = false, missing = [], throws = false } = {}) {
+function gate({ language = 'en', reduced = false, manual = false, preparing = false, hidden = false, missing = [], throws = false } = {}) {
   function element() {
     const attributes = new Map(), listeners = new Map(); let text = '';
     return { attributes, listeners, textWrites: 0,
@@ -23,6 +23,7 @@ function gate({ language = 'en', reduced = false, manual = false, hidden = false
   const label = element(), group = element(), main = { inert: false }, loading = { hidden: true };
   for (const [name, node] of [['main', main], ['loading', loading]]) Object.defineProperty(node, 'textContent', { get() { return forbidden(name + ' content'); } });
   if (manual) stage.setAttribute('data-manual-playback', '');
+  if (preparing) stage.setAttribute('data-manual-playback', 'preparing');
   toggle.disabled = sound.disabled = true; toggle.parentElement = group; group.setAttribute('role', 'group');
   toggle.querySelector = selector => { assert.equal(selector, '[data-gate-video-copy="toggle"]'); return label; };
   toggle.closest = selector => { assert.equal(selector, 'main'); return main; };
@@ -121,6 +122,54 @@ test('manual playback uses only the poster until a visitor chooses to play', () 
   assert.equal(p.video.muted, true);
   p.playing();
   assert.equal(p.stage.getAttribute('data-video-visible'), 'true');
+});
+test('preparing the check leaves the film unloaded and releases muted autoplay once', () => {
+  const p = gate({ preparing: true });
+  assert.equal(p.video.src, null);
+  assert.equal(p.plays.length, 0);
+  assert(!p.toggle.disabled && !p.sound.disabled);
+  p.policy(null);
+  assert.equal(p.plays.length, 1);
+  assert.equal(p.video.muted, true);
+  p.policy(null);
+  assert.equal(p.plays.length, 1);
+});
+test('manual play, sound and pause win over the end of the initial wait', () => {
+  for (const sound of [false, true]) for (const pause of [false, true]) {
+    const p = gate({ preparing: true });
+    if (sound) p.soundClick(); else p.click();
+    p.playing();
+    if (pause) p.click();
+    p.policy(null);
+    assert.equal(p.plays.length, 1);
+    assert.equal(p.video.paused, pause);
+    assert.equal(p.video.muted, pause || !sound);
+  }
+});
+test('leaving or suspending during preparation cancels pending playback', () => {
+  for (const interrupt of [
+    p => { p.visibility('hidden'); p.visibility('visible'); },
+    p => { p.page('pagehide'); p.page('pageshow'); },
+    p => { p.coverMain(true); p.coverMain(false); },
+    p => { p.coverLoading(true); p.coverLoading(false); },
+    p => { p.reduced(true); p.reduced(false); },
+    p => p.policy('preference'), p => p.policy('network'),
+  ]) {
+    const p = gate({ preparing: true });
+    interrupt(p);
+    p.policy(null);
+    assert.equal(p.plays.length, 0);
+    assert.equal(p.video.src, null);
+    p.click();
+    assert.equal(p.plays.length, 1);
+  }
+  for (const options of [{ hidden: true }, { reduced: true }]) {
+    const p = gate({ preparing: true, ...options });
+    p.visibility('visible');
+    p.reduced(false);
+    p.policy(null);
+    assert.equal(p.plays.length, 0);
+  }
 });
 test('hidden and departed pages silence media without automatic restart', () => {
   const p = gate(); p.playing(); p.soundClick(); p.visibility('hidden'); assert.equal(p.video.paused, true); assert.equal(p.video.muted, true);
