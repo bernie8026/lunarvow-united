@@ -83,20 +83,49 @@
   const compact = value => String(value || "").replace(/\s+/gu, " ").trim();
   const fold = value => value.normalize("NFKC").toLowerCase();
   const normalize = value => fold(compact(value)).replace(/[\p{P}\p{Z}]/gu, " ").replace(/\s+/gu, " ").trim();
-  // Visitors may type a topic from the welcome screen in any language.
-  // Match the whole phrase so "projects" alone still means the portfolio.
+  // Match entire menu labels in any of the site's languages. They only
+  // identify links we found on this page, never a URL to create.
   const chapterPhrases = new Map();
   const phraseKey = phrase => phrase.replaceAll(" ", "");
   for (const [chapter, phrases] of Object.entries({
-    photography: ["攝影", "Photography", "摄影", "写真", "사진", "ภาพถ่าย", "Фотография"],
-    projects: ["網頁設計", "web design", "网页设计", "ウェブデザイン", "웹 디자인", "การออกแบบเว็บ", "веб-дизайн",
+    about: ["個人資料", "About", "个人资料", "プロフィール", "소개", "เกี่ยวกับฉัน", "Обо мне"],
+    experience: ["工作經驗", "Experience", "工作经验", "職務経験", "업무 경험", "ประสบการณ์ทำงาน", "Опыт работы"],
+    education: ["教育背景", "Education", "교육 배경", "การศึกษา", "Образование"],
+    skills: ["專業技能", "Skills", "专业技能", "専門スキル", "전문 기술", "ทักษะเฉพาะทาง", "Профессиональные навыки"],
+    projects: ["作品集", "Projects", "프로젝트", "ผลงาน", "Проекты",
+      "網頁設計", "web design", "网页设计", "ウェブデザイン", "웹 디자인", "การออกแบบเว็บ", "веб-дизайн",
       "網站設計", "网站设计", "website design"],
-    stem: ["STEM 創作", "STEM projects", "STEM 创作", "STEM 作品", "STEM 프로젝트", "โครงการ STEM", "проекты STEM"],
-    equipment: ["攝影器材", "摄影器材"],
+    photography: ["攝影作品", "Photography", "摄影作品", "写真作品", "사진 작품", "ผลงานภาพถ่าย", "Фотографические работы",
+      "攝影", "摄影", "写真", "사진", "ภาพถ่าย", "Фотография"],
+    equipment: ["器材室", "Equipment", "機材室", "장비실", "ห้องอุปกรณ์", "Оборудование", "攝影器材", "摄影器材"],
+    stem: ["STEM 實驗室", "STEM laboratory", "STEM 实验室", "STEM ラボ", "STEM 실험실", "ห้องปฏิบัติการ STEM", "Лаборатория STEM",
+      "STEM 創作", "STEM projects", "STEM 创作", "STEM 作品", "STEM 프로젝트", "โครงการ STEM", "проекты STEM"],
     contact: ["聯絡我", "联系我", "聯繫我", "contact me"],
   })) {
     for (const phrase of phrases) chapterPhrases.set(phraseKey(normalize(phrase)), chapter);
   }
+  for (const copy of Object.values(texts)) {
+    for (const name of ["contact", "sitemap", "home"]) {
+      chapterPhrases.set(phraseKey(normalize(copy[name])), name === "home" ? "index" : name);
+    }
+  }
+
+  function chapterMatch(phrase) {
+    const key = phraseKey(phrase);
+    const title = chapterPhrases.get(key);
+    if (title) return entry => entry.name === title;
+    const numbered = /^(\d{1,2})(\D.*)$/u.exec(key);
+    if (numbered) {
+      const expected = chapterPhrases.get(numbered[2]);
+      if (expected) return entry => entry.name === expected && Number(entry.number) === Number(numbered[1]);
+    }
+    const ordinal = /^(?:(?:chapter|глава|บทที่)(\d{1,2})|第(\d{1,2}|[一二三四五六七八九十])章|제?(\d{1,2})장)$/u.exec(key);
+    if (!ordinal) return null;
+    const value = ordinal[1] || ordinal[2] || ordinal[3];
+    const number = /^\d/u.test(value) ? Number(value) : "一二三四五六七八九十".indexOf(value) + 1;
+    return entry => number > 0 && Number(entry.number) === number;
+  }
+
   const node = (tag, className, attrs = {}, text = "") => {
     const el = document.createElement(tag);
     if (className) el.className = className;
@@ -242,10 +271,10 @@
   function matches(entries, phrase) {
     if (!phrase) return entries;
     const words = phrase.split(" ");
-    const chapter = chapterPhrases.get(phraseKey(phrase));
+    const chapter = chapterMatch(phrase);
     const ranked = [];
     for (const entry of entries) {
-      const direct = chapter && entry.link && !entry.hash && entry.name === chapter;
+      const direct = chapter && entry.link && !entry.hash && chapter(entry);
       const combined = entry.text + " " + entry.tokens;
       if (!direct && !words.every(word => combined.includes(word))) continue;
       const score = direct || entry.text === phrase || entry.number === phrase || entry.alias === phrase ? 0 : entry.text.startsWith(phrase) ? 1 :
