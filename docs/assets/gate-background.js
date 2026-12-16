@@ -183,10 +183,15 @@
   const visibility = new MutationObserver(() => { if (covered()) suspend(); });
   if (main) visibility.observe(main, { attributes: true, attributeFilter: ["inert"] });
   if (loading) visibility.observe(loading, { attributes: true, attributeFilter: ["hidden"] });
+  const pendingAutoplay = stage.getAttribute("data-manual-playback") === "preparing" &&
+    available() && !reduced?.matches;
   new MutationObserver(() => {
     const reason = stage.getAttribute("data-manual-playback");
     // A fluctuating speed estimate should not interrupt intentional playback.
     if (reason === "preference" || (reason === "network" && !deliberatePlayback)) suspend();
+    // Every play, pause or suspension advances attempt. Never undo one of
+    // those choices when the initial wait ends.
+    else if (!reason && pendingAutoplay && !attempt && !reduced?.matches) play();
   }).observe(stage, { attributes: true, attributeFilter: ["data-manual-playback"] });
   new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
   render();

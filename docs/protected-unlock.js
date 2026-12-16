@@ -830,9 +830,12 @@
   const connection = navigator.connection;
   const saving = window.matchMedia?.('(prefers-reduced-data: reduce)');
   const contrast = window.matchMedia?.('(forced-colors: active)');
+  const panel = document.getElementById('verification-panel');
+  let preparing = Boolean(panel && window.MutationObserver);
   function applyPreferences() {
     const reason = connection?.saveData || saving?.matches || contrast?.matches ? 'preference'
-      : ['slow-2g', '2g', '3g'].includes(connection?.effectiveType) ? 'network' : null;
+      : ['slow-2g', '2g', '3g'].includes(connection?.effectiveType) ? 'network'
+      : preparing ? 'preparing' : null;
     // A change event can also mean a minor fluctuation in measured speed.
     if (stage.getAttribute('data-manual-playback') === reason) return;
     if (reason) stage.setAttribute('data-manual-playback', reason);
@@ -840,6 +843,27 @@
   }
   applyPreferences();
   for (const input of [connection, saving, contrast]) input?.addEventListener?.('change', applyPreferences);
+
+  // Give the widget a head start on the film. A fast check can finish
+  // without starting the MP4. Manual controls remain available throughout.
+  if (preparing) {
+    let timer;
+    const observer = new MutationObserver(schedule);
+    function schedule() {
+      if (panel.dataset.state !== 'ready' && panel.dataset.state !== 'ended') {
+        clearTimeout(timer);
+        timer = undefined;
+      } else if (timer === undefined) {
+        timer = setTimeout(() => {
+          observer.disconnect();
+          preparing = false;
+          applyPreferences();
+        }, 1000);
+      }
+    }
+    observer.observe(panel, { attributes: true, attributeFilter: ['data-state'] });
+    schedule();
+  }
 })();
 
 // Public gate media bootstrap: isolated from the authentication closure.
@@ -848,7 +872,7 @@
   const scriptUrl = document.currentScript?.src;
   if (!stage || !scriptUrl || stage.hasAttribute("data-video-bootstrap")) return;
   stage.setAttribute("data-video-bootstrap", "");
-  const url = new URL("assets/gate-background.js?v=cinema-2", scriptUrl);
+  const url = new URL("assets/gate-background.js?v=cinema-3", scriptUrl);
   const serviceWorker = navigator.serviceWorker;
   const attempted = new Set();
   let pending = false, loaded = false;
