@@ -104,7 +104,8 @@ body[data-page] #main .ref-chapter .ref-film-tools {
     & .ref-credits a {color:#134d66; text-decoration:underline}
     /* Hard copies and some PDF backends cannot preserve clickable links. */
     & .ref-credits a::after {
-      content:attr(href); display:block; color:#333; font:9pt/1.4 monospace; font-variant-ligatures:none;
+      content:attr(href); display:block; color:#333; font:9pt/1.4 "DejaVu Sans Mono",Menlo,Consolas,"Courier New",monospace;
+      font-variant-ligatures:none;
       overflow-wrap:anywhere; direction:ltr; letter-spacing:normal
     }
     & .ref-credit-rights {margin:0}
