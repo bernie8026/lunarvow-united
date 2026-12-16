@@ -6,6 +6,32 @@ const words = ['無人機', 'drone flight', '模拟', 'ドローン', '드론', 
 const focus = (page, selector) => page.locator(selector).evaluate(node => node === document.activeElement);
 const state = page => page.evaluate(() => [JSON.stringify(localStorage), JSON.stringify(sessionStorage)]);
 
+async function filmFocus(page) {
+  // A failed clip temporarily replaces its toolbar with a Retry button.
+  const figure = page.locator('#focus-film');
+  await page.evaluate(() => {
+    const player = document.createElement('figure');
+    player.id = 'focus-film';
+    player.innerHTML = '<video controls data-ref-video></video><div data-ref-film-tools>' +
+      '<button data-film="next">Next</button><button data-film="retry" hidden>Retry</button></div>';
+    document.querySelector('main').append(player);
+  });
+  try {
+    await figure.locator('[data-film="next"]').focus();
+    for (const failed of [true,false]) {
+      await page.keyboard.press('/');
+      assert(await focus(page, '.pf-input'));
+      await figure.evaluate((el, failed) => {
+        el.querySelector('[data-film="next"]').hidden = failed;
+        el.querySelector('[data-film="retry"]').hidden = !failed;
+      }, failed);
+      assert(await focus(page, '.pf-input'));
+      await page.keyboard.press('Escape');
+      assert(await focus(page, failed ? '#focus-film [data-film="retry"]' : '#focus-film video'));
+    }
+  } finally { await figure.evaluate(el => el.remove()); }
+}
+
 async function olderDirectory(page) {
   await page.addStyleTag({content:`
     .footer { display:grid; grid-template-columns: 1fr auto 35px; gap:24px; }
@@ -527,6 +553,7 @@ async function verifyFinder(browser, url) {
       await page.keyboard.press('Escape');
       assert(await focus(page, '.pf-trigger'));
     }
+    await filmFocus(page);
     for (const selector of ['#writing', '#rich']) {
       await page.locator(selector).focus();
       await page.keyboard.press('/');

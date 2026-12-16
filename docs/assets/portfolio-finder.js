@@ -593,7 +593,17 @@
       if (!dialog.open) return;
       dialog.close();
       reset();
-      if (restore && restoreFocus?.isConnected) restoreFocus.focus({preventScroll:true});
+      if (restore && restoreFocus?.isConnected) {
+        // A film may fail or recover while the search dialog is open.
+        // Follow the same replacement control as an unobscured player.
+        let target = restoreFocus;
+        if (!target.getClientRects().length) {
+          const tools = target.closest("[data-ref-film-tools]");
+          target = tools?.querySelector('[data-film="retry"]:not([hidden])') ||
+            tools?.parentElement?.querySelector("video[data-ref-video]") || trigger;
+        }
+        target.focus({preventScroll:true});
+      }
       restoreFocus = null;
     }
     function open() {

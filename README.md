@@ -606,8 +606,11 @@ speed estimate on a slow connection leave the film running.
 Pausing site animations also stops a running film. You can still examine
 one frame at a time, change speed or repeat, or press Play without turning
 the other animations back on. If you open search while a frame is loading,
-the film finishes your last step when you return. The film stays paused
-unless you press Play.
+the film finishes your last step when you return. If a download fails,
+Try again repeats the last action. A frame step returns to that still
+without playing the clip. A failed Play request starts playback again.
+Keyboard focus moves from the hidden frame controls to Try again and
+returns to the video when it loads.
 Returning to a manually paused clip restores the selected frame without
 starting playback. If the browser reports reduced motion, data saving or a
 slow connection, the frame counter remembers the position. Playing the clip

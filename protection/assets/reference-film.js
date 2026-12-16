@@ -175,9 +175,14 @@
 
     function fail() {
       stopChecking();
-      requested = seeking = resume = null;
+      // Keep a pending manual step across a failed download or seek.
+      // Play clears the step, so its retry still starts the film.
+      requested ??= seeking;
+      seeking = resume = retryFrame = null;
+      const focused = bar.contains(document.activeElement);
       retry.hidden = false;
       bar.dataset.failed = 'true';
+      if (focused && !ctx.blocked()) retry.focus({preventScroll:true});
     }
 
     ctx.on(previous,'click',() => step(-1));
@@ -200,7 +205,12 @@
       repeat.setAttribute('aria-pressed',String(video.loop));
     });
     ctx.on(video,'ratechange',speed);
-    ctx.on(video,'loadedmetadata',() => { speed(); seek(); });
+    ctx.on(video,'loadedmetadata',() => {
+      // WebKit can reset mute after Play when reloading at a custom speed.
+      video.muted = true;
+      speed();
+      seek();
+    });
     ctx.on(video,'seeking',checking);
     ctx.on(video,'seeked',() => {
       const target = seeking;
@@ -232,8 +242,10 @@
     });
     ctx.on(retry,'click',() => {
       if (ctx.blocked()) return;
+      const stepPending = requested !== null;
+      if (stepPending) video.preload = 'auto';
       video.load();
-      video.play()?.catch?.(() => {});
+      if (!stepPending) video.play()?.catch?.(() => {});
     });
     video.after(bar);
     update();
