@@ -332,17 +332,16 @@ async function verifyFinder(browser, url) {
     try {
       for (const [width, height] of [[320,568], [568,320], [896,414]]) {
         await page.setViewportSize({width, height});
-        const fits = await languageButtons.evaluateAll(buttons => {
-          const bounds = buttons.map(button => button.getBoundingClientRect());
-          return new Set(bounds.map(b => b.top)).size === 1 && buttons.every((button, i) => {
-            const target = bounds[i], text = document.createRange();
-            text.selectNodeContents(button);
-            const label = text.getBoundingClientRect();
-            return target.width >= 43.9 && target.height >= 43.9 && target.left >= -1 && target.right <= innerWidth + 1 &&
-              label.width > 0 && label.left >= target.left - 1 && label.right <= target.right + 1;
-          });
-        });
-        assert(fits, 'enlarged and spaced language labels stay within their own buttons on ' + width);
+        const labels = await languageButtons.evaluateAll(buttons => buttons.map(button => {
+          const target = button.getBoundingClientRect(), text = document.createRange();
+          text.selectNodeContents(button);
+          const label = text.getBoundingClientRect();
+          const fits = target.width >= 43.9 && target.height >= 43.9 && target.left >= -1 && target.right <= innerWidth + 1 &&
+            label.width > 0 && label.left >= target.left - 1 && label.right <= target.right + 1;
+          return {lang:button.lang, top:target.top, button:target.width, text:label.width, fits};
+        }));
+        assert(labels.length === 7 && labels.every(item => item.fits && item.top === labels[0].top),
+          'enlarged and spaced language labels must fit on ' + width + 'px ' + JSON.stringify(labels));
       }
     } finally { await spacing.evaluate(style => style.remove()); }
     const menuNames = [];
