@@ -586,11 +586,14 @@ Four small WebP previews use the originals' credits and licences. To regenerate
 them after a source update, run `node scripts/build-reference-previews.cjs`
 with FFmpeg and libwebp installed, then sync the verification gate. Neither
 tool is needed to view the site. Photography cards and the two inline STEM
-photos reuse a preview where its resolution fits the display. On wider or
-denser screens the browser can use the original. An unavailable preview
-falls back to the original. The viewer and print layout request the full-size
-source. While it loads, the gallery and viewer can display an
-already loaded preview of the selected reference. If the transfer fails,
+photos reuse a preview where its resolution fits the display. When the
+browser reports an explicit data-saving preference and the page is at most
+392 CSS pixels wide, those four images use the smaller file even on a
+high-density screen. Widen the window or turn off data saving to restore
+normal image selection. A slower connection alone keeps the usual image
+quality. An unavailable preview falls back to the original. The viewer and
+print layout request the full-size source. While it loads, the gallery
+and viewer can display an existing preview. If the transfer fails,
 the viewer offers a localised retry control in place of the zoom controls.
 Leaving Photography releases the card's automatic image sizing and sources.
 This avoids keeping the old chapter in memory or requesting the full photo

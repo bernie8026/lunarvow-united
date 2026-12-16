@@ -342,6 +342,9 @@
         if (detail.currentSrc === small) detail.removeAttribute("srcset");
       });
       ctx.on(preview, "error", () => {
+        // The thumbnail is already fetching the full photo. A deferred
+        // card can reuse it without retrying the same broken preview.
+        if (detail.dataset.refSrc) delete detail.dataset.refSmall;
         preview.src = full;
       }, {once:true});
       const settle = () => {

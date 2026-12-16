@@ -1062,6 +1062,67 @@ async function findInChapter(page, base) {
   assert.deepEqual(await page.evaluate(() => window.__sensitiveReads), []);
 }
 
+async function dataSavingImages(browser, base) {
+  const page = await browser.newPage({viewport:{width:390, height:844}, deviceScaleFactor:3, reducedMotion:'reduce'});
+  page.setDefaultTimeout(7000);
+  const errors = [], requested = new Set();
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', req => {
+    if (req.resourceType() === 'image') requested.add(req.url());
+  });
+  try {
+    await page.addInitScript(() => {
+      const link = Object.assign(new EventTarget(), {saveData:true, effectiveType:'4g'});
+      Object.defineProperty(navigator, 'connection', {configurable:true, value:link});
+    });
+    for (const chapter of ['stem', 'photography']) {
+      requested.clear();
+      await page.goto(base + chapter + '.html');
+      await mount(page, chapter);
+      const selector = chapter === 'stem' ? 'img[data-stem-preview]' : '.ref-card img[data-ref-small]';
+      const photos = page.locator(selector);
+      assert.equal(await photos.count(), 2);
+      for (const image of await photos.all()) {
+        await image.scrollIntoViewIfNeeded();
+        await image.and(page.locator('[src]')).evaluate(img => img.decode());
+        assert(await image.evaluate(img => img.currentSrc === img.dataset.refSmall && img.naturalWidth > 0));
+        assert(!requested.has(await image.evaluate(img => img.src)), 'the inline preview should avoid an original transfer');
+      }
+      if (chapter === 'stem') {
+        await page.evaluate(() => {
+          navigator.connection.saveData = false;
+          navigator.connection.dispatchEvent(new Event('change'));
+        });
+      } else {
+        await page.setViewportSize({width:844, height:390});
+      }
+      for (const image of await photos.all()) {
+        await image.scrollIntoViewIfNeeded();
+        await page.waitForFunction(img => img.currentSrc === img.src && img.complete && img.naturalWidth > 0,
+          await image.elementHandle());
+        assert(requested.has(await image.evaluate(img => img.src)), 'restore the original after the preference or viewport changes');
+      }
+    }
+    await page.setViewportSize({width:390, height:844});
+    let failures = 0;
+    await page.route(base + 'assets/references/preview-cosplay-keqing-prop.webp', route => {
+      failures++;
+      return route.fulfill({status:503, body:'Unavailable'});
+    });
+    await page.goto(base + 'photography.html');
+    await mount(page, 'photography');
+    await page.locator('[data-ref-photo-select="2"] img').scrollIntoViewIfNeeded();
+    await page.locator('[data-ref-photo-select="2"] img[src$="/cosplay-keqing-prop.webp"]').evaluate(img => img.decode());
+    const card = page.locator('.ref-photo-observations .ref-card > img').last();
+    await card.scrollIntoViewIfNeeded();
+    await card.and(page.locator('[src]')).evaluate(img => img.decode());
+    assert(await card.evaluate(img => img.currentSrc === img.src && img.naturalWidth > 0));
+    assert.equal(failures, 1, 'a deferred card skips the preview that failed in the gallery');
+    assert.deepEqual(errors, []);
+  } finally { await page.close(); }
+}
+
+
 async function stemResolution(page, base) {
   await page.setViewportSize({width:390, height:700});
   const preview = base + 'assets/references/preview-drone-components.webp';
@@ -1513,6 +1574,7 @@ async function run() {
     await printReferences(page, origin + prefix);
     await deferredPlates(page, origin + prefix);
     await stemResolution(page, origin + prefix);
+    await dataSavingImages(browser, origin + prefix);
     await releasePhotoCards(page, origin + prefix);
     await progressivePhotos(page, origin + prefix);
     await zoomedPhotography(browser, origin + prefix);
