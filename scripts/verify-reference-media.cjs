@@ -469,9 +469,10 @@ async function interruptedStep(page) {
       v.dataset.refFrames = '25';
       host.append(v);
       const writes = [], cleanups = [];
-      let time = 5.35 / 25;
+      let time = 5.35 / 25, busy = false, blocked = false, visible;
       Object.defineProperties(v, {
         readyState: {value:4}, duration: {value:1}, requestVideoFrameCallback: {value:undefined},
+        seeking: {get:() => busy},
         currentTime: {
           get:() => time,
           set:value => { time = value; writes.push(Math.floor(value * 25)); }
@@ -479,12 +480,27 @@ async function interruptedStep(page) {
       });
       window.PORTFOLIO_FILM_STUDY.mount(v, {
         on:(node, name, fn) => node.addEventListener(name, fn),
-        cleanup:fn => cleanups.push(fn), language:() => 'en', blocked:() => false, pause() {}
+        cleanup:fn => cleanups.push(fn), language:() => 'en', blocked:() => blocked, pause() {},
+        onVisible:fn => { visible = fn; }
       });
       const next = host.querySelector('[data-film="next"]');
       const emit = type => v.dispatchEvent(new Event(type));
       next.click();
       emit('seeking');
+      if (kind === 'covered' || kind === 'play') {
+        busy = true;
+        next.click();
+        busy = false;
+        blocked = true;
+        emit('seeked');
+        const covered = writes.slice();
+        blocked = false;
+        if (kind === 'play') emit('play');
+        visible(false);
+        visible(true);
+        for (const clean of cleanups) clean();
+        return [covered, writes];
+      }
       if (kind === 'queued') next.click();
       time = 5.35 / 25;
       if (kind === 'scrub') emit('seeking');
@@ -497,9 +513,11 @@ async function interruptedStep(page) {
       for (const clean of cleanups) clean();
       return writes;
     }
-    return ['miss', 'scrub', 'queued'].map(sequence);
+    return ['miss', 'scrub', 'queued', 'covered', 'play'].map(sequence);
   });
-  assert.deepEqual(cases, [[6, 6], [6], [6, 7]], 'correct once and yield to newer input');
+  assert.deepEqual(cases.slice(0,3), [[6, 6], [6], [6, 7]], 'correct once and yield to newer input');
+  assert.deepEqual(cases[3], [[6], [6, 7]], 'finish one queued step once the film is visible');
+  assert.deepEqual(cases[4], [[6], [6]], 'playing takes priority over a queued step');
 }
 
 async function frameControls(page, name, video) {
@@ -664,6 +682,43 @@ async function changingConnection(context, base) {
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
+  }
+}
+
+async function filmBehindSearch(page, base) {
+  await page.emulateMedia({ reducedMotion:'reduce' });
+  const movie = /\/assets\/references\/studio-lighting-demo\.mp4(?:\?|$)/;
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const delay = async route => { await pending; await route.continue(); };
+  await page.route(movie, delay);
+  const video = page.locator('[data-ref-video]');
+  const next = page.locator('[data-film="next"]');
+  const frameNumber = () => page.locator('.ref-film-counter span').first().textContent();
+  try {
+    await page.goto(base + 'photography.html');
+    await mount(page, 'photography');
+    await video.scrollIntoViewIfNeeded();
+    await next.click();
+    await next.press('Shift+ArrowRight');
+    await next.press('Shift+ArrowRight');
+    assert.equal(await frameNumber(), '12 / 204');
+    assert.equal(await video.evaluate(v => v.readyState), 0);
+    await page.evaluate(() => document.documentElement.classList.add('portfolio-finder-open'));
+    release();
+    await page.waitForFunction(() => document.querySelector('[data-ref-video]').readyState >= 2);
+    assert(await video.evaluate(v => v.paused && v.currentTime === 0), 'no seeking behind search');
+    await page.evaluate(() => document.documentElement.classList.remove('portfolio-finder-open'));
+    await page.waitForFunction(() => {
+      const v = document.querySelector('[data-ref-video]');
+      return v.paused && !v.seeking && v.readyState >= 2 &&
+        Math.floor(v.currentTime / v.duration * Number(v.dataset.refFrames)) === 11;
+    });
+    assert.equal(await frameNumber(), '12 / 204', 'pending step finishes even in reduced motion');
+  } finally {
+    release();
+    await page.unroute(movie, delay);
+    await page.emulateMedia({ reducedMotion:'no-preference' });
   }
 }
 
@@ -1270,6 +1325,7 @@ async function run() {
     await zoomedPhotography(browser, origin + prefix);
     await sectionsAfterLoad(page, origin + prefix);
     await changingConnection(context, origin + prefix);
+    await filmBehindSearch(page, origin + prefix);
     await interruptedFilm(page, origin + prefix);
     for (const name of pages) {
       await page.goto(origin + prefix + name + '.html', { waitUntil: 'load' });
