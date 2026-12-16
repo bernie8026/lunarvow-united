@@ -326,7 +326,18 @@
       // browser measure the landscape card and account for display density.
       const detail = details[index];
       detail.dataset.refSmall = small;
-      detail.sizes = index === 1 ? "201px" : "auto, 373px";
+      if (index === 1) detail.sizes = "201px";
+      else {
+        detail.sizes = "auto, 373px";
+        // Chromium can keep observing the card after the chapter is gone.
+        // Clear both sources first so removing automatic sizing cannot
+        // select the full photo just as the visitor leaves the preview.
+        ctx.cleanup(() => {
+          detail.removeAttribute("src");
+          detail.removeAttribute("srcset");
+          detail.removeAttribute("sizes");
+        });
+      }
       ctx.on(detail, "error", () => {
         if (detail.currentSrc === small) detail.removeAttribute("srcset");
       });

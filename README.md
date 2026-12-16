@@ -582,6 +582,9 @@ falls back to the original. The viewer and print layout request the full-size
 source. While it loads, the gallery and viewer can display an
 already loaded preview of the selected reference. If the transfer fails,
 the viewer offers a localised retry control in place of the zoom controls.
+Leaving Photography releases the card's automatic image sizing and sources.
+This avoids keeping the old chapter in memory or requesting the full photo
+just as the visitor moves to another page.
 The notes describe resizing, encoding and poster frames in all seven languages.
 Wikimedia CC BY / CC BY-SA and Pexels materials are external references.
 MP4 clips use H.264 and native byte-range playback. Loading is deferred until
