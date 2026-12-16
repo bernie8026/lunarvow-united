@@ -6,7 +6,6 @@ body[data-theme=light] .ref-chapter{--ref-bg:#f4f8fc;--ref-card:#e8f0f7;--ref-in
 @media(max-width:800px){.ref-grid{grid-template-columns:1fr;gap:24px}.ref-hero,.ref-section{padding:48px 24px}.ref-chapter h1{max-width:15ch}.ref-card img{aspect-ratio:4/3;max-height:520px}.ref-equipment .ref-grid{grid-template-columns:1fr}.ref-equipment .ref-studio-photo{max-height:360px;aspect-ratio:16/10;object-position:center 38%}.ref-equipment .ref-light-notes{grid-template-columns:1fr;gap:22px}.ref-credits{padding-inline:24px}.ref-credits summary{line-height:1.7;padding-block:12px}}
 @media(max-width:380px){.ref-hero,.ref-section{padding-inline:18px}.ref-chapter h1{font-size:37px}.ref-chapter h2{font-size:29px}.ref-card h3{padding-inline:18px}.ref-card p{padding-inline:18px}}
 @media(prefers-reduced-motion:reduce){.ref-chapter *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
-@media print{[data-reference-original]{display:none!important}.ref-chapter{--ref-bg:white;--ref-ink:black;--ref-muted:#333;--ref-card:white;--ref-line:#aaa}.ref-credits{display:block}.ref-figure>video{display:none}}
 
 /* Keep the film itself unobstructed, including full-screen native controls. */
 body[data-page] #main .ref-chapter .ref-film-tools {
@@ -66,4 +65,96 @@ body[data-page] #main .ref-chapter .ref-film-tools {
     }
   }
   @media print {display:none}
+}
+
+@media print {
+  html:has(#main .ref-chapter), body:has(#main .ref-chapter) {color-scheme:light; background:white}
+  #main .ref-chapter {
+    --ref-bg:white; --ref-card:white; --ref-ink:black; --ref-muted:#222; --ref-line:#aaa; --ref-accent:#134d66;
+    color:black; background:white; overflow:visible;
+    & :is(.ref-hero,.ref-section,.ref-credits,.flight-lab) {padding:5mm 2mm!important; background:white}
+    & .ref-hero h1 {max-width:none; font-size:24pt!important}
+    & :is(.ref-section-title,.flight-lab-head h2,[data-ref-copy="title"]) {font-size:18pt!important; max-width:none}
+    & :is(.ref-lead,.ref-stem-part-copy) {font-size:11pt; line-height:1.55}
+    & :is(h1,h2,h3,.ref-eyebrow,summary,.ref-stem-section-head,.flight-lab-head) {break-after:avoid}
+    & :is(figure,.ref-card,li,.ref-stem-part,.ref-hero,.ref-light-guide),
+    &:not(.ref-equipment) > .ref-section {break-inside:avoid}
+    & :is(p,figcaption,.ref-caption,.ref-credits,.ref-stem-tags span,.ref-stem-part,.ref-stem-part-copy) {color:#222; opacity:1}
+    & :is(.ref-eyebrow,.ref-light-index,.ref-stem-part-number) {color:var(--ref-accent)}
+    & :is(figcaption,.ref-caption,.ref-credit-note) {background:none; font-size:10pt; line-height:1.5}
+    & :is(.ref-photo-controls,.ref-photo-thumbs,.ref-photo-range-label,.ref-photo-compare-labels,
+          .ref-photo-study input,.ref-photo-handle,video,.pv-launch) {display:none}
+
+    /* Native print can take its snapshot before a deferred image has loaded. */
+    & img[data-ref-small] {content:var(--ref-print-preview,normal)}
+    & [data-ref-print-alt] {background:white}
+    & [data-ref-print-alt] > :is(img,[role="group"]) {display:none}
+    & [data-ref-print-alt]::before {
+      content:attr(data-ref-print-alt); display:block; font-size:10pt; line-height:1.5;
+      border:1px solid #aaa; color:#222; padding:3mm
+    }
+
+    /* Keep authors and licence links on paper without changing the reader's disclosure state. */
+    & .ref-credits {font:10pt/1.5 Arial,sans-serif; font-variant-ligatures:none; break-inside:avoid}
+    & .ref-credits::details-content {display:block; content-visibility:visible}
+    & .ref-credits summary {list-style:none; font-weight:700}
+    & .ref-credits summary::after {display:none}
+    & .ref-credits ul {display:block; padding:0; list-style:none}
+    & .ref-credits li {padding:2mm 0; border-top:1px solid #bbb; line-height:1.5}
+    & .ref-credits a {color:#134d66; text-decoration:underline}
+    /* Hard copies and some PDF backends cannot preserve clickable links. */
+    & .ref-credits a::after {
+      content:attr(href); display:block; color:#333; font:9pt/1.4 "DejaVu Sans Mono",Menlo,Consolas,"Courier New",monospace;
+      font-variant-ligatures:none;
+      overflow-wrap:anywhere; direction:ltr; letter-spacing:normal
+    }
+    & .ref-credit-rights {margin:0}
+    & .ref-credit-rights a::after {display:inline-block; margin-inline-start:.75em}
+    & .ref-credit-rights strong {margin-inline-end:1em}
+
+    & :is(.ref-photo-gallery,.ref-photo-comparison,.ref-photo-slide img,.ref-card img) {background:white; padding:0}
+    & .ref-photo-gallery {border:0}
+    & :is(.ref-photo-slide img,.ref-photo-comparison) {height:58mm}
+    & .ref-photo-slide .ref-caption {padding:0; min-height:0; color:#222}
+    & .ref-photo-slide .ref-caption strong {margin-bottom:0}
+    & .ref-photo-disclosure {margin-top:2mm}
+    & .ref-photo-observations {grid-template-columns:repeat(3,minmax(0,1fr)); gap:4mm}
+    & .ref-photo-observations .ref-card {padding:0; border:0}
+    & .ref-card img {height:50mm}
+    & .ref-card :is(h3,p) {padding:0; line-height:1.5}
+    & .ref-photo-workflow .ref-grid {display:block}
+    & .ref-studio-photo {max-height:84mm; object-fit:contain}
+    & .ref-light-notes {gap:4mm; margin-top:3mm}
+    & .ref-section:has(.ref-light-guide) .ref-grid {gap:3mm}
+
+    & :is(.ref-stem-hero-grid,.ref-stem-hardware-grid,.ref-stem-lab-grid) {
+      grid-template-columns:repeat(2,minmax(0,1fr)); gap:6mm; align-items:start
+    }
+    & .ref-stem-section-head {gap:2mm; margin-bottom:4mm}
+    & .ref-stem-product {padding:0; background:white; box-shadow:none}
+    & .ref-stem-hero-title {margin:3mm 0}
+    & .ref-stem-parts {grid-template-columns:1fr}
+    & .ref-stem-part-heading {font-size:12pt}
+    & .ref-stem-part {padding:3mm 0; background:none}
+    & .ref-stem-part-copy {display:block; margin:1mm 0 0}
+    & .ref-stem-marker {background:white; color:black; border:1px solid; box-shadow:none; opacity:1; print-color-adjust:exact}
+
+    /* Preserve the visitor's route and commands, omitting playback and editing buttons. */
+    & .flight-workshop-jump, & .flight-lab :is(button,.flight-lab-timeline,.flight-lab-transport,.flight-lab-controls,.flight-lab-row-tools) {display:none!important}
+    & .flight-lab {--fl-ink:black; --fl-soft:#222; --fl-focus:#134d66; --fl-paper:white}
+    & .flight-lab :is(.flight-lab-history,.flight-lab-guide) {break-after:avoid}
+    & .flight-lab .flight-lab-program {max-height:none; overflow:visible}
+    & .flight-lab :is(.flight-lab-stage,.flight-lab-map,.flight-lab-readout,dt,dd,input,select) {background:white; color:black}
+    & .flight-lab-map {max-height:62mm!important}
+    & .flight-lab-head {gap:2mm; margin-bottom:3mm}
+    & .flight-lab-deck {gap:3mm}
+    & .flight-lab-stage {padding:0!important}
+    & .flight-lab-field {fill:white}
+    & .flight-lab-grid {stroke:#acb4bb}
+    & .flight-lab-planned {stroke:#444}
+    & .flight-lab-trail {stroke:#06536b}
+    & .flight-lab-side {fill:black}
+    & .flight-lab-row {grid-template-columns:2rem 1fr 5rem 5rem; padding-block:1mm}
+    & .flight-lab-row :is(input,select) {appearance:none; min-height:0; height:auto; border:0; padding:0}
+  }
 }
