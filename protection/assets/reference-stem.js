@@ -66,7 +66,7 @@
         <div class="ref-stem-hardware-grid">
           <figure class="ref-figure">
             <div class="ref-stem-hardware-photo">
-              <img data-stem-image="drone-components.jpg" data-ref-alt="componentsAlt" width="1280" height="960" loading="lazy" decoding="async">
+              <img data-stem-image="drone-components.jpg" data-stem-preview="preview-drone-components.webp" data-ref-alt="componentsAlt" width="1280" height="960" loading="lazy" decoding="async">
               <div role="group" aria-labelledby="ref-stem-hardware-title">
                 <button type="button" class="ref-stem-point" style="--marker-x:50%;--marker-y:51%"><span class="ref-stem-marker" data-stem-marker="0">01</span></button>
                 <button type="button" class="ref-stem-point" style="--marker-x:23%;--marker-y:23%"><span class="ref-stem-marker" data-stem-marker="1">02</span></button>
@@ -87,7 +87,7 @@
       <section class="ref-section">
         <div class="ref-stem-lab-grid">
           <figure class="ref-stem-lab-figure">
-            <img data-stem-image="tello-classroom.jpg" data-ref-alt="classroomAlt" width="1280" height="960" loading="lazy" decoding="async">
+            <img data-stem-image="tello-classroom.jpg" data-stem-preview="preview-tello-classroom.webp" data-ref-alt="classroomAlt" width="1280" height="960" loading="lazy" decoding="async">
             <figcaption class="ref-stem-photo-caption" data-ref-copy="classroomCaption"></figcaption>
           </figure>
           <div>
@@ -161,8 +161,19 @@
 
     for (const image of chapter.querySelectorAll("[data-stem-image]")) {
       const src = ctx.asset(image.dataset.stemImage);
-      if (image.loading === "lazy" && ctx.deferImage) ctx.deferImage(image, src);
-      else image.src = src;
+      if (image.loading === "lazy" && ctx.deferImage) {
+        if (image.dataset.stemPreview) {
+          const small = ctx.asset(image.dataset.stemPreview);
+          image.dataset.refSmall = small;
+          // A 352px image fits between two 20px gutters. The explicit
+          // breakpoint also lets WebKit reselect on rotation.
+          image.sizes = "(max-width: 392px) calc(100vw - 40px), 1280px";
+          ctx.on(image, "error", () => {
+            if (image.currentSrc === small) image.removeAttribute("srcset");
+          });
+        }
+        ctx.deferImage(image, src);
+      } else image.src = src;
     }
     const video = chapter.querySelector("video");
     video.src = ctx.asset("drone-hover.mp4");
