@@ -256,6 +256,11 @@ it follows the visible screen as you zoom or turn the phone. Pinching the
 model changes its size independently of the page. Closing the viewer keeps
 the page magnification and returns focus to the expand button.
 
+In the Skills categories, Tab and Shift+Tab move between the choices and
+keep the focused button in view. In forced colours the expand and close
+symbols use the system text colour. Selected categories and model numbers
+are underlined, with a separate double outline for keyboard focus.
+
 Back and Forward recall the model selected on each of the last 12 Skills
 visits in the same document. Paused models and reduced-motion views keep
 their viewing angle, even if the model takes time to load. The viewer

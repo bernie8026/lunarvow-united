@@ -113,6 +113,7 @@
     & .directory-controls .filters { display: grid; grid-template-columns: 1fr; gap: 3px; }
     & .directory-controls .filters button {
       width: 100%;
+      scroll-margin-block: 5px;
       min-height: 44px;
       font-size: .9375rem;
       text-align: left;
@@ -635,6 +636,20 @@
   @keyframes skill-view-enter { from { opacity: .65; } }
 }
 @media (forced-colors: active) {
-  body[data-page="skills"] .skills-console[data-skill-view] button { border: 1px solid ButtonText; }
-  body[data-page="skills"] .skills-console[data-skill-view] button[aria-selected="true"] { outline: 2px solid Highlight; }
+  body[data-page="skills"] .skills-console[data-skill-view] {
+    & button { border: 1px solid ButtonText; }
+    & .lore-directory summary > span:last-child::before,
+    & .lore-directory summary > span:last-child::after {
+      border-block-start: 2px solid currentColor;
+      height: 0;
+    }
+    & .directory-controls .filters button[aria-pressed="true"],
+    & .skill-index-entry[aria-selected="true"] {
+      outline: 2px solid Highlight;
+      outline-offset: -3px;
+      text-decoration: underline;
+      text-underline-offset: .16em;
+      &:focus-visible { outline: 4px double Highlight; outline-offset: -5px; }
+    }
+  }
 }
