@@ -30,7 +30,8 @@ const bindings = {
   PORTFOLIO_TURNSTILE_SECRET: randomBytes(24).toString('base64url'),
 };
 let folder, server, browser, mf, origin, downloads = 0, verifications = 0, revision = 1;
-const unexpected = [], errors = [];
+const unexpected = [], errors = [], transfers = [];
+let expectedResources, withholdModel = false;
 async function start() {
   const priv = path.join(root, '.private');
   fs.mkdirSync(priv, {recursive:true, mode:0o700});
@@ -55,10 +56,19 @@ async function start() {
       menu + '<main id="main">' + (nested ? space : '') + '<h1 id="detail">Local portfolio content ' + name + '</h1>' +
       (name === 'about.html' ? library.html : '') + (nested || name === 'experience.html' ? space : '') + '</main><footer class="footer-links"></footer></body></html>');
   }
-  prepareProtectedSite({sourceRoot, outputRoot, accessConfig:config, basePath:prefix});
-  writeLibrary(outputRoot);
+  const protectionRoot = path.join(folder, 'runtime');
+  fs.cpSync(path.join(root, 'protection'), protectionRoot, {
+    recursive:true, filter:file => !file.endsWith(path.join('assets','library'))
+  });
+  writeLibrary(protectionRoot);
+  prepareProtectedSite({sourceRoot, outputRoot, protectionRoot, accessConfig:config, basePath:prefix});
+  const worker = fs.readFileSync(path.join(outputRoot,'protected-worker.js'),'utf8');
+  expectedResources = JSON.parse(worker.match(/const sessionResources = (\[[^;]+\]);/)[1]).map(row => row[0]);
+  assert.equal(expectedResources.filter(p => /skills-0[1-8]\.bin$/.test(p)).length,8);
+  assert(expectedResources.includes('assets/library/catalog.bin'));
+  assert(!expectedResources.includes('assets/library-access.bin'));
   server = http.createServer((req,res) => {
-    const pathname = new URL(req.url,'http://localhost').pathname;
+    const {pathname,searchParams} = new URL(req.url,'http://localhost');
     if (!pathname.startsWith(prefix)) return res.writeHead(404).end();
     let relative = pathname.slice(prefix.length);
     if (!relative || relative.endsWith('/')) relative += 'index.html';
@@ -67,6 +77,12 @@ async function start() {
       return res.writeHead(404).end();
     }
     if (relative === 'protected-site.json') downloads++;
+    if (expectedResources.includes(relative)) {
+      transfers.push({relative,versioned:searchParams.has('rev')});
+      if (withholdModel && relative === 'assets/skills-08.bin') {
+        return res.writeHead(503,{'Cache-Control':'no-store'}).end();
+      }
+    }
     const bytes = relative === 'protected-worker.js'
       ? Buffer.from(fs.readFileSync(file, 'utf8') + '\n// Fixture release ' + revision + '\n')
       : fs.readFileSync(file);
@@ -121,7 +137,8 @@ async function runCase(width, requested, expected, height=844) {
     const page = await ctx.newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror',e => errors.push(e.message));
-    const before = downloads, attempts = verifications;
+    const before = downloads, attempts = verifications, first = transfers.length;
+    withholdModel = width === 1440;
     await page.goto(origin + prefix + requested);
     const challenge = page.locator('#gate-challenge button');
     await challenge.waitFor();
@@ -160,8 +177,27 @@ async function runCase(width, requested, expected, height=844) {
       await challenge.evaluate(button => button.scrollIntoView({block:'start', behavior:'instant'}));
       assert(await page.evaluate(() => scrollY > 64), 'the entrance is scrolled before verification');
     }
+    assert.equal(transfers.length,first,'post-check resources stay behind verification');
     await challenge.click();
-    await contentReady(page);
+    if (withholdModel) {
+      await page.locator('#gate-continue:visible').waitFor();
+      assert.equal(await page.locator('main #detail').count(),0);
+      assert.equal(await page.locator('#gate-loading').getAttribute('data-phase'),'interrupted');
+      assert.notEqual(await page.locator('#gate-loading-amount').textContent(),'100%');
+      assert.equal(transfers.length-first,expectedResources.length+1,'one automatic retry');
+      const next = transfers.length;
+      withholdModel = false;
+      await page.locator('#gate-continue').click();
+      await contentReady(page);
+      assert.deepEqual(transfers.slice(next).map(r=>r.relative),['assets/skills-08.bin']);
+    } else {
+      await contentReady(page);
+      assert.equal(transfers.length-first,expectedResources.length,'each resource prepared once');
+    }
+    const initial = transfers.slice(first);
+    assert(initial.every(r=>r.versioned));
+    assert.deepEqual(new Set(initial.map(r=>r.relative)),new Set(expectedResources));
+    const preparedCount = transfers.length;
     assert.equal(page.url(),origin + prefix + expected);
     const filename = new URL(page.url()).pathname.slice(prefix.length).replace(/(^|\/)$/, '$1index.html');
     assert.equal(await page.locator('main #detail').innerText(), 'Local portfolio content ' + filename);
@@ -207,6 +243,7 @@ async function runCase(width, requested, expected, height=844) {
       assert(await other.locator('.pf-option').first().isVisible());
     }
     assert.equal(calls.length,count,'ordinary navigation requires no second challenge');
+    assert.equal(transfers.length,preparedCount,'chapter changes, gallery and the other tab reuse the prepared files');
     await page.locator('.site-lock').click();
     await challenge.waitFor();
     if (other) await other.locator('#gate-challenge button').waitFor();

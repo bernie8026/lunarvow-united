@@ -320,6 +320,10 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   color: var(--ink);
   outline: none;
 }
+.gate-transfer { margin:.7rem 0 0; color:var(--muted); text-align:right; font-size:.9rem; font-variant-numeric:tabular-nums; }
+#gate-continue { margin:1.2rem auto 0; min-height:44px; padding:.65rem 1.1rem; border:0; border-radius:2rem; background:var(--accent); color:white; font:inherit; cursor:pointer; }
+#gate-continue:not([hidden]) { display:block; }
+#gate-continue:focus-visible { outline:3px solid currentColor; box-shadow:0 0 0 6px var(--accent); }
 .gate-loading-inner { width: min(100%, 38rem); min-width: 0; }
 .gate-loading-orbit { display: grid; justify-items: center; margin: 0 auto 1.65rem; }
 .gate-loading-orbit img { aspect-ratio: 34 / 61; width: auto; height: clamp(3.5rem, 8vh, 5rem); }
@@ -571,7 +575,7 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   }
   .gate-form { box-shadow: inset 0 0 0 1px #ffffff38, 0 18px 64px #06040644; }
   .gate-status[data-kind="error"] { color: #ffabb6; }
-  .verification-retry { color: #201318; }
+  .verification-retry, #gate-continue { color: #201318; }
   .verification-retry:hover:not([aria-disabled="true"]) { background: #ffadba; }
   .gate-loading-progress { background: #47474c; }
   .gate-loading-orbit img { filter: brightness(0) invert(1); }
@@ -672,6 +676,8 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
       <span class="gate-loading-amount" id="gate-loading-amount" aria-hidden="true"></span>
     </div>
     <div class="gate-loading-progress" id="gate-loading-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-determinate="false"></div>
+    <p id="gate-transfer" class="gate-transfer" hidden></p>
+    <button id="gate-continue" type="button" hidden>重試未完成嘅檔案</button>
     <ol id="gate-loading-steps" class="gate-loading-steps" hidden>
       <li data-loader-step>驗證</li>
       <li data-loader-step>下載</li>

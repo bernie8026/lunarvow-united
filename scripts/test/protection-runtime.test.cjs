@@ -162,19 +162,31 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.equal(await (await request(catalog,'HEAD')).text(),'');
     assert.equal((await request(art)).status,503);
     blob = payload(art,'sample illustration');
+    assert.equal((await request(art)).status,503,'unsupported formats are rejected after authentication');
+    const sampleImage = Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvB8ABAAdQqI4Ur/+BiOh/AAA=','base64');
+    blob = payload(art,sampleImage);
     const image = await request(art);
     assert.equal(image.headers.get('Content-Type'),'image/webp');
     assert.equal(image.headers.get('Cache-Control'),'no-store');
-    assert.equal(await image.text(),'sample illustration');
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()),sampleImage);
     assert.equal(last,'default');
     blob[blob.length-1] ^= 1;
     const invalid = await request(art,'GET','?retry=1');
     assert.equal(last,'reload');
     assert.equal(invalid.status,503);
-    assert(!(await invalid.text()).includes('sample illustration'));
+    assert(!Buffer.from(await invalid.arrayBuffer()).includes(sampleImage));
+    const video = address + '3'.repeat(24) + '.bin';
+    const track = Buffer.from('000000146674797069736f6d0000020069736f6d','hex');
+    blob = payload(video,track);
+    const range = await worker.handle(new Request(origin+basePath+video,{headers:{Range:'bytes=4-7'}}),video);
+    assert.equal(range.status,206);
+    assert.equal(range.headers.get('Content-Type'),'video/mp4');
+    assert.equal(range.headers.get('Content-Range'),'bytes 4-7/20');
+    assert.equal(range.headers.get('Cache-Control'),'no-store');
+    assert.equal(await range.text(),'ftyp');
     blob = Buffer.from('Plaintext error page');
     assert.equal((await request(art)).status,503);
-    blob = payload(art,'sample illustration');
+    blob = payload(art,sampleImage);
     for (const change of [() => vm.runInContext('files = null', worker), unlock]) {
       unlock();
       let finish;
@@ -1443,10 +1455,118 @@ async function navigate(animate, url) {
   });
 }
 
-test('published worker matches its template except for the encrypted publication revision', () => {
+test('preparation checks each digest, reuses good files and discards a cancelled handoff', async () => {
+  const worker = loadWorker('protection/protected-worker.js');
+  worker.crypto = crypto.webcrypto;
+  const assets = new Map([['assets/game-library.css','one'],['assets/game-library.js','two']]);
+  const rows = Array.from(assets, ([name,value]) => [
+    name, value.length, crypto.createHash('sha256').update(value).digest('hex')
+  ]);
+  vm.runInContext('sessionResources',worker).push(...rows);
+  const counts = new Map();
+  let corrupt = true;
+  worker.fetch = async (url,init) => {
+    const name = url.pathname.slice(basePath.length);
+    const row = rows.find(e=>e[0]===name);
+    assert.equal(url.origin,origin);
+    assert.equal(url.searchParams.get('rev'),row[2].slice(0,16));
+    assert.equal(init.credentials,'omit');
+    assert.equal(init.redirect,'error');
+    counts.set(name,1+(counts.get(name)||0));
+    return new Response(name.endsWith('.js') && corrupt ? 'bad' : assets.get(name));
+  };
+  async function stage(retry) {
+    const controller = vm.runInContext('preparing = new AbortController()',worker);
+    const next = new Map(), ready = vm.runInContext('prepared',worker);
+    let paused;
+    const stalled = new Promise(done => { paused = done; });
+    const events = [];
+    const port = {postMessage(value) {
+      if (value.type === 'SITE_PAUSED') paused(value.missing);
+      else events.push(value.loaded);
+    }};
+    const pending = worker.prepareSession(next,port,controller);
+    assert.equal(await stalled,1);
+    assert.equal(ready.has(next),false,'no partially prepared session');
+    assert.equal(counts.get(rows[0][0]),1);
+    assert.equal(counts.get(rows[1][0]),2);
+    if (retry) {
+      corrupt = false;
+      port.onmessage({data:'RETRY'});
+      await pending;
+      assert.deepEqual(Array.from(counts.values()).sort(),[1,3]);
+      assert.equal(events.at(-1),6);
+      assert(events.every((n,i) => !i || n>=events[i-1]));
+      assert.equal(ready.get(next).size,2);
+      assert.equal(new TextDecoder().decode(ready.get(next).get(rows[1][0]).data),'two');
+    } else {
+      port.onmessage({data:'CANCEL'});
+      await assert.rejects(pending,/Session ended/);
+      assert(controller.signal.aborted);
+      assert(!ready.has(next));
+    }
+  }
+  await stage(false);
+  counts.clear();
+  await stage(true);
+});
+
+test('prepared chapters skip automatic overlays while explicit replay and unknown scripts stay intact', () => {
+  const worker = loadWorker('protection/protected-worker.js');
+  const controller = `
+    function startPageMotion() { calls.push("motion"); }
+    function showArrival(mode="intro"){ calls.push(mode); }
+    if(firstArrival)showArrival("intro");else showArrival("page");
+    window.BHR_LOADING = {show:showArrival};
+    window.BHR_ENTRY?.ready;
+  `;
+  const fixture = source => {
+    const session = new Map([
+      ['assets/motion.js',{data:new TextEncoder().encode(source).buffer}],
+      ['assets/page-entry.js',{data:new TextEncoder().encode('root.classList.add("page-loading-pending");').buffer}]
+    ]);
+    worker.singleArrival(session);
+    return path => new TextDecoder().decode(session.get('assets/'+path+'.js').data);
+  };
+  const current = fixture(controller);
+  assert.doesNotMatch(current('page-entry'),/page-loading-pending/);
+  for (const firstArrival of [false,true]) {
+    const calls = [];
+    const context = {calls,firstArrival,window:{BHR_ENTRY:{release:()=>calls.push('release')}}};
+    vm.runInNewContext(current('motion'),context);
+    context.window.BHR_LOADING.show('departure');
+    context.window.BHR_LOADING.show('page');
+    assert.deepEqual(calls,['release','motion']);
+    context.window.BHR_LOADING.show('intro');
+    assert.deepEqual(calls,['release','motion','intro']);
+  }
+  const other = controller.replaceAll('startPageMotion','differentController');
+  assert.equal(fixture(other)('motion'),other);
+  assert.match(fixture(other)('page-entry'),/page-loading-pending/);
+});
+
+test('published worker matches its template, every runtime fingerprint and the encrypted publication revision', () => {
   const template = fs.readFileSync(path.join(root, 'protection/protected-worker.js'), 'utf8');
   const published = fs.readFileSync(path.join(root, 'docs/protected-worker.js'), 'utf8');
-  assert.equal(published.replace(/\n\/\/ Publication: [a-f0-9]{64}\n$/, ''), template);
+  const { workerSource } = require('../preload-site.cjs');
+  const { walkFiles } = require('../prepare-protected-site.cjs');
+  const revision = crypto.createHash('sha256').update(require('../../docs/protected-site.json').ciphertext).digest('hex');
+  const files = walkFiles(path.join(root, 'protection'));
+  assert.equal(published,workerSource(template,files,revision));
+  const rows = JSON.parse(published.match(/const sessionResources = (\[[^;]+\]);/)[1]);
+  const entries = new Map(rows.map(([name,size,hash]) => [name,{size,hash}]));
+  for (const name of ['protected-session.js','assets/skill-particles.js','assets/reference-film.js',
+    'assets/references/drone-hover.mp4','assets/game-library.js','assets/library/catalog.bin',
+    ...Array.from({length:8},(_,i)=>'assets/skills-0'+(i+1)+'.bin')]) assert(entries.has(name),name);
+  const worker = loadWorker('docs/protected-worker.js');
+  for (const [name,{size,hash}] of entries) {
+    assert(worker.firstPartyAsset(name),name + ' has a preparation route');
+    const content = fs.readFileSync(path.join(root,'docs',name));
+    assert.equal(size,content.length,name);
+    assert.equal(hash,crypto.createHash('sha256').update(content).digest('hex'),name);
+  }
+  for (const name of ['assets/library-access.bin','protected-site.json','protected-unlock.js','assets/gate-video.js'])
+    assert(!entries.has(name));
 });
 
 test('protected builds require and copy nested public runtimes without exposing source HTML', t => {
@@ -1462,7 +1582,7 @@ test('protected builds require and copy nested public runtimes without exposing 
   const privateText = '<!doctype html><main>Synthetic private UI build fixture</main>';
   fs.writeFileSync(path.join(sourceRoot, 'index.html'), privateText);
   fs.writeFileSync(path.join(protectionRoot, 'index.html'), '<!doctype html><head><script src="__BASE_PATH__protected-unlock.js" defer></script></head><div id="gate-challenge"></div>');
-  for (const name of ['protected-worker.js', 'protected-session.js', 'protected-unlock.js']) fs.writeFileSync(path.join(protectionRoot, name), '/* Synthetic runtime fixture */');
+  for (const name of ['protected-worker.js', 'protected-session.js', 'protected-unlock.js']) fs.writeFileSync(path.join(protectionRoot, name), '/* Synthetic runtime fixture */' + (name === 'protected-worker.js' ? '\nconst sessionResources = [];' : ''));
   const options = {
     sourceRoot, protectionRoot, outputRoot, basePath,
     accessConfig: { archiveId: 'synthetic-ui-build-fixture', archiveKeyB64: crypto.randomBytes(32).toString('base64'), authOrigin: 'https://synthetic-ui.workers.dev' },

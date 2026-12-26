@@ -50,6 +50,8 @@
     ]
   };
   const shapes = {
+    play:"M7 4.5v15l12-7.5Z",pause:"M8 5v14M16 5v14",
+    info:"M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v5M12 7.6v.3",
     pad:"M8.3 5h7.4c2.6 0 3.8 2.3 4.5 4.7l1.6 6.1c.7 2.9-2.6 4.5-4.6 2.4L14.8 16H9.2l-2.4 2.2c-2 2.1-5.3.5-4.6-2.4l1.6-6.1C4.5 7.3 5.7 5 8.3 5ZM6.5 10.7h4m-2-2v4m7-1.1h.1m1.7-2h.1",
     prev:"m14.5 5-7 7 7 7", next:"m9.5 5 7 7-7 7", close:"M5.5 5.5l13 13m0-13-13 13",
     clock:"M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2",
@@ -93,7 +95,7 @@
   function validate(data, profile) {
     if (data?.version !== 1 || !Array.isArray(data.entries) || !data.entries.length || data.entries.length > 300) return false;
     const safe = id => typeof id === "string" && /^[0-9a-f]{24}$/.test(id);
-    if (!data.entries.every(game => safe(game.cover) && Array.isArray(game.art) && game.art.length >= 2 &&
+    if (!data.entries.every(game => safe(game.cover) && (game.video === undefined || safe(game.video)) && Array.isArray(game.art) && game.art.length >= 2 &&
       game.art.length <= 6 && game.art.every(safe) && ["games","apps","servers"].includes(game.kind) &&
       ["names","genre","summary","studio"].every(field => Object.keys(translations).every(code =>
         typeof game[field]?.[code] === "string" && game[field][code].trim())))) return false;
@@ -195,6 +197,200 @@
     profile.before(notice);
     notice.hidden = true;
     profile.after(section);
+    // Only one decoder is live, including while the card is turned over.
+    // When the screen swaps games, never show the last game's moving frame.
+    const filmWords = {
+      "zh-HK":["查看詳情","暫停背景影片","播放背景影片","重試播放","片段來自","全站動畫已暫停"],
+      "zh-CN":["查看详情","暂停背景视频","播放背景视频","重试播放","视频来自","全站动画已暂停"],
+      en:["View details","Pause background video","Play background video","Retry video","Footage from","Site motion is paused"],
+      ja:["詳細を見る","背景動画を一時停止","背景動画を再生","再生を再試行","映像の出典","サイトの動画は一時停止中です"],
+      ko:["상세 정보","배경 영상 일시 정지","배경 영상 재생","다시 재생","영상 출처","사이트의 동작이 일시 정지되었습니다"],
+      th:["ดูรายละเอียด","หยุดวิดีโอพื้นหลังชั่วคราว","เล่นวิดีโอพื้นหลัง","เล่นอีกครั้ง","วิดีโอจาก","หยุดภาพเคลื่อนไหวทั้งเว็บไซต์แล้ว"],
+      ru:["Подробнее","Приостановить фоновое видео","Воспроизвести фоновое видео","Повторить","Видео из игры","Анимация на сайте отключена"]
+    };
+    const panorama = el("div","panorama"), focus = el("div","feature"), caption = el("div","featured");
+    const category = el("p","category"), name = el("h3","feature-name"), buttons = el("div","actions");
+    const prev = button("shift","",()=>select(-1),"prev"), forward = button("shift","",()=>select(1),"next");
+    const pair = el("div","selector"), origin = el("span","origin");
+    const details = button("inspect","",()=>grid.querySelector("[data-selected]")?.click());
+    const toggle = button("toggle","",toggleFilm);
+    let catalog, featured = -1, chosen, poster, player, playTimer, watchTimer;
+    let paused = false, manual = false, refused = false, unavailable = false;
+    let visible = !window.IntersectionObserver, inDialog = false;
+    const background = el("div","background");
+    panorama.setAttribute("aria-hidden","true");
+    name.setAttribute("aria-live","polite");
+    name.setAttribute("aria-atomic","true");
+    details.setAttribute("aria-haspopup","dialog");
+    panorama.append(background);
+    pair.append(prev,forward);
+    buttons.append(details,toggle);
+    caption.append(category,name,buttons,origin);
+    focus.append(caption,pair);
+    focus.hidden = panorama.hidden = true;
+    head.after(focus);
+    section.prepend(panorama);
+
+    function control() {
+      const words = filmWords[lang];
+      const globalPause = body.classList.contains("motion-paused");
+      const stopped = paused || (!manual && reduced.matches) || refused || globalPause;
+      const label = words[globalPause ? 5 : unavailable ? 3 : stopped ? 2 : 1];
+      const symbol = unavailable ? "retry" : stopped ? "play" : "pause";
+      toggle.disabled = globalPause;
+      toggle.title = label;
+      toggle.setAttribute("aria-label",label);
+      if (toggle.dataset.icon !== symbol) {
+        toggle.dataset.icon = symbol;
+        toggle.replaceChildren(icon(symbol));
+      }
+    }
+
+    function releasePlayer() {
+      clearTimeout(playTimer);
+      clearTimeout(watchTimer);
+      const old = player;
+      player = null;
+      if (old) {
+        old.pause();
+        old.removeAttribute("src");
+        old.load();
+        old.remove();
+      }
+      panorama.removeAttribute("data-playing");
+    }
+    function allowed() {
+      return !disposed && chosen?.video && (visible || inDialog) && !document.hidden &&
+        !(paused || refused || unavailable || (!manual && reduced.matches) || body.classList.contains("motion-paused"));
+    }
+    function reconcile() {
+      if (!chosen?.video || disposed) return;
+      clearTimeout(playTimer);
+      control();
+      if (!allowed()) {
+        clearTimeout(watchTimer);
+        player?.pause();
+        return;
+      }
+      if (!player) {
+        const movie = el("video","film");
+        player = movie;
+        movie.playsInline = true;
+        movie.muted = movie.defaultMuted = movie.loop = true;
+        movie.setAttribute("muted","");
+        movie.disablePictureInPicture = true;
+        movie.disableRemotePlayback = true;
+        movie.preload = "auto";
+        movie.setAttribute("tabindex","-1");
+        movie.addEventListener("playing",()=>{
+          if (player !== movie) return;
+          clearTimeout(watchTimer);
+          if (!allowed()) return movie.pause();
+          panorama.dataset.playing = "";
+          control();
+        });
+        // Some power-saving modes pause a muted video after play() succeeds.
+        // Keep an explicit play action in that case too.
+        movie.addEventListener("pause",()=>{
+          if (player !== movie || !movie.paused || !allowed() || movie.ended) return;
+          clearTimeout(watchTimer);
+          refused = true;
+          control();
+        });
+        movie.addEventListener("error",()=>{
+          if (player !== movie) return;
+          unavailable = true;
+          releasePlayer();
+          control();
+        });
+        background.append(movie);
+        movie.src = items(chosen.video);
+      }
+      const current = player;
+      if (!current.paused && current.readyState >= 3) return;
+      clearTimeout(watchTimer);
+      watchTimer = setTimeout(()=>{
+        if (current !== player || !allowed() || (!current.paused && current.readyState >= 3)) return;
+        unavailable = true;
+        releasePlayer();
+        control();
+      },12000);
+      current.play().catch(error=>{
+        if (current !== player || !allowed() || error.name === "AbortError") return;
+        clearTimeout(watchTimer);
+        refused = true;
+        unavailable = error.name !== "NotAllowedError";
+        if (unavailable) releasePlayer();
+        control();
+      });
+    }
+    function toggleFilm() {
+      if (!chosen?.video) return;
+      if (unavailable || refused || paused || (!manual && reduced.matches)) {
+        unavailable = refused = paused = false;
+        manual = true;
+      } else paused = true;
+      reconcile();
+    }
+    function showcase(i) {
+      const game = list[i], same = game === chosen;
+      const words = filmWords[lang];
+      featured = i;
+      if (!same) {
+        releasePlayer();
+        chosen = game;
+        refused = unavailable = false;
+        poster?.remove();
+        poster = null;
+      }
+      const active = !!game.video;
+      focus.hidden = panorama.hidden = !active;
+      section.toggleAttribute("data-cinema",active);
+      toggle.hidden = !active;
+      if (!active) return;
+      if (name.textContent !== game.names[lang]) name.textContent = game.names[lang];
+      category.textContent = game.genre[lang];
+      const footage = Number.isInteger(game.previewOf) && catalog[game.previewOf];
+      origin.hidden = !footage;
+      origin.textContent = footage ? words[4] + " " + footage.names[lang] : "";
+      if (details.textContent !== words[0]) details.replaceChildren(icon("info"),words[0]);
+      details.setAttribute("aria-label", words[0] + " · " + name.textContent);
+      prev.setAttribute("aria-label",t[7]);
+      forward.setAttribute("aria-label",t[8]);
+      pair.hidden = list.length < 2;
+      control();
+      if (same) return;
+      poster = picture(game.art[0],"still");
+      background.prepend(poster);
+      if (allowed()) playTimer = setTimeout(reconcile, 90);
+    }
+    function select(direction) {
+      if (!list || modal || list.length <= 1) return;
+      const dest = wrap(featured + direction,list.length);
+      if (!expanded && Math.floor(dest / pageSize) !== page) {
+        page = Math.floor(dest / pageSize);
+        draw(direction);
+      }
+      stepCard(dest);
+    }
+    function placeFilm(parent, controls) {
+      inDialog = parent !== section;
+      parent.prepend(panorama);
+      if (inDialog) controls.insertBefore(toggle,controls.querySelector(".gl-pager"));
+      else buttons.append(toggle);
+      reconcile();
+    }
+    swipe(focus,select,()=>!modal && list?.length>1,still);
+    const observer = window.IntersectionObserver && new IntersectionObserver(entries=>{
+      visible = entries[entries.length-1].isIntersecting;
+      reconcile();
+    });
+    observer?.observe(focus);
+    on(document,"visibilitychange",reconcile);
+    on(document,"portfolio:motion",reconcile);
+    on(reduced,"change",()=>{manual=false;reconcile();});
+    on(window,"pageshow",reconcile);
+
     function loading() {
       profile.dataset.library = "loading";
       section.hidden = false;
@@ -210,6 +406,7 @@
       const place = expanded ? i : i - page * pageSize;
       if (!cards[place]) return;
       for (const b of cards) b.toggleAttribute("data-selected", b === cards[place]);
+      showcase(i);
       if (focus) cards[place].focus();
     }
     function card(game, i) {
@@ -343,7 +540,8 @@
       const credit = el("span","credit");
       stage.append(art, status, prevArt, nextArt, info);
       status.setAttribute("role","status");
-      media.append(stage,thumbs,credit);
+      const sourceNote = el("span","credit");
+      media.append(stage,thumbs,credit,sourceNote);
       const text = el("div","copy"), genre = el("p","genre"), title = el("h2","title"), studio = el("p","studio");
       title.id = "gl-name";
       title.setAttribute("aria-live","polite");
@@ -405,6 +603,8 @@
           game.names.en !== title.textContent ? game.names.en : "";
         studio.textContent = [secondary, game.studio[lang]].filter(Boolean).join("  ·  ");
         summary.textContent = game.summary[lang];
+        sourceNote.hidden = !game.video || origin.hidden;
+        sourceNote.textContent = sourceNote.hidden ? "" : origin.textContent;
         const duration = el("strong","duration");
         if (Number.isFinite(game.minutes) && game.minutes >= 0) {
           const n = new Intl.NumberFormat(lang, {maximumFractionDigits:1}).format(game.minutes / 60);
@@ -505,6 +705,7 @@
         finishMotion();
         modal = null;
         html.classList.remove("gl-viewing");
+        placeFilm(section,buttons);
         if (dialog.open) dialog.close();
         dialog.remove();
         if (restore && section.isConnected && !main.inert) {
@@ -545,6 +746,7 @@
       dialog.addEventListener("close", () => close(false));
       populate();
       body.append(dialog);
+      placeFilm(dialog,top);
       html.classList.add("gl-viewing");
       dialog.showModal();
       fly(false, () => {});
@@ -570,7 +772,7 @@
         const data = await res.json();
         if (disposed || !profile.isConnected || request !== attempt) return;
         if (!validate(data,profile)) throw new Error();
-        const all = data.entries;
+        const all = catalog = data.entries;
         groups = [
           all.filter(game => game.kind === "games"), all.filter(game => game.playing),
           all.filter(game => game.steam), all.filter(game => game.kind !== "games")
@@ -599,7 +801,7 @@
     });
     locale.observe(html,{attributes:true,attributeFilter:["lang"]});
     on(document,"portfolio:navigation-start", () => modal?.dismiss(false));
-    on(window,"pagehide", () => modal?.dismiss(false));
+    on(window,"pagehide", () => { modal?.dismiss(false); player?.pause(); });
     on(window,"resize", () => modal?.settle());
     on(document,"portfolio:motion", () => { if (still()) modal?.settle(); });
     on(reduced,"change", () => { if (still()) modal?.settle(); });
@@ -609,6 +811,8 @@
       controller.abort();
       locale.disconnect();
       modal?.dismiss(false);
+      observer?.disconnect();
+      releasePlayer();
       section.remove();
       notice.remove();
       delete profile.dataset.library;

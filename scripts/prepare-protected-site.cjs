@@ -1,4 +1,5 @@
 'use strict';
+const {workerSource}=require('./preload-site.cjs');
 const {checkPublicLibrary}=require('./library-assets.cjs');
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib');
 const root=path.resolve(__dirname,'..'),iterations=600000,maximumBytes=64*1024*1024;
@@ -144,8 +145,10 @@ function prepareProtectedSite(options={}){
       const runtimeBytes=fs.readFileSync(file.absolute);
       // Make a changed encrypted publication visible to the browser's worker
       // update check. An old unlocked worker otherwise retains its old files.
-      const revision=file.path==='protected-worker.js'?'\n// Publication: '+crypto.createHash('sha256').update(envelope.ciphertext).digest('hex')+'\n':'';
-      writeFile(stage,file.path,revision?Buffer.concat([runtimeBytes,Buffer.from(revision)]):runtimeBytes);
+      const output = file.path === 'protected-worker.js'
+        ? workerSource(runtimeBytes, runtime, crypto.createHash('sha256').update(envelope.ciphertext).digest('hex'))
+        : runtimeBytes;
+      writeFile(stage,file.path,output);
     }
     const shellPaths=new Set(['index.html','404.html','unlock.html',...sources.filter(file=>file.path.endsWith('.html')).map(file=>file.path)]);
     for(const relative of shellPaths)writeFile(stage,relative,shell);

@@ -149,14 +149,19 @@ function installSkillParticles(scope, canvas, ctx, themes) {
     }
     entry.task = (async () => {
       watchTransfer();
-      const response = await fetch(url, {signal, priority, cache:failed.has(index) ? 'reload' : 'default'});
+      const response = await fetch(url, {
+        signal, priority, cache:failed.has(index) ? 'reload' : 'default',
+        headers:{'X-Particle-Packet':'LVP2'}
+      });
       if (!response.ok || !response.body) throw Error('Particle model unavailable');
-      const unzip = new DecompressionStream('gzip');
+      // The full entrance has already expanded every model. Older workers
+      // and direct previews still serve gzip, with the same decoder below.
+      const expanded = response.headers?.get?.('X-Particle-Packet') === 'LVP2';
       const stream = response.body.pipeThrough(new TransformStream({
         transform(chunk, output) { watchTransfer(); output.enqueue(chunk); },
         flush() { entry.controller = null; scope.clearTimeout(deadline); }
-      })).pipeThrough(unzip);
-      const unpacked = await readPacket(stream);
+      }));
+      const unpacked = await readPacket(expanded ? stream : stream.pipeThrough(new DecompressionStream('gzip')));
       if (stopped || signal.aborted) throw Error('Model no longer needed');
       const cloud = decode(unpacked);
       failed.delete(index);

@@ -17,8 +17,21 @@
   const loadingAmount = document.getElementById("gate-loading-amount");
   const stepList = document.getElementById('gate-loading-steps');
   const loaderTitle = document.getElementById('gate-loading-title');
+  const transfer = document.getElementById('gate-transfer');
+  const resume = document.getElementById('gate-continue');
+  const resourceCopy = {
+    'zh-HK':['準備全站內容','正在準備所有頁面、模型同媒體…','部分檔案未能載入，已保留完成嘅部分。','重試未完成嘅檔案'],
+    en:['Prepare site','Preparing pages, models and media…','Some files could not load. Your progress is saved.','Retry missing files'],
+    'zh-CN':['准备网站','正在准备所有页面、模型和媒体…','部分文件未能加载，已保留完成的部分。','重试未完成的文件'],
+    ja:['サイトの準備','ページ、モデル、メディアを準備中…','一部のファイルを読み込めません。読み込み済みのデータは保持されます。','未完了のファイルを再試行'],
+    ko:['사이트 준비','페이지, 모델 및 미디어 준비 중…','일부 파일을 불러오지 못했습니다. 완료된 파일은 유지됩니다.','남은 파일 다시 시도'],
+    th:['เตรียมเว็บไซต์','กำลังเตรียมหน้าเว็บ โมเดล และสื่อ…','โหลดบางไฟล์ไม่สำเร็จ ระบบเก็บไฟล์ที่โหลดแล้วไว้','ลองโหลดไฟล์ที่เหลืออีกครั้ง'],
+    ru:['Подготовка','Загружаем страницы, модели и медиа…','Некоторые файлы не загрузились. Готовые файлы сохранены.','Загрузить оставшиеся файлы']
+  };
+  let siteBytes = 0, resources = null, resumeLoading, estimateOwner;
+  resume?.addEventListener('click', () => resumeLoading?.());
   const stages = Array.from(document.querySelectorAll('[data-loader-step]'));
-  const loaderStages = { authenticating: 0, downloading: 1, decrypting: 2, unpacking: 3, opening: 4 };
+  const loaderStages = { authenticating: 0, downloading: 1, decrypting: 2, unpacking: 3, gathering: 4, interrupted: 4, opening: 4 };
 
   // Remove the worker's document-reload flag without re-encoding the
   // visitor's query or losing the original fragment.
@@ -150,11 +163,29 @@
   function renderLoading() {
     if(!loading)return;
     const text=dictionary[language];
-    const downloading=state==='downloading',known=downloading&&download.total>0;
-    const labels=text.steps, index=loaderStages[state];
-    const phase=text[state] || text.opening;
+    const downloading = state === 'downloading';
+    const copy = resourceCopy[language];
+    const index = loaderStages[state];
+    const labels = siteBytes ? [...text.steps.slice(0,5),copy[0]] : text.steps;
+    const phase = state === 'gathering' ? copy[1] : state === 'interrupted' ? copy[2] : text[state] || text.opening;
+    const full = siteBytes > 0 && index >= 1;
+    const loaded = download.loaded + (resources?.loaded || 0);
+    const total = (download.total || (downloading ? 0 : download.loaded)) + (resources?.total ?? siteBytes);
+    const known = full ? (!downloading || download.total > 0) : downloading && download.total > 0;
+    if (transfer) {
+      transfer.hidden = !full;
+      if (full) {
+        const amount = n => (n / 1000000).toFixed(1);
+        const caption = amount(loaded) + (known ? ' / ' + amount(total) : '') + ' MB';
+        if (caption !== transfer.textContent) transfer.textContent = caption;
+      }
+    }
+    if (resume) {
+      resume.hidden = state !== 'interrupted';
+      if (!resume.hidden) resume.textContent = copy[3];
+    }
     if (loading.dataset.phase !== state) loading.dataset.phase = state;
-    const group=language+':'+(index??state);
+    const group=language+':'+state;
     // Download chunks can arrive rapidly. Repaint the phase rail only on a
     // transition or language change, leaving the live status quiet between them.
     if(group!==lastTrack) {
@@ -174,7 +205,8 @@
       if (!known) loadingBar.removeAttribute('aria-valuenow');
     }
     if(known){
-      const percent=Math.min(100,Math.floor(download.loaded/download.total*100));
+      const percent = full ? (state === 'opening' ? 100 : Math.min(99, Math.floor(100 * loaded / Math.max(1,total))))
+        : Math.min(100,Math.floor(download.loaded/download.total*100));
       if (loadingAmount.textContent === percent + '%') return;
       loadingBar.setAttribute('aria-valuenow',String(percent));
       loadingBar.style.setProperty('--loaded',percent+'%');
@@ -197,7 +229,8 @@
       const copy = text[node.dataset.gateCopy] || "";
       if (node.textContent !== copy) node.textContent = copy;
     });
-    if (status.textContent !== text[state]) status.textContent = text[state];
+    const notice = text[state] || '';
+    if (status.textContent !== notice) status.textContent = notice;
     status.dataset.kind = kind;
     if (retryAt) updateWait();
     renderLoading();
@@ -258,10 +291,22 @@
       const worker = activeWorker();
       if (!worker) return reject(new Error('Unexpected worker'));
       const channel=new MessageChannel();
-      const timeout = setTimeout(() => finish(new Error('Worker unavailable')), 15000);
+      let timeout;
+      const arm = ms => {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => finish(new Error('Worker unavailable')), ms);
+      };
+      const leave = () => finish(new Error('Entrance closed'));
+      if (message.preload === 1) window.addEventListener('pagehide',leave,{once:true});
+      arm(message.preload === 1 ? 80000 : 15000);
       function finish(error, result) {
         clearTimeout(timeout);
         navigator.serviceWorker.removeEventListener('controllerchange', changed);
+        if (message.preload === 1) {
+          window.removeEventListener('pagehide',leave);
+          resumeLoading = null;
+          if (error) { try { channel.port1.postMessage('CANCEL'); } catch {} }
+        }
         channel.port1.onmessage = null;
         channel.port1.close();
         if (error) reject(error);
@@ -273,7 +318,31 @@
       navigator.serviceWorker.addEventListener('controllerchange', changed);
       channel.port1.onmessage = event => {
         if (worker !== activeWorker()) return changed();
-        if (event.data?.ok) finish(null, event.data);
+        const data = event.data;
+        if (message.preload === 1 && data?.type === 'SITE_PROGRESS') {
+          if (Number.isSafeInteger(data.loaded) && Number.isSafeInteger(data.total) &&
+              data.loaded >= 0 && data.loaded <= data.total && data.total <= siteBytes) {
+            resources = {loaded:data.loaded,total:data.total};
+            renderLoading();
+            arm(80000);
+          }
+          return;
+        }
+        if (message.preload === 1 && data?.type === 'SITE_PAUSED' && resume) {
+          arm(190000);
+          resumeLoading = () => {
+            resumeLoading = null;
+            arm(80000);
+            setStatus('gathering');
+            loading.focus({preventScroll:true});
+            channel.port1.postMessage('RETRY');
+          };
+          setStatus('interrupted');
+          resume.focus({preventScroll:true});
+          resume.scrollIntoView({block:'nearest'});
+          return;
+        }
+        if (data?.ok) finish(null,data);
         else finish(new Error('Worker rejected request'));
       };
       try {
@@ -439,11 +508,18 @@
     }finally{clearTimeout(timer);}
   }
   async function openPortfolio(token, archiveId) {
+    resources = null;
     setStatus('authenticating');
     setBusy(true);
     try {
       const expected = activeWorker();
       if (!expected) throw new Error('Unexpected worker');
+      // A worker can update while the verification widget is visible.
+      if (estimateOwner && expected !== estimateOwner) {
+        const current = await request({type:'STATE'});
+        siteBytes = Number.isSafeInteger(current.siteBytes) && current.siteBytes > 0 ? current.siteBytes : 0;
+        estimateOwner = expected;
+      }
       const access = await accessRequest({ token, archiveId });
       if (access.archiveId !== archiveId) throw new Error('Archive mismatch');
       const raw = bytes(access.key);
@@ -469,11 +545,18 @@
       setStatus('unpacking');
       await paint();
       const { files, paths, libraryKey } = await unpack(compressed);
-      setStatus('opening');
+      setStatus(siteBytes ? 'gathering' : 'opening');
       await paint();
       // Never transfer a completed set to a worker installed during the download or unpacking.
       if (expected !== activeWorker()) throw new Error('Controller changed');
-      await request({ type: 'UNLOCK', files, libraryKey }, files.map(file => file.data));
+      const message = {type:'UNLOCK',files,libraryKey};
+      if (siteBytes) message.preload = 1;
+      await request(message,files.map(file => file.data));
+      if (siteBytes) {
+        setStatus('opening');
+        await paint();
+        if (expected !== activeWorker()) throw new Error('Controller changed');
+      }
       navigate(targetFor(paths));
     } catch (error) {
       download = { loaded: 0, total: 0 };
@@ -791,6 +874,8 @@
     }
     try {
       const session = await initialState();
+      estimateOwner = activeWorker();
+      siteBytes = Number.isSafeInteger(session.siteBytes) && session.siteBytes > 0 ? session.siteBytes : 0;
       if (generation !== attempt) return;
       if (session.unlocked) {
         setStatus("opening");

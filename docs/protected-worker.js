@@ -21,6 +21,399 @@ const shells = new Set([
   "skills.html", "projects.html", "photography.html", "equipment.html", "stem.html", "contact.html", "sitemap.html", "404.html", "unlock.html"
 ]);
 let files = null;
+// The publication builder supplies only post-check, same-origin runtime files.
+// The private archive already contains every page and its original resources.
+const sessionResources = [
+  ["assets/chapter-tools.js",16476,"b2562e4affb2f2d6ff58c999a1344f864ed69e82b94a694d61abc3d7507ec1ec"],
+  ["assets/flight-engine.js",3910,"287ec80c96168745d6fb1cac9175bcc93a6c24c47abcc1626ec03a736c185c36"],
+  ["assets/flight-lab.css",16957,"5de18524dc98fcaec1965ed0dd28d96517a5a05685d16a5af4e0adbce3280571"],
+  ["assets/flight-lab.js",37319,"071031cfdcfdfa7180aee6648a009bf6107e190a324c15de77ec12ea696a2871"],
+  ["assets/game-library.css",23655,"6805f8e73a283f99d6f92a1d3acecc11d27a96f9510e4e3d9d7477d7943e8760"],
+  ["assets/game-library.js",41113,"0e6c7a4c072145d4537624ca9f173efa4f1cefa8b5ee6f4f56dd00120db9cf3a"],
+  ["assets/industrial.css",93745,"be73c22d38fc7648433005f63d268b5043687a68820b40c368fb347a984be50c"],
+  ["assets/library/002add9b5358d658b1ad5fd7.bin",60516,"742103070d3e98c87d24c8be9a226d9656d5056458c32c6f9020dd6f2046e3f6"],
+  ["assets/library/00cd8dfd8a5f9ab815cf06be.bin",118452,"051282b8796c5b6eabed9f3d57df2117e0baa7c304203ea5f43e9728313d8fea"],
+  ["assets/library/02cf63415c9a1a524b3c7b05.bin",826800,"97608ea036b8dd5a149cfa83aefc204e29560af49fd67f7d7aadcfdadc90010e"],
+  ["assets/library/02ecb2a84a2e5dc5afff817c.bin",85162,"142c45634a36abaa106658644b57559ae3659a0cac1629ff5d5a5e1be5d545ae"],
+  ["assets/library/03de880d8d945a2e2a393c61.bin",156708,"1efc3e585b5a8fbca31be7f5fe03b450a3fbc780684f0f884a09d339f0e6dfdc"],
+  ["assets/library/03fef0e8dcd390134c71f759.bin",83756,"fdba21921565ed37b53f93c8cc50b97210482e09e42bea44fbef0b0a101e43dd"],
+  ["assets/library/05cb3be39b247953430e1cde.bin",192044,"1852ba6cf49206c06c124e4d256bb15d70dc305a44267ebdb9fb0974a2d3ffce"],
+  ["assets/library/065ef477fa926c915a960c8f.bin",90210,"fca6edfd2cedf1e27ac11950b89499c1793fc6d7c3a7b51f9c47668555cdb9f7"],
+  ["assets/library/08491c1961bd544f2aa8f03f.bin",152084,"5a0553033926c7470a8b171f0a0a72a1acdfcecfa8fa122af710580307ac4f6e"],
+  ["assets/library/087eb5b362385ab83930db43.bin",154732,"04008cb7b9180787d0c1e9a832f9fdd27c1c3320ee32bcc27b172a3b1618a519"],
+  ["assets/library/0a03c7622da643f1cabd68ee.bin",809975,"953cecf95d98876b766b06e6573cf17a7e396b7e408d2c315298698eb5f8bba3"],
+  ["assets/library/0d56ef2c6ed5f482b1b7faf7.bin",182724,"94b73b7dfc0a0785dc37f420f89b22fe0a8d937fce990ea1a00c1b81f3b92811"],
+  ["assets/library/0db6258512441d2966858c21.bin",203132,"cc4dfba85553d12b211d67f485326c5a316fcaedaebdfd0fa79d458d7a65f58c"],
+  ["assets/library/0e15fbf72aa9f08c6dcb5b7e.bin",55720,"ff6f8c88511e02df6a66f8455b5ce7e9781d6ce01d2232cadf164715f993be9a"],
+  ["assets/library/11d3bab99854a02993a69158.bin",827923,"169a5743f914528ac03d734bb76eb4688162aa84812d11cdc805bfc97fc72759"],
+  ["assets/library/12b7ae8064b38efe561b7c8d.bin",44640,"dcd1848c7a8b77140c62b74bec77eea7dab70d4b41a8faa6bcca1c24a569cabe"],
+  ["assets/library/1547a21f8fbbded73e357ee1.bin",108000,"05755f4f96282ccc67d35fc212c2908e1032b8860dc22816ad236b0b14374f67"],
+  ["assets/library/18a0c9de52d6f11d91d4bc1f.bin",136496,"f0416b51a934687de412ccc12d68727614e5da2d37f319b3d91804a28f77acdf"],
+  ["assets/library/1b5406aa7bea96d2570b4e04.bin",133628,"0f6a0c91ae9e913c9b3cb4c689509be2402fc9741a5f3a40f510331b355de91a"],
+  ["assets/library/1d92cd645c4ed0483c9d3f66.bin",67398,"3b9464f27fe6b1fc65dc48d60acf14f31662ca78e1017de2bc927d6233dcc40e"],
+  ["assets/library/1d9e91370fa894c2ee3e47fd.bin",31494,"ef0bce9bea25d005396a5573b8e42b448dd1042500905be320b41e461409603d"],
+  ["assets/library/216b47546b4a6e40039b39fa.bin",34726,"f408aac1dc59c7c447040ecb8982768d8c7957260282372ae81bf3668514922d"],
+  ["assets/library/2aa17be0d453ce45c9ddd9e9.bin",96228,"b8dfbd9c3483fc2875bb7d38852ee373719f78e7eb90500ca295c3db0f18c57d"],
+  ["assets/library/2aa29f8d20e1f2d25e8ecfee.bin",143220,"a3eff499a7ffa243e8039e5ded40f9d354b07a72e815d68c4f0d71650cfe3184"],
+  ["assets/library/2de2d76c6be69c79b441b581.bin",35992,"c76ab5fe0d8fdb583d445f1b2b6b5fc98317f6096141d57b867a785e3e9cd0b7"],
+  ["assets/library/300929e502dd31ed4ea5c330.bin",116616,"fb85988de34929f0c859b9c77a203a7c0a287cd04fe8ca3758b768c8e75113f9"],
+  ["assets/library/3078e948c8848766a76b3a11.bin",826879,"76340fd674a217a25282ee015c4036c125c6731467d09fac8698341862d54db0"],
+  ["assets/library/326dc7aac66e46d57e27c378.bin",115148,"25efa403892d213d80e2bc8113a8983a76c93bfbeb0f6900e395d4bf6dfae1f8"],
+  ["assets/library/35566c84990d202cf77c1298.bin",828035,"b259448b9b096b77b8e83fb03cf3f599892541f912342305fffa6587fd240597"],
+  ["assets/library/37541d5b44b4cb89e902d197.bin",47322,"da12d4e8524e10dd0dea8ade475bcbf1e4501bebca1a9e19fac39762184b8498"],
+  ["assets/library/3c2675bb083409d06fed87c4.bin",99264,"8ba0dfc005ec6a7703aa598a6c3af94dc73d0ef2cc87d9098cb485062368a2c4"],
+  ["assets/library/3ddf3c00bb640ab034a1f4e9.bin",80194,"c2659dfe5ce5cd3c298f51cd3b8a352b3d24f62f57da7f951f5a7db0a34b3ac5"],
+  ["assets/library/403ca70ffa1631dd2ecc82d7.bin",823906,"21ac8f4a0c05286b5a6f7cb892b8b8eaaa4dd5c88011e5692e936e6092afe0b2"],
+  ["assets/library/4226cd6faf0f5a48ba54414e.bin",826781,"80bf921bd64c6051719ed558d363d5d65c502e429f5c199b09e12d7c7af09be7"],
+  ["assets/library/427d76c18a342c91936d93a4.bin",827188,"70aeb0f45c8fc95c3e145aa9d0d333d6def7efde2a7e3946988dac6e2b359ce9"],
+  ["assets/library/45819a1650a2d969fab9d199.bin",827256,"138e24a26ef692b44d8b605de5f037db94c39a22999d8942e06ca332e9ed7647"],
+  ["assets/library/460657509c35f28d4e7a0686.bin",59134,"ab25827c1198ba9ad987dc2a7258c21e65eb350bfe6592fc14d40c5cfe2e35e3"],
+  ["assets/library/4733ae14dfeb96380e39d9f3.bin",98106,"818512ccf9db5a0da7dcf885c11778d2001dddbedaf09402a256d976e32ecea6"],
+  ["assets/library/5191312f360e6184d437b9ae.bin",827570,"400bbcf7f5b5a60f577c3f042ed577d74a186dc46b0eb1aa0d68e3a439295b29"],
+  ["assets/library/5593638cb63f5827f2696912.bin",68098,"6976f20dc3c51ff716882fbd8c517795549184128e5a42ada97a7eb5b8ef3939"],
+  ["assets/library/5670a7a42b2cf919b9bef05a.bin",102890,"5092af53c19bd39827bd6d5b46c4c891b1e81b29e8d672007554aa222967d8f3"],
+  ["assets/library/5c601e7eca6e70ed3cf9822f.bin",56954,"f4bab481a37cfc4bd10258ea098a007b5791a283575ed3dd17b2bf8673199cbd"],
+  ["assets/library/5d0cd4b053e878faac50cd41.bin",83648,"d3ecc93842506dcb5aaa7f9810cc9e74825799658c96462df828010c52ad1f27"],
+  ["assets/library/617b091219a3156fb20655cd.bin",157770,"8e6cfc66fd92a4be5b7b6c4c8ab132947367b68581653ac11865b44e573f7b19"],
+  ["assets/library/6307f5f2a5360988d884ec8c.bin",33700,"40ea2570db09a931c05c4bdd2bbb321bc11364cccc91a989f4bb5a4de0103d73"],
+  ["assets/library/637dd483e7739bfbc14124f1.bin",53242,"9d006525c14eefdff639ae3342ee32f6d222aca9b8b14a5659fddae27b5588a7"],
+  ["assets/library/639f2a4b287daad0ec1e95fa.bin",29562,"dbaa020325d0882e1d79ca047e4b7bc44a88310ee9bbe4ba52e7a61a32823ca4"],
+  ["assets/library/6482b52b0562f17bd9b1767e.bin",64016,"1b408d2f8f863ad7444db8bbfce64496afa160487954688e461ffb5a0ecb1baf"],
+  ["assets/library/67164a0e2d0395afa774170d.bin",64074,"eee96e3d315ad003df15600dcfda5d1a951bf12f3c2ef135906ca5db647880aa"],
+  ["assets/library/67948036c0caa8a876b6bd33.bin",64440,"0457004b398e6b6948aeaf75856fb1cd41b9a7474f2f60ef54fe35fcc9cf7ee0"],
+  ["assets/library/72897c4ce633319b88b1449d.bin",105470,"9b9d6c56e26f0ff386e81bd04755ddf57f46db0f1d7af746ac530e01cd3ffe98"],
+  ["assets/library/73842a8538b0783c504325ee.bin",287308,"23123e0cfafea31d626eaa06835b8a9593b61f7610da99ed0d01f8c1628b0998"],
+  ["assets/library/76b9d41ced1f983b19807b28.bin",833445,"b14b1c83542294f60f7e45aee6c791906ac91b8ff17ec46a01d64235b8005ac3"],
+  ["assets/library/7af1f01d6c0c9966fc001fe1.bin",18160,"860a0c922d8560acbf7d794d68015ecd1cefdcfe6628b6ad01632509a7510533"],
+  ["assets/library/7afdc462177f8577f4b5ecde.bin",96546,"fd513c10e5abd1e8e4f8b7d22a86c5b8387df76f255c207747e7060d0bc94361"],
+  ["assets/library/7ba8f2988e30b93ea8b7b833.bin",438014,"bf1174e0c2f4d5e265bc947725b1138454aee184c07adbb658486e234f0dd868"],
+  ["assets/library/7c4f390568b4004df01f0153.bin",29560,"412c0e3ada24a2b3ded1c14ad690ca363b9fd21864da3b647cb67122865920ca"],
+  ["assets/library/82f508b874a5411b4ff84941.bin",821401,"91138f0de446f0eee980bcb0577dbafed8849328fbc89108048fa4897e911ce4"],
+  ["assets/library/84c6b634d32c5349d8ec70ef.bin",124408,"f5a4206ddc7488173a0a73aaf366cf48d6894969cefa08135034aa0d55cb6735"],
+  ["assets/library/861aa3f65b592bdcba69f7be.bin",27890,"6a3b75bd0ed4ca343ca70f02d847d815341e8590cfb7ba1eb9ebb94217f83f29"],
+  ["assets/library/8a8c221d044d099687cac2fd.bin",809647,"25b8d44633c5bd42fd6e7fde0cf48c54dbb4ed50453d9d81bb078fdb3916f0ee"],
+  ["assets/library/8c5da39a8ba3006475dc7893.bin",36184,"6a73c36d6511a5694243a986253ec85275319995562464565da9865d47e96071"],
+  ["assets/library/8f48fa4e511f8ad7152ae675.bin",831424,"99714774d35f1c8345e878afe6a066324237314c90f121db445b8d0f3d568a0b"],
+  ["assets/library/9096cd91a1b0ddbdf2a4b6be.bin",137204,"3c40906cf17ba6e453c8e697a7b3f08bb51acc08ed4d62965b665160bfb3e6df"],
+  ["assets/library/9253447e9b94e00c09883008.bin",84682,"c20784058e06745f4a01dcf7c6944e2728725059af55374b2c565e3e3ebb1a1f"],
+  ["assets/library/9331702432b9ac8e01735900.bin",107068,"6a11c8e6de3d880cfaedee45c9f2a73f2eebcb8d1b6343203e38d97868561882"],
+  ["assets/library/983c9120c79e9a34fcb785a1.bin",84500,"9497d66e62029510932249db7741b04fd664e527da071ec2f862598ba62cdd8f"],
+  ["assets/library/99a8f90b5426534a9147841e.bin",274804,"9e349ae1c35d643703a4ab2a4698bbc5a4a87e7716a1509d74711848dad03889"],
+  ["assets/library/9a879cbcbad2972d346716cf.bin",105772,"2bec244d7316531aed6c6a5022d8348c11c22f1a916b93847ac2a7dbb03f9716"],
+  ["assets/library/9cbd4ea566fd5469fb8987f4.bin",127390,"978381d85e2cbe5850349b1a6ff8a8c8834019b02dd086b9ea148f14cabe8a75"],
+  ["assets/library/9ecc39d8f716badfa0837fc2.bin",28592,"81da0b6ab8dad17cae3ca1a3d768cb46cbfee2ce33de6c5137a14b792bdc7bb4"],
+  ["assets/library/9ee2fa8c7ada56126a5d52e0.bin",32372,"521673d4b1b8f0239765dfe7f51d7f4e863f8b8fb82db181e076190618ebc660"],
+  ["assets/library/9f7b71504ef77634fcb7da23.bin",63278,"938a8d527c5983be3eae5543df33a048ff93488ef4ec6e73e337cc53136c2acb"],
+  ["assets/library/a19f9e652029b77d4ec99a71.bin",31304,"35a43ce807a0aec4515108d4b315f7f212590c4a30c55136582872ae5749bf30"],
+  ["assets/library/a2c67b6848de5748d02c80b2.bin",824297,"3b074df44b0939a0bd5671a0c2d58bb106a1225aba04c95d39120aae1ee45967"],
+  ["assets/library/a3d6718ddcfcf58d3dc4ae46.bin",71076,"b234660530ec97a356bb97c9a5b6dcb6d6dab5f0ee043b4a88d8c540499dc737"],
+  ["assets/library/a684f1b573ef73367ce9372e.bin",824551,"d54a27fcb96b8ccc8957d0e5b021cfcaf2e813c1851b8e448897fd60a429ce40"],
+  ["assets/library/a6888a1a09c19bb4c00e6d2d.bin",106966,"d52924096902e1d3698eadf7c7a4dbc031a224ca5f00eccc8ed30184a348a758"],
+  ["assets/library/a69c8e902e8385a83fde2bfa.bin",23316,"13672b5531c7ff492e8c6bf8cf026c27e05ac5671d95535836cba1d59dc8d1aa"],
+  ["assets/library/a7b9ece9fc0c9ba60d112a32.bin",121850,"42caf4abb20bb8ba960e716f488fd82ed8465924997292fa223e50f284a39c46"],
+  ["assets/library/a82635a68fec8552cc4dd272.bin",43354,"4a1c80a9f7536cef82c9ee2199f7b6bfa5598ee42efcf169e5dd4d88e34b0793"],
+  ["assets/library/a984d9a4f25447a7d32c46e0.bin",130748,"4db85793ca495ed5f260399afd1fd7e69cc892916e5fb54264e14b02594676c4"],
+  ["assets/library/ab345e1668036ec076dfbc28.bin",139168,"430362ba154d29a5c1cb27ae8c1fc52bb871ab6c47376456df7dd1df2f194741"],
+  ["assets/library/ab58c6718b7b987ecb0e74b6.bin",503620,"4a956fffe078238d3b912351b1f329b995af08df76ec5961cbdd73608be8a566"],
+  ["assets/library/aee89c0c89deed316baca2aa.bin",827200,"0ed41bdd77da5abd53f880d690734a200580166028612c9d7aa08c688f6245f8"],
+  ["assets/library/af229602fe416925da1e2a48.bin",823656,"dfe231c07d71527fccf8edcbbffd0c3a20e9694cd483c07ed30b3b983f120b37"],
+  ["assets/library/b66b4e4b72f2c5810d6832d1.bin",63372,"e654b2b6d67ba1a18f38d66c2071823b311f1d941ab1e3de252daca54df9c1e1"],
+  ["assets/library/b6ff6cb4d44efd2f445a147a.bin",55416,"f1b1c24131064043918be03dd59dd10ca6ff8175940ac8fbedf3e1403e2a518a"],
+  ["assets/library/b76dbe59c7fdcdfe3bfb9c9c.bin",262696,"13d51abd995888e49a52024c527ce42696ef096014e5b409e5a6d02f0d796b63"],
+  ["assets/library/b7ba67eb5afeb821dd793770.bin",195764,"00709a3801254a9f2a993ac39861e0647fcd15f845304d56b993ea91f6500e09"],
+  ["assets/library/b8182d0a01dcbf420fc30376.bin",123782,"fdf42c90feba7a1b285350c0a1475f257350119a39bb9d3285db9ca43fa7a62d"],
+  ["assets/library/bd83431beb2b72bc45b70e11.bin",55934,"0e43be35f76a38b93e74866b05db59523b21739a8a53dfc51d857da5332dae24"],
+  ["assets/library/bd8479cd9e183bcaf3f629c4.bin",51282,"6b00225ec1de1e6f3119cb1bf9b3927e6014c21e4dd1a919393a2b9930fb0ea4"],
+  ["assets/library/befa1cba8d0560eeda99a068.bin",77748,"a47600ecf7af0e6d1ce71bfbf6171a3fedf2b9d1bdf6590c05926f33128bdce2"],
+  ["assets/library/c0092664a22b56dcf72b83cb.bin",28056,"17117576e078e573751329763457d9907e600b7f2ca5e55469a65016bda8c86d"],
+  ["assets/library/c1b49e1378700b509fb38d99.bin",92288,"1ece6a50723ea2ef74f16854adedf0b094a888f72aefbde78d2b5de2b53f7e52"],
+  ["assets/library/c1e5d419f9c1d01509f0d10e.bin",796858,"1d0356e03c28ece199449f133790cc8beb11a68b0f41bb330b2aad9fd51375ba"],
+  ["assets/library/c2f95b05650aee180aae7c8e.bin",51796,"9f99a861a80cb97545b10d0c4c86c3ba855e83a9077bf6425245f573ce5dd75b"],
+  ["assets/library/c7d3ca649e2ce44a27b3673b.bin",227524,"b5c154c6938133c5aa228f3a9e66dc7482531afb24aa43218f41b474ab601239"],
+  ["assets/library/c92e46cd30ab52b452173715.bin",37970,"a3248049ffed8053ab832dd19f81074bb625448754381ce2f8c6f6fa22441e68"],
+  ["assets/library/catalog.bin",55039,"0c98feeedc345b380dce54277d639bb29ee2fd3ab4bf6c9e8b6412e2b34647f1"],
+  ["assets/library/d1fb166501ca59702de46487.bin",212322,"402fd802e57673a557d062a8da350106342f7d05d9fd95e8d927429812579601"],
+  ["assets/library/d47e790c98e8c350149150b4.bin",62990,"3050c0d6e3b1d6b7a0baa6f76dcb60402c75d6a4318c62e938771255f51a9645"],
+  ["assets/library/d6b617215986cbb5a618de44.bin",77086,"312deb645cbc532aaf3bced5da4dbeb9941beb2aceb9596e94f16386b3041b27"],
+  ["assets/library/d88f4c770a44ae70a0f336f6.bin",105030,"f7379f3f89c51e63671b6b7c55adad543c1f1e8245fa2b30adae818a358f53c6"],
+  ["assets/library/d992f99fb4a72192f107c54f.bin",822691,"1b1f165f589e7677574765c8dcb729ac55cfdeaa5b2323c431003f68576b7510"],
+  ["assets/library/de27282c632c19a15d72ca5b.bin",167958,"a206794fcd276215552e8d74df8d111b7aabd5198b75fd2756edb26c18fea019"],
+  ["assets/library/dee4442ffbd77bf792b3ffeb.bin",96940,"3f19c33bc05fa3193629c0e198fd2d16a5338d6cae5f7e3b3bb50298998013d8"],
+  ["assets/library/dfaa380a41d257093d4c69dd.bin",52258,"c834903a57abd03c6df598cec032e4a88f64310e2c4d75d212ddff80bb9a80cc"],
+  ["assets/library/e5d7ca8d182bdfb051c859ad.bin",206258,"123aac973bee1f63f341dafa40d61066b34573a0070207cd76db820372b937be"],
+  ["assets/library/e6f568ad825b516c64856fee.bin",826853,"520134fe4e595481d8a8e6afd85b6643ecbaa7354b3d70acb357f7e53bcafc00"],
+  ["assets/library/e731883d1493b0d544a8b901.bin",126296,"29765a8305ba785c294ab3a0e5bd2fe4ec2cf3b5116be0470799f39a431cbfa9"],
+  ["assets/library/e7c5ad9dfc4230b3c91cb9ad.bin",92244,"6e29673fd2d431320a200fe0f4c935a23ca19550af1fdc77ec635f933bfdfad4"],
+  ["assets/library/e9455a8b82b681651d72d146.bin",78978,"e0cc27b25d00ecb58b827c9e47b0e662a44b6ba36fa23631aadeea9eecb48113"],
+  ["assets/library/ee6fdf455046724f03fbc506.bin",33998,"a43e920a3688b9b6f59b8b2f3b6780e7d851815286010c86f0ae1f1dc57af2e7"],
+  ["assets/library/ee95fe13687fb23b4135cd7e.bin",127574,"9e4cb8e98f48b537b3d3151de7e7d3c47c58b0cc799f95f1db4e555aa6b06efb"],
+  ["assets/library/f01ff96c70be574c3ebe84ef.bin",57968,"d2258d3227f925e1174db7be45192357425f8337e42f1800a066264ced9c3b4a"],
+  ["assets/library/f02d2ba8eba8116c139679a3.bin",823906,"5907da177e54e464b5c97265944e60a841d77c985dd6da51c79e995100294534"],
+  ["assets/library/f359923c251dc93b5b254a5a.bin",72006,"85378ceec0ffd4286a5ccd593d92031a2e10c4368562e9d0682d14a95fd1bd51"],
+  ["assets/library/f39fbaa15ee1ce27ead7996f.bin",104816,"1af8ef69c20e74a5fcd33d18ddd8b988edd3b22c9ffc9aed700c18701139d316"],
+  ["assets/library/f6ae4b8dc7c240f809d45959.bin",71146,"12094b06c35a1a737054b73df3ce7d26343d802288ef9e8f004486233a2d93f5"],
+  ["assets/library/fa569e7e393b9fb32aa611f3.bin",181778,"8fe4aa88a166d1842333f2af6cd8678f01f08c6c06d0a90cff0e338a137ded24"],
+  ["assets/library/fab2987ddad464e37c9e1fec.bin",681169,"5dc037c8d28c66ccd99793a5dcc343d4421ccef8f4fd26b52107754862447d5a"],
+  ["assets/library/fba17bbfa3f69256ac32bb51.bin",34904,"35764b81e1f20261ada9887ec07f160cc60a7cac73986fc8ce147cc4a118bb31"],
+  ["assets/library/fdae1ebbde2311d2f629d56a.bin",51872,"547f2c940df74decdf0b8c29f3e275e566a58ceb694b7dd20256b04e65ecd2d2"],
+  ["assets/library/fdfea8817607b1eb96ca82f8.bin",87100,"22bf5ab1332f3308abbe107ef62c7cb09cd64830a7e25008c9565d41591b41de"],
+  ["assets/portfolio-finder.js",53053,"a14e856abd36d63ea84f8137e3c34a7627ed9b6edfa777ba796ccf103f41641e"],
+  ["assets/portfolio-tools.css",33549,"6b4f810eae241ad1fbc7f5553cf2c33bdded749ee55bf213fbc1de54ce76fb96"],
+  ["assets/portfolio-viewer.css",17067,"15c0ff54aeedcc9734e5a76c2910b1ec6a18a97236006fc5e34d665592e40c0d"],
+  ["assets/portfolio-viewer.js",40429,"b0bbcca2a0c7daa8c646e57167f34a0d37e4c6cf9870d28dfb59ab679913abb1"],
+  ["assets/protected-media.js",52785,"375e9136cdafa97a63ec0b55e2466d1282a68ccdb0fd69d546c028d4eed20535"],
+  ["assets/protected-ui.js",64697,"9c0ee57c36d79d8f4648263fe5fc46c3807ab3a1f0d84b72aefd015e3e8d72d1"],
+  ["assets/reference-equipment.js",10005,"7a4c3e3ea5e371eaaf83b00d7f5c51ac731f3769fcd6a6b8d35f3eef40b7857f"],
+  ["assets/reference-film.js",11261,"9eb0752a6eb70655008edcbd74ab69ee07430241a84e8fed02d0d9abdadd3a57"],
+  ["assets/reference-media.css",14615,"d35cc3156ed6b046bca3fa2e2a853cd06258c7ac6b4cc5f34c2fe4bc05bea74f"],
+  ["assets/reference-photography.js",47921,"abe3624af61a78c05b86a19d8e1e22959d2d785cac0058a171fae936b7633a6a"],
+  ["assets/reference-stem.js",40110,"183b4db7b125534f08a1c448c0af81396ca19f9b3b0b36b900a7897a42382d0a"],
+  ["assets/references/cosplay-keqing-prop.webp",137920,"ea50c94db2466259e9f665d0b0f44fc5adb8ead5a1d2d7a783678d96e5799b16"],
+  ["assets/references/cosplay-raiden-costume.webp",147776,"ed4afd52ea9619f29cb6534b4dfe86d5ab69f1e1f9081dd31164bd84d3b84ae7"],
+  ["assets/references/cosplay-sword-portrait.webp",100856,"c7bfcdccaf482e3fc5fa52f7cc71a232a86544218f568fde6a1e6de8cf94da35"],
+  ["assets/references/drone-components.jpg",281846,"c04826dd0198fc2538a3e239fd14014753cda5b58594303b57cc898c42576fe9"],
+  ["assets/references/drone-hover-poster.jpg",244217,"a6de33f60d52b8abc28eae64536d681fc7bdb32d965050227bee3da30b19d819"],
+  ["assets/references/drone-hover.mp4",1949342,"8cf676b3ecac0205f945dee2e79b24e989d8baa9bea0474738e62ecd59c0bf7d"],
+  ["assets/references/drone-programming.jpg",211470,"3e29a017db51dba7dc1133dca30a40b755b13efde4a06457b146b5de0ed52aa2"],
+  ["assets/references/preview-cosplay-keqing-prop.webp",15068,"f97684a78f0d35a60e25dfb0fd03bcafca347353093f35ac82efd29a08e3eb26"],
+  ["assets/references/preview-cosplay-raiden-costume.webp",31048,"e6aab5fa8ec7c5c021e169d2a4dd5145ceb38d9e2adf7107565cb26f435e6a7d"],
+  ["assets/references/preview-drone-components.webp",13364,"ce10647fb74f508b6a2fa211182a60d460937b613b16a5b7cd0f784287d975f9"],
+  ["assets/references/preview-tello-classroom.webp",11200,"6ca56f757cacec4ae338617e9d7f78a85bbf0aefe260da96f920ddd78036eb9d"],
+  ["assets/references/studio-lighting-demo-poster.jpg",43933,"cadff7890ff43c4f076665c6e96d4789f0091ef486186cf8ad286ed38da5400b"],
+  ["assets/references/studio-lighting-demo.mp4",683807,"aa3fc5126a65b0248af2e1405d0121ba8894ce0628f26d2a1f33e43609b20645"],
+  ["assets/references/studio-lighting.webp",47956,"99f655e9d3de09730d31db637311c38f054d26fc4feed9ab62c4b1d3fca0347a"],
+  ["assets/references/tello-classroom.jpg",296932,"c6b931b2299c6f52267c4dc1a65e304385aac2c328a88737842fce13c0cb1ef4"],
+  ["assets/references/tello-reference.jpg",65739,"aae3a6b2c0e0f4c3df6e5e51c62759b2e129b22d3855ea507cf45204ccb26e59"],
+  ["assets/skill-particles.js",36958,"267430e4dce41ba784b8c1c2a64e890c3f61c3c72123b595cf54c70fa36032a1"],
+  ["assets/skill-view.css",23837,"158144b8620805f524ec3fa8ec141e66041876c7c76214532ab1fecb2c84a44d"],
+  ["assets/skill-view.js",30739,"7f0baaa5b0647b77b73939aa9a68f7f5426e36668902860cf60baff2db639203"],
+  ["assets/skills-01.bin",247800,"0e53ef1923dd58dfb19e759de02328587f6b83dd5e8005190aa494fedc1a4960"],
+  ["assets/skills-02.bin",256098,"3c131a7604515cf9ca659eb866628acd8e4426914c9bc73fa520b4a9bbc68ea9"],
+  ["assets/skills-03.bin",275661,"4f31f6de8adab6f91ce09ffb74c506375df01d82384f95dd7f10220864b31773"],
+  ["assets/skills-04.bin",299991,"c8842093bba02d416bbc456fec693e298772958417837e8fa9ed5e9e6ba2c8ee"],
+  ["assets/skills-05.bin",232924,"cfbf4b6236e4f9248da8daab4ca9f4e7e52a7d8950df2aef0e6e06902e1f80df"],
+  ["assets/skills-06.bin",279930,"dee379884abbbba4452a99e4d96f97f3c7d821cbb3078c68256ff8ae6b381993"],
+  ["assets/skills-07.bin",295037,"a4d8f92c0465c69df9712528a6254ba6b802801b8ff0fce1f622caebe11e04af"],
+  ["assets/skills-08.bin",281306,"1756416e354658ab24e02bdf9297bc11ffdebbaad1edcb01f055444477806361"],
+  ["assets/stem-plate.svg",3420,"7a5a09ac2b0db02a109601f33be66f6f1232dc1291efb57291f0c6ea27ecf358"],
+  ["assets/transition-loading.css",14173,"11b38d6639682c91403d148f4885dd896da305a7426b9d1abcb8120e7f9b2c65"],
+  ["protected-session.js",16953,"616d7e0c020325afc651a42ac547b4538c378e72d9115cc63f577b2a1dd19b54"]
+];
+const prepared = new WeakMap();
+const mediaTypes = {
+  css:"text/css; charset=utf-8", js:"text/javascript; charset=utf-8", svg:"image/svg+xml",
+  mp4:"video/mp4", jpg:"image/jpeg", webp:"image/webp", bin:"application/octet-stream"
+};
+let preparing = null;
+const allBytes = sessionResources.reduce((sum, item) => sum + item[1], 0);
+function invalidatePreparation() {
+  const active = preparing;
+  preparing = null;
+  active?.abort();
+}
+function firstPartyAsset(path) {
+  return bootstrap.has(path) || packedModel.test(path) || path === "assets/skill-particles.js" || libraryAsset.test(path);
+}
+async function unsealResource(key, path, bytes) {
+  const catalog = path === "assets/library/catalog.bin";
+  if (!key || bytes.length <= 32 || bytes.length > (catalog ? 512 * 1024 : 2 * 1024 * 1024) ||
+      new TextDecoder().decode(bytes.subarray(0,4)) !== "LVG1") throw new Error("Invalid gallery item");
+  const data = await crypto.subtle.decrypt({
+    name:"AES-GCM", iv:bytes.subarray(4,16), additionalData:new TextEncoder().encode(path), tagLength:128
+  },key,bytes.subarray(16));
+  const magic = String.fromCharCode(...new Uint8Array(data).subarray(0,12));
+  let type;
+  if (catalog) type = "application/json; charset=utf-8";
+  else if (magic.slice(4,8) === "ftyp") type = "video/mp4";
+  else if (magic.slice(0,4) === "RIFF" && magic.slice(8) === "WEBP") type = "image/webp";
+  else throw new Error("Invalid gallery format");
+  return {type,data};
+}
+function preparedResponse(request, item, head) {
+  if (item.type === "video/mp4") return mediaResponse(request, item, head);
+  // Old tabs and tools can still read the original gzip. Only an opted-in
+  // renderer receives the already expanded, bounds-checked particle packet.
+  if (item.packet && request.headers.get("X-Particle-Packet") === "LVP2") {
+    return response(item.packet,200,item.type,head,{
+      "X-Particle-Packet":"LVP2", "Content-Length":String(item.packet.byteLength),
+      "Vary":"X-Particle-Packet", "Cross-Origin-Resource-Policy":"same-origin"
+    });
+  }
+  return response(item.data,200,item.type,head,{
+    "Content-Length":String(item.data.byteLength),"Cross-Origin-Resource-Policy":"same-origin"
+  });
+}
+
+async function expandModel(bytes) {
+  const length = 8 + 8 * 102400;
+  const packet = new Uint8Array(length);
+  const reader = new Response(bytes).body.pipeThrough(new DecompressionStream("gzip")).getReader();
+  let at = 0;
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      if (value.length > length - at) {
+        reader.cancel().catch(()=>{});
+        throw new Error("Invalid model size");
+      }
+      packet.set(value,at);
+      at += value.length;
+    }
+  } finally { reader.releaseLock(); }
+  const view = new DataView(packet.buffer);
+  if (at !== length || view.getUint32(0) !== 0x4c565032 || view.getUint32(4,true) !== 102400) {
+    throw new Error("Invalid model");
+  }
+  return packet.buffer;
+}
+
+// The caller cannot add URLs. Validate the exact size and digest before
+// retaining a file. Only public bytes or ciphertext enter the HTTP cache.
+async function prepareResource(row, key, stop, announce, retry) {
+  const [path, size, fingerprint] = row;
+  if (!firstPartyAsset(path) || size < 1 || size > 16 * 1024 * 1024) throw new Error("Unknown resource");
+  if (stop.aborted) throw new Error("Session ended");
+  const cancel = new AbortController();
+  const abort = () => cancel.abort();
+  stop.addEventListener("abort",abort,{once:true});
+  let timer;
+  const watch = () => { clearTimeout(timer); timer = setTimeout(abort,25000); };
+  try {
+    const url = new URL(path,base);
+    url.searchParams.set("rev",fingerprint.slice(0,16));
+    if (retry) url.searchParams.set("retry","1");
+    watch();
+    const source = await fetch(url,{
+      method:"GET",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
+      cache:retry ? "reload" : "default",signal:cancel.signal
+    });
+    if (source.status !== 200) throw new Error("Missing resource");
+    let bytes;
+    if (source.body?.getReader) {
+      bytes = new Uint8Array(size);
+      const reader = source.body.getReader();
+      let pos = 0;
+      try {
+        for (;;) {
+          const {value,done} = await reader.read();
+          if (done) break;
+          if (pos + value.byteLength > size) throw new Error("Oversized resource");
+          bytes.set(value,pos);
+          pos += value.byteLength;
+          announce(pos);
+          watch();
+        }
+      } finally { reader.releaseLock(); }
+      if (pos !== size) throw new Error("Incomplete resource");
+    } else bytes = new Uint8Array(await source.arrayBuffer());
+    if (bytes.byteLength !== size || stop.aborted) throw new Error("Incomplete resource");
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+    if (Array.from(digest,b => b.toString(16).padStart(2,"0")).join("") !== fingerprint) throw new Error("Mismatched revision");
+    if (libraryAsset.test(path)) return await unsealResource(key,path,bytes);
+    const type = mediaTypes[path.split(".").pop()];
+    if (!type) throw new Error("Unexpected type");
+    const resource = {type,data:bytes.buffer};
+    if (packedModel.test(path) && typeof DecompressionStream === "function") {
+      resource.packet = await expandModel(bytes);
+    }
+    return resource;
+  } finally {
+    cancel.abort();
+    clearTimeout(timer);
+    stop.removeEventListener("abort",abort);
+  }
+}
+
+// A failed request can be retried through this same private port. Do not
+// release the new session to any window until all of its bytes are ready.
+async function prepareSession(session, port, abort) {
+  const key = libraryKeys.get(session);
+  const rows = sessionResources.filter(([path]) => key || !libraryAsset.test(path));
+  const total = rows.reduce((n,row) => n + row[1], 0);
+  const ready = new Map(), received = new Map();
+  const signal = abort.signal;
+  const cancel = e => { if (e.data === "CANCEL") abort.abort(); };
+  port.onmessage = cancel;
+  let loaded = 0, last = 0;
+  const report = force => {
+    if (signal.aborted) throw new Error("Session ended");
+    if (!force && Date.now() - last < 80) return;
+    last = Date.now();
+    port.postMessage({type:"SITE_PROGRESS",loaded,total,count:ready.size,items:rows.length});
+  };
+  function waitForRetry(missing) {
+    return new Promise((resolve,reject) => {
+      const timer = setTimeout(() => abort.abort(), 180000);
+      function finish() {
+        clearTimeout(timer);
+        port.onmessage = cancel;
+        signal.removeEventListener("abort",finish);
+        if (signal.aborted) reject(new Error("Session ended"));
+        else resolve();
+      }
+      port.onmessage = e => { if (e.data === "RETRY") finish(); else cancel(e); };
+      signal.addEventListener("abort",finish,{once:true});
+      port.postMessage({type:"SITE_PAUSED",missing});
+    });
+  }
+  let pending = rows;
+  let round = 0;
+  report(true);
+  while (pending.length) {
+    let offset = 0;
+    const failed = [];
+    async function collect() {
+      while (offset < pending.length && !signal.aborted) {
+        const row = pending[offset++], name = row[0];
+        const count = bytes => {
+          const previous = received.get(name) || 0;
+          if (bytes > previous) {
+            received.set(name,bytes); loaded += bytes - previous;
+          }
+          report(false);
+        };
+        try {
+          const result = await prepareResource(row,key,signal,count,round > 0);
+          if (signal.aborted) return;
+          ready.set(name,result);
+          count(row[1]);
+        } catch {
+          if (!signal.aborted) failed.push(row);
+        }
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(7,pending.length)},collect));
+    report(true);
+    pending = failed;
+    if (failed.length && round++ > 0) await waitForRetry(failed.length);
+  }
+  if (signal.aborted || preparing !== abort || ready.size !== rows.length) throw new Error("Incomplete session");
+  prepared.set(session,ready);
+}
+
+// Keep content reveals and explicit replay, but no second automatic arrival
+// or departure loader when the complete site has already been prepared.
+// Unknown archive versions continue to run unmodified.
+function singleArrival(session) {
+  const motion = session.get("assets/motion.js");
+  if (!motion) return;
+  const code = new TextDecoder().decode(motion.data);
+  const intro = /if\s*\(firstArrival\)\s*showArrival\(["']intro["']\);\s*else\s*showArrival\(["']page["']\);/;
+  const show = /function showArrival\(mode\s*=\s*["']intro["']\)\s*\{/;
+  if (!intro.test(code) || !show.test(code) || !code.includes("function startPageMotion()") ||
+      !code.includes("window.BHR_ENTRY") || !code.includes("window.BHR_LOADING")) return;
+  const update = (path, text) => {
+    session.set(path,{...session.get(path),data:new TextEncoder().encode(text).buffer});
+  };
+  const fitted = code.replace(intro, 'window.BHR_ENTRY?.release(); startPageMotion();')
+    .replace(show, '$& if (mode !== "intro") return;');
+  update("assets/motion.js",fitted);
+  const entry = session.get("assets/page-entry.js");
+  if (entry) update("assets/page-entry.js",new TextDecoder().decode(entry.data)
+    .replace(/root\.classList\.add\(["']page-loading-pending["']\);/, ''));
+}
+
 let chapters = new Map();
 // Only public landmarks used by the site. Match the session guard, and
 // validate again here before constructing a destination for any window.
@@ -185,16 +578,31 @@ self.addEventListener("message", event => {
     try {
       if (!await trustedSource(event)) { port.postMessage({ok:false, error:"Untrusted client"}); return; }
       const message = event.data;
-      if (message?.type === "STATE") port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true});
+      if (message?.type === "STATE") {
+        port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true, siteBytes:allBytes});
+      }
       else if (message?.type === "UNLOCK") {
         const next = receiveFiles(message.files);
         const key = message.libraryKey;
         if (key && key.type === "secret" && key.extractable === false && key.algorithm?.name === "AES-GCM" &&
             key.algorithm.length === 256 && key.usages?.includes("decrypt")) libraryKeys.set(next, key);
+        invalidatePreparation();
+        if (message.preload === 1 && allBytes > 0) {
+          const controller = preparing = new AbortController();
+          try {
+            await prepareSession(next,port,controller);
+            if (controller.signal.aborted || preparing !== controller) throw new Error("Session ended");
+            singleArrival(next);
+          } finally {
+            port.onmessage = null;
+            if (preparing === controller) preparing = null;
+          }
+        }
         chapters.clear();
         files = next;
         port.postMessage({ok:true});
       } else if (message?.type === "LOCK") {
+        invalidatePreparation();
         files = null;
         await closeClients(port, event.source.id);
       } else port.postMessage({ok:false, error:"Unknown message"});
@@ -540,6 +948,8 @@ async function downloadSkillProgram(retry) {
 // first. A new archive or a later scene load always revalidates the program.
 const skillPrograms = new WeakMap();
 async function skillProgram(bytes, preparing = false) {
+  const bundled = prepared.get(files)?.get("assets/skill-particles.js");
+  if (bundled) return new TextDecoder().decode(bundled.data);
   let entry = skillPrograms.get(bytes);
   if (!entry || entry.expires <= Date.now() || (!preparing && entry.used)) {
     entry = {download:downloadSkillProgram(), expires:Date.now() + skillProgramTimeout, used:false};
@@ -600,16 +1010,9 @@ async function libraryResponse(request, path, head) {
     if (source.status !== 200 || Number(source.headers.get("Content-Length")) > limit) return unavailable(503);
     const bytes = new Uint8Array(await source.arrayBuffer());
     if (session !== files) return unavailable(401);
-    if (bytes.length <= 32 || bytes.length > limit || new TextDecoder().decode(bytes.subarray(0, 4)) !== "LVG1") {
-      return unavailable(503);
-    }
-    const data = await crypto.subtle.decrypt({
-      name:"AES-GCM", iv:bytes.subarray(4, 16), additionalData:new TextEncoder().encode(path), tagLength:128
-    }, key, bytes.subarray(16));
+    const item = await unsealResource(key,path,bytes);
     if (session !== files || controller.signal.aborted) return unavailable(401);
-    return response(data, 200, catalog ? "application/json; charset=utf-8" : "image/webp", head, {
-      "Cross-Origin-Resource-Policy":"same-origin"
-    });
+    return preparedResponse(request,item,head);
   } catch {
     return unavailable(session === files ? 503 : 401);
   } finally {
@@ -620,6 +1023,8 @@ async function libraryResponse(request, path, head) {
 
 async function handle(request, path) {
   const head = request.method === "HEAD";
+  const available = prepared.get(files)?.get(path);
+  if (available) return preparedResponse(request,available,head);
   // Public bootstrap code and ciphertext can never be shadowed by archive data.
   if (bootstrap.has(path)) return fetch(request, {cache:"no-store"});
   // Legacy entry links still resolve through the gate, even in an active session.
@@ -708,6 +1113,12 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
   const path = pathFor(url);
+  // Even range and image requests use the verified, session-local copies.
+  // Handle these before the legacy browser-native streaming paths below.
+  if (prepared.get(files)?.has(path)) {
+    event.respondWith(handle(request,path));
+    return;
+  }
   if (path === "assets/skill-view.css" && request.method === "GET" && request.destination === "style" &&
       url.pathname === base.pathname + path) {
     const scene = files?.get("assets/skills-lore-scene.js");

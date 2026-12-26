@@ -3,7 +3,8 @@
 The existing GitHub Pages address and page routes are retained. The published
 `docs/` directory contains a Cloudflare Turnstile gate, its runtime and one encrypted site
 archive. Original pages, scripts, styles and images are inside that archive.
-The optional game catalogue and its images are separately encrypted for on-demand loading.
+The optional game catalogue, cover art, illustrations and video previews
+use separate encryption. The entrance prepares all enabled chapters together.
 The gate artwork, shared interface code, particle models, reference media
 and their credits are public files.
 
@@ -94,11 +95,41 @@ service worker's routing rules and the full build's required assets as needed.
 The [verification service](cloudflare/README.md)
 is deployed independently. A UI release uses the existing service.
 
+### Preparing the site once
+
+After Turnstile succeeds, the entrance downloads, decrypts and checks the
+complete portfolio archive. Its service worker prepares the additional scripts,
+styles, public references, eight particle models and enabled library assets
+before handing the visitor to Home or their requested deep link. A cold visit
+with the library enabled currently prepares about 40 MB of files, including
+the archive. The displayed amount measures file bytes after HTTP decompression.
+The verification screen has its own artwork and player. External links open only
+when selected.
+
+Both build paths use `scripts/preload-site.cjs` to embed a sorted list of relative
+public paths, sizes and SHA-256 digests in the published worker. The source
+template has an empty list. Seven transfers can run at once. The worker checks
+each response before using it and authenticates encrypted media with the
+session key. A stalled transfer times out after 25 seconds without progress.
+Failed items get one automatic retry. The entrance then offers a retry for
+only the missing items and holds the completed items for up to three minutes.
+Cancelling the preparation, locking the portfolio or replacing the worker
+discards the pending session. A newer worker uses a new list.
+
+The percentage covers both the archive and the additional files. It reaches
+100% only after successful preparation. Chapters still initialise their own
+controls and the browser decodes the currently visible frames and images.
+Those requests use the worker's in-memory copies, including range reads from
+videos. The worker skips the recognised automatic startup and chapter loading
+screens, retaining content animations and the explicit replay control. Unknown
+versions of the archived controller are left unchanged. Browsers may check for
+a worker update independently. This mechanism does not provide offline login.
+
 ### Optional game library
 
 The About chapter keeps its full text lists for print, older publications and
 failed loads. A catalogue must match both original lists before the cover grid
-replaces them. The library loads only in About. A dash means there is no verified
+replaces them. The library interface mounts only in About. A dash means there is no verified
 duration for that item. Durations in the private catalogue use minutes, with
 `null` for missing data. No account lookup or external image request is needed.
 
@@ -109,9 +140,18 @@ from the file map and replaced or dropped with the verified session.
 Only ciphertext goes under `protection/assets/library/` and its `docs/` mirror.
 Each file contains a four-byte `LVG1` marker, a unique 12-byte IV, AES-256-GCM
 ciphertext and a 16-byte tag. The authenticated data is the UTF-8 relative path
-beginning with `assets/library/`. Use fresh random 24-hex-digit image IDs for
-changed WebP content. The encrypted `catalog.bin` lists the IDs, localised copy
-and available durations. The worker revalidates the catalogue on each visit.
+beginning with `assets/library/`. Use a fresh random 24-hex-digit ID for each
+changed WebP or silent MP4. The encrypted `catalog.bin` lists the IDs, localised
+copy and known durations. Its optional `video` field points to a silent H.264
+preview. If a related edition shares footage from another title, set `previewOf`
+to that title's zero-based catalogue index to label the original source.
+
+Hover, keyboard focus, the preview arrows or a horizontal swipe select a title.
+One looping inline player follows the selected card into the detail view. It
+pauses off screen, in hidden tabs and when site motion is paused. Reduced motion
+starts with the illustration. The visitor can choose Play. An interrupted or
+unsupported preview leaves the cover, details and artwork gallery available.
+The worker authenticates the catalogue and its media before opening the site.
 Retain a private copy of source art and metadata. Avoid committing plaintext,
 source URLs that identify the collection, or key material.
 
@@ -292,8 +332,8 @@ visits in the same document. Paused models and reduced-motion views keep
 their viewing angle, even if the model takes time to load. The viewer
 stays closed on return. This state lives in memory and is cleared on reload.
 On an in-page return, the router restores the chapter tab and the viewer
-restores that history entry before the first model request. Only the final
-selection starts a download.
+restores that history entry before the first model request. The renderer
+uses the selected model from the prepared session.
 
 The renderer pauses behind foreground overlays and releases resources on exit. While
 paused or in reduced motion, continuous drags and zoom gestures update the
@@ -320,16 +360,16 @@ Only a complete, validated LVP2 model is displayed. Initial loading and
 switches taking longer than 180 ms show neutral particles with a localised
 loading message. The old procedural shapes never appear during a transfer
 or on error. HTTP failures, invalid data and 45 seconds without transfer
-progress show a retry button in the page or expanded view. Retry fetches
-fresh bytes for that model and keeps the other decoded models in memory.
-If the renderer script itself fails, retry loads it again on the same tab.
+progress show a retry button in the page or expanded view. Retry keeps the
+other decoded models in memory.
 
-After verification, the worker can start fetching the public renderer
-alongside the Skills stylesheet for a recognised scene. The scene shares
-that download. A failed preparation is discarded, and a later scene request
-revalidates the script. The stylesheet never waits for the renderer. Each
-renderer request has a ten-second deadline and a version check. Subsequent
-retries use distinct URLs so a stalled script cannot block another attempt.
+Where the service worker supports gzip decompression, it expands all eight
+models at the entrance, checks the packet length, signature and point count,
+and retains the original compressed responses for older clients. The renderer
+requests the expanded packets with `X-Particle-Packet: LVP2`. It still validates
+the coordinates and components. A direct preview or an older worker can supply
+the gzip stream instead. Older clients can also request the renderer alongside
+the Skills stylesheet and retry that script on the same tab.
 
 The renderer selects up to 102,400 points on desktop or 51,200 on phones.
 Animation buffers start at the smallest quarter, half or full capacity that
@@ -340,12 +380,12 @@ The neutral particles and the decoded models use separate projection
 loops and share a depth buffer and pixel pass. Depth calculations use the
 original coordinates before rounding the stored pose to float32.
 
-When visitors move quickly between models, unfinished downloads for earlier
-choices stop. A quick return can reuse a transfer already in progress.
+When visitors move quickly between models, unfinished reads for earlier
+choices stop. A quick return can reuse a read already in progress.
 Once the selected cloud is ready, the renderer waits 250 ms and preloads
 the two adjacent visible models at low priority. Hover
 and keyboard focus can start a preload after 100 ms. At most two speculative
-transfers run at once. Filtering releases unfinished downloads for hidden
+reads run at once. Filtering releases unfinished reads for hidden
 neighbours. Background preloads stop when offline, saving data, using a 3G
 or slower connection, or when the page or scene is hidden. The selected
 model keeps any view adjustments made during the wait.
@@ -420,11 +460,11 @@ random 256-bit archive key independent of the visitor. The Worker checks the
 Turnstile token with Cloudflare Siteverify, including the hostname, action and
 archive generation. It releases only the corresponding portfolio key.
 
-The verification screen reports the check, archive download, decryption,
-unpacking and handoff separately. A percentage is shown only when the download
-has a usable total. The gate leaves its own scroll position behind when the
-requested document opens. After unlock, `assets/transition-loading.css` styles
-initial arrival, resource loading and departure using the existing loader state.
+The entrance reports verification, archive transfer, decryption, unpacking
+and site preparation on one progress screen. It shows a percentage whenever
+the total is known. The entrance leaves its own scroll position behind when
+the requested document opens. The existing `assets/transition-loading.css`
+continues to style manual replay and compatible older publications.
 
 The STEM chapter links to `stem.html#flight-lab`. Visitors arrange movement
 and turn instructions, preview the route and run or step through it on a grid.
@@ -507,11 +547,11 @@ slower devices. It checks the entire archive before sending any files to
 the same service worker that was active when verification began. A worker
 replacement during this step requires a fresh check.
 
-On a return visit, the browser can reuse fresh copies of the public posters,
-illustrations and reference photographs under the host's HTTP cache rules.
-This applies only to image requests for exact public filenames. Private images
-remain in memory, and the gate scripts and encrypted package still bypass the
-HTTP cache.
+On a return visit, the browser can reuse public assets and encrypted library
+files under the host's HTTP cache rules. Their version query is derived from
+the full digest checked at the entrance. The portfolio archive and the gate
+scripts still bypass the HTTP cache. Decrypted media and private documents
+are served with `Cache-Control: no-store`. They live only in worker memory.
 
 ## Browser behaviour and limits
 
@@ -631,7 +671,7 @@ After a destination is selected, the browser can prepare that chapter's
 controllers alongside its styles. The router keeps control of script execution,
 and each reference layout is attached only to its active chapter. Direct visits
 to Photography, Equipment and STEM also hint their two reference files.
-Hovering over links does not start these downloads.
+Hovering over links does not mount another chapter or its controls.
 
 Failed transitions keep the current page available. A seven-language notice
 offers the router's original retry action and can be dismissed with Escape
@@ -693,7 +733,7 @@ returns to the video when it loads.
 Returning to a manually paused clip restores the selected frame without
 starting playback. If the browser reports reduced motion, data saving or a
 slow connection, the frame counter remembers the position. Playing the clip
-or stepping a frame then loads the footage on demand.
+or stepping a frame then decodes the requested footage from the session.
 
 Run `node scripts/verify-reference-media.cjs` for real media decoding, controls,
 cleanup, soft navigation, source boundaries and 84 responsive language/theme cases.

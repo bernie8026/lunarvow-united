@@ -27,12 +27,15 @@ function prepare(source) {
     const text = s => Object.fromEntries(['en','zh-HK','zh-CN','ja','ko','ru','th'].map(lang => [lang,s]));
     const image = () => write(randomBytes(12).toString('hex'),
       Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvB8ABAAdQqI4Ur/+BiOh/AAA=','base64'));
+    // A small silent, first-party reference film stands in for a preview.
+    const video = write(randomBytes(12).toString('hex'),
+      fs.readFileSync(path.join(folder,'assets/references/studio-lighting-demo.mp4')));
     const entry = {
       names:text('Example'), genre:text('Puzzle'), summary:text('A synthetic puzzle.'), studio:text('Studio'),
       kind:'games', steam:'Example', playing:true, cover:image(), art:[image(),image()], minutes:null
     };
     write('catalog',JSON.stringify({version:1,entries:[
-      entry, {...entry,names:text('Practice'),steam:'',playing:false,cover:image(),minutes:90}
+      {...entry,video}, {...entry,names:text('Practice'),steam:'',playing:false,cover:image(),minutes:90}
     ]}));
     key.fill(0);
   };
@@ -43,7 +46,18 @@ async function exercise(page) {
   await cards.first().waitFor();
   assert.equal(await cards.count(),2);
   assert(!await page.locator('.now-leisure').isVisible());
+  assert.equal(await page.locator('.gl-feature-name').textContent(),'Example');
+  assert.equal(await page.locator('.gl-toggle').getAttribute('data-icon'),'play');
+  assert.equal(await page.locator('.gl-film').count(),0,'reduced motion keeps previews still');
+  const film = await page.evaluate(async () => {
+    const catalogue = await (await fetch('assets/library/catalog.bin')).json();
+    const resource = 'assets/library/' + catalogue.entries[0].video + '.bin';
+    const r = await fetch(resource,{headers:{Range:'bytes=4-7'}});
+    return [r.status,r.headers.get('Content-Type'),r.headers.get('Cache-Control'),await r.text()];
+  });
+  assert.deepEqual(film,[206,'video/mp4','no-store','ftyp']);
   await cards.first().click();
+  assert.equal(await page.locator('#gl-detail .gl-toggle:visible').count(),1);
   await page.waitForFunction(() => document.querySelector('#gl-detail .gl-art img')?.naturalWidth > 0);
   assert.equal(await page.locator('.gl-duration').textContent(),'-');
   const src = await page.locator('.gl-art img').getAttribute('src');
@@ -54,6 +68,7 @@ async function exercise(page) {
   }, src);
   await page.keyboard.press('PageDown');
   assert.equal(await page.locator('#gl-name').textContent(),'Practice');
+  assert.equal(await page.locator('#gl-detail .gl-toggle:visible').count(),0,'old entries keep their art controls');
   assert.equal(await page.locator('.gl-duration').textContent(),'1.5 hours');
   await page.keyboard.press('Escape');
   await page.locator('#gl-detail').waitFor({state:'detached'});

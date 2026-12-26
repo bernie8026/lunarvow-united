@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const { workerSource } = require('./preload-site.cjs');
 const { walkFiles } = require('./prepare-protected-site.cjs');
 const { checkPublicLibrary } = require('./library-assets.cjs');
 const { auth_origin } = require('../cloudflare/deployment.json');
@@ -14,7 +15,6 @@ const { version, cipher, ciphertext } = require('../docs/protected-site.json');
 if (version !== 2 || cipher !== 'AES-256-GCM') throw new Error('Expected the encrypted v2 publication');
 const revision = createHash('sha256').update(ciphertext).digest('hex');
 const files = new Map([
-  ['protected-worker.js', read('protected-worker.js') + '\n// Publication: ' + revision + '\n'],
   ['protected-unlock.js', read('protected-unlock.js')],
   ['protected-session.js', read('protected-session.js')],
 ]);
@@ -43,6 +43,8 @@ for (const name of runtimes) {
 for (const asset of checkPublicLibrary(walkFiles(path.join(root, 'protection')))) {
   files.set(asset.path, fs.readFileSync(asset.absolute));
 }
+files.set('protected-worker.js', workerSource(read('protected-worker.js'),
+  Array.from(files, ([path, data]) => ({path, data:Buffer.isBuffer(data) ? data : Buffer.from(data)})), revision));
 const deployed = walkFiles(docs);
 for (const file of deployed) {
   if ((file.path.startsWith('assets/library/') || file.path === 'assets/library-access.bin') && !files.has(file.path)) {

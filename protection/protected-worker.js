@@ -21,6 +21,224 @@ const shells = new Set([
   "skills.html", "projects.html", "photography.html", "equipment.html", "stem.html", "contact.html", "sitemap.html", "404.html", "unlock.html"
 ]);
 let files = null;
+// The publication builder supplies only post-check, same-origin runtime files.
+// The private archive already contains every page and its original resources.
+const sessionResources = [];
+const prepared = new WeakMap();
+const mediaTypes = {
+  css:"text/css; charset=utf-8", js:"text/javascript; charset=utf-8", svg:"image/svg+xml",
+  mp4:"video/mp4", jpg:"image/jpeg", webp:"image/webp", bin:"application/octet-stream"
+};
+let preparing = null;
+const allBytes = sessionResources.reduce((sum, item) => sum + item[1], 0);
+function invalidatePreparation() {
+  const active = preparing;
+  preparing = null;
+  active?.abort();
+}
+function firstPartyAsset(path) {
+  return bootstrap.has(path) || packedModel.test(path) || path === "assets/skill-particles.js" || libraryAsset.test(path);
+}
+async function unsealResource(key, path, bytes) {
+  const catalog = path === "assets/library/catalog.bin";
+  if (!key || bytes.length <= 32 || bytes.length > (catalog ? 512 * 1024 : 2 * 1024 * 1024) ||
+      new TextDecoder().decode(bytes.subarray(0,4)) !== "LVG1") throw new Error("Invalid gallery item");
+  const data = await crypto.subtle.decrypt({
+    name:"AES-GCM", iv:bytes.subarray(4,16), additionalData:new TextEncoder().encode(path), tagLength:128
+  },key,bytes.subarray(16));
+  const magic = String.fromCharCode(...new Uint8Array(data).subarray(0,12));
+  let type;
+  if (catalog) type = "application/json; charset=utf-8";
+  else if (magic.slice(4,8) === "ftyp") type = "video/mp4";
+  else if (magic.slice(0,4) === "RIFF" && magic.slice(8) === "WEBP") type = "image/webp";
+  else throw new Error("Invalid gallery format");
+  return {type,data};
+}
+function preparedResponse(request, item, head) {
+  if (item.type === "video/mp4") return mediaResponse(request, item, head);
+  // Old tabs and tools can still read the original gzip. Only an opted-in
+  // renderer receives the already expanded, bounds-checked particle packet.
+  if (item.packet && request.headers.get("X-Particle-Packet") === "LVP2") {
+    return response(item.packet,200,item.type,head,{
+      "X-Particle-Packet":"LVP2", "Content-Length":String(item.packet.byteLength),
+      "Vary":"X-Particle-Packet", "Cross-Origin-Resource-Policy":"same-origin"
+    });
+  }
+  return response(item.data,200,item.type,head,{
+    "Content-Length":String(item.data.byteLength),"Cross-Origin-Resource-Policy":"same-origin"
+  });
+}
+
+async function expandModel(bytes) {
+  const length = 8 + 8 * 102400;
+  const packet = new Uint8Array(length);
+  const reader = new Response(bytes).body.pipeThrough(new DecompressionStream("gzip")).getReader();
+  let at = 0;
+  try {
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      if (value.length > length - at) {
+        reader.cancel().catch(()=>{});
+        throw new Error("Invalid model size");
+      }
+      packet.set(value,at);
+      at += value.length;
+    }
+  } finally { reader.releaseLock(); }
+  const view = new DataView(packet.buffer);
+  if (at !== length || view.getUint32(0) !== 0x4c565032 || view.getUint32(4,true) !== 102400) {
+    throw new Error("Invalid model");
+  }
+  return packet.buffer;
+}
+
+// The caller cannot add URLs. Validate the exact size and digest before
+// retaining a file. Only public bytes or ciphertext enter the HTTP cache.
+async function prepareResource(row, key, stop, announce, retry) {
+  const [path, size, fingerprint] = row;
+  if (!firstPartyAsset(path) || size < 1 || size > 16 * 1024 * 1024) throw new Error("Unknown resource");
+  if (stop.aborted) throw new Error("Session ended");
+  const cancel = new AbortController();
+  const abort = () => cancel.abort();
+  stop.addEventListener("abort",abort,{once:true});
+  let timer;
+  const watch = () => { clearTimeout(timer); timer = setTimeout(abort,25000); };
+  try {
+    const url = new URL(path,base);
+    url.searchParams.set("rev",fingerprint.slice(0,16));
+    if (retry) url.searchParams.set("retry","1");
+    watch();
+    const source = await fetch(url,{
+      method:"GET",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
+      cache:retry ? "reload" : "default",signal:cancel.signal
+    });
+    if (source.status !== 200) throw new Error("Missing resource");
+    let bytes;
+    if (source.body?.getReader) {
+      bytes = new Uint8Array(size);
+      const reader = source.body.getReader();
+      let pos = 0;
+      try {
+        for (;;) {
+          const {value,done} = await reader.read();
+          if (done) break;
+          if (pos + value.byteLength > size) throw new Error("Oversized resource");
+          bytes.set(value,pos);
+          pos += value.byteLength;
+          announce(pos);
+          watch();
+        }
+      } finally { reader.releaseLock(); }
+      if (pos !== size) throw new Error("Incomplete resource");
+    } else bytes = new Uint8Array(await source.arrayBuffer());
+    if (bytes.byteLength !== size || stop.aborted) throw new Error("Incomplete resource");
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
+    if (Array.from(digest,b => b.toString(16).padStart(2,"0")).join("") !== fingerprint) throw new Error("Mismatched revision");
+    if (libraryAsset.test(path)) return await unsealResource(key,path,bytes);
+    const type = mediaTypes[path.split(".").pop()];
+    if (!type) throw new Error("Unexpected type");
+    const resource = {type,data:bytes.buffer};
+    if (packedModel.test(path) && typeof DecompressionStream === "function") {
+      resource.packet = await expandModel(bytes);
+    }
+    return resource;
+  } finally {
+    cancel.abort();
+    clearTimeout(timer);
+    stop.removeEventListener("abort",abort);
+  }
+}
+
+// A failed request can be retried through this same private port. Do not
+// release the new session to any window until all of its bytes are ready.
+async function prepareSession(session, port, abort) {
+  const key = libraryKeys.get(session);
+  const rows = sessionResources.filter(([path]) => key || !libraryAsset.test(path));
+  const total = rows.reduce((n,row) => n + row[1], 0);
+  const ready = new Map(), received = new Map();
+  const signal = abort.signal;
+  const cancel = e => { if (e.data === "CANCEL") abort.abort(); };
+  port.onmessage = cancel;
+  let loaded = 0, last = 0;
+  const report = force => {
+    if (signal.aborted) throw new Error("Session ended");
+    if (!force && Date.now() - last < 80) return;
+    last = Date.now();
+    port.postMessage({type:"SITE_PROGRESS",loaded,total,count:ready.size,items:rows.length});
+  };
+  function waitForRetry(missing) {
+    return new Promise((resolve,reject) => {
+      const timer = setTimeout(() => abort.abort(), 180000);
+      function finish() {
+        clearTimeout(timer);
+        port.onmessage = cancel;
+        signal.removeEventListener("abort",finish);
+        if (signal.aborted) reject(new Error("Session ended"));
+        else resolve();
+      }
+      port.onmessage = e => { if (e.data === "RETRY") finish(); else cancel(e); };
+      signal.addEventListener("abort",finish,{once:true});
+      port.postMessage({type:"SITE_PAUSED",missing});
+    });
+  }
+  let pending = rows;
+  let round = 0;
+  report(true);
+  while (pending.length) {
+    let offset = 0;
+    const failed = [];
+    async function collect() {
+      while (offset < pending.length && !signal.aborted) {
+        const row = pending[offset++], name = row[0];
+        const count = bytes => {
+          const previous = received.get(name) || 0;
+          if (bytes > previous) {
+            received.set(name,bytes); loaded += bytes - previous;
+          }
+          report(false);
+        };
+        try {
+          const result = await prepareResource(row,key,signal,count,round > 0);
+          if (signal.aborted) return;
+          ready.set(name,result);
+          count(row[1]);
+        } catch {
+          if (!signal.aborted) failed.push(row);
+        }
+      }
+    }
+    await Promise.all(Array.from({length:Math.min(7,pending.length)},collect));
+    report(true);
+    pending = failed;
+    if (failed.length && round++ > 0) await waitForRetry(failed.length);
+  }
+  if (signal.aborted || preparing !== abort || ready.size !== rows.length) throw new Error("Incomplete session");
+  prepared.set(session,ready);
+}
+
+// Keep content reveals and explicit replay, but no second automatic arrival
+// or departure loader when the complete site has already been prepared.
+// Unknown archive versions continue to run unmodified.
+function singleArrival(session) {
+  const motion = session.get("assets/motion.js");
+  if (!motion) return;
+  const code = new TextDecoder().decode(motion.data);
+  const intro = /if\s*\(firstArrival\)\s*showArrival\(["']intro["']\);\s*else\s*showArrival\(["']page["']\);/;
+  const show = /function showArrival\(mode\s*=\s*["']intro["']\)\s*\{/;
+  if (!intro.test(code) || !show.test(code) || !code.includes("function startPageMotion()") ||
+      !code.includes("window.BHR_ENTRY") || !code.includes("window.BHR_LOADING")) return;
+  const update = (path, text) => {
+    session.set(path,{...session.get(path),data:new TextEncoder().encode(text).buffer});
+  };
+  const fitted = code.replace(intro, 'window.BHR_ENTRY?.release(); startPageMotion();')
+    .replace(show, '$& if (mode !== "intro") return;');
+  update("assets/motion.js",fitted);
+  const entry = session.get("assets/page-entry.js");
+  if (entry) update("assets/page-entry.js",new TextDecoder().decode(entry.data)
+    .replace(/root\.classList\.add\(["']page-loading-pending["']\);/, ''));
+}
+
 let chapters = new Map();
 // Only public landmarks used by the site. Match the session guard, and
 // validate again here before constructing a destination for any window.
@@ -185,16 +403,31 @@ self.addEventListener("message", event => {
     try {
       if (!await trustedSource(event)) { port.postMessage({ok:false, error:"Untrusted client"}); return; }
       const message = event.data;
-      if (message?.type === "STATE") port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true});
+      if (message?.type === "STATE") {
+        port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true, siteBytes:allBytes});
+      }
       else if (message?.type === "UNLOCK") {
         const next = receiveFiles(message.files);
         const key = message.libraryKey;
         if (key && key.type === "secret" && key.extractable === false && key.algorithm?.name === "AES-GCM" &&
             key.algorithm.length === 256 && key.usages?.includes("decrypt")) libraryKeys.set(next, key);
+        invalidatePreparation();
+        if (message.preload === 1 && allBytes > 0) {
+          const controller = preparing = new AbortController();
+          try {
+            await prepareSession(next,port,controller);
+            if (controller.signal.aborted || preparing !== controller) throw new Error("Session ended");
+            singleArrival(next);
+          } finally {
+            port.onmessage = null;
+            if (preparing === controller) preparing = null;
+          }
+        }
         chapters.clear();
         files = next;
         port.postMessage({ok:true});
       } else if (message?.type === "LOCK") {
+        invalidatePreparation();
         files = null;
         await closeClients(port, event.source.id);
       } else port.postMessage({ok:false, error:"Unknown message"});
@@ -540,6 +773,8 @@ async function downloadSkillProgram(retry) {
 // first. A new archive or a later scene load always revalidates the program.
 const skillPrograms = new WeakMap();
 async function skillProgram(bytes, preparing = false) {
+  const bundled = prepared.get(files)?.get("assets/skill-particles.js");
+  if (bundled) return new TextDecoder().decode(bundled.data);
   let entry = skillPrograms.get(bytes);
   if (!entry || entry.expires <= Date.now() || (!preparing && entry.used)) {
     entry = {download:downloadSkillProgram(), expires:Date.now() + skillProgramTimeout, used:false};
@@ -600,16 +835,9 @@ async function libraryResponse(request, path, head) {
     if (source.status !== 200 || Number(source.headers.get("Content-Length")) > limit) return unavailable(503);
     const bytes = new Uint8Array(await source.arrayBuffer());
     if (session !== files) return unavailable(401);
-    if (bytes.length <= 32 || bytes.length > limit || new TextDecoder().decode(bytes.subarray(0, 4)) !== "LVG1") {
-      return unavailable(503);
-    }
-    const data = await crypto.subtle.decrypt({
-      name:"AES-GCM", iv:bytes.subarray(4, 16), additionalData:new TextEncoder().encode(path), tagLength:128
-    }, key, bytes.subarray(16));
+    const item = await unsealResource(key,path,bytes);
     if (session !== files || controller.signal.aborted) return unavailable(401);
-    return response(data, 200, catalog ? "application/json; charset=utf-8" : "image/webp", head, {
-      "Cross-Origin-Resource-Policy":"same-origin"
-    });
+    return preparedResponse(request,item,head);
   } catch {
     return unavailable(session === files ? 503 : 401);
   } finally {
@@ -620,6 +848,8 @@ async function libraryResponse(request, path, head) {
 
 async function handle(request, path) {
   const head = request.method === "HEAD";
+  const available = prepared.get(files)?.get(path);
+  if (available) return preparedResponse(request,available,head);
   // Public bootstrap code and ciphertext can never be shadowed by archive data.
   if (bootstrap.has(path)) return fetch(request, {cache:"no-store"});
   // Legacy entry links still resolve through the gate, even in an active session.
@@ -708,6 +938,12 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
   const path = pathFor(url);
+  // Even range and image requests use the verified, session-local copies.
+  // Handle these before the legacy browser-native streaming paths below.
+  if (prepared.get(files)?.has(path)) {
+    event.respondWith(handle(request,path));
+    return;
+  }
   if (path === "assets/skill-view.css" && request.method === "GET" && request.destination === "style" &&
       url.pathname === base.pathname + path) {
     const scene = files?.get("assets/skills-lore-scene.js");

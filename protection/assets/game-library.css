@@ -367,3 +367,117 @@ html.gl-viewing, html.gl-viewing body {overflow:hidden!important;overscroll-beha
   #main #game-library, #main .gl-notice, #gl-detail {display:none!important}
   html.gl-viewing,html.gl-viewing body {overflow:visible!important}
 }
+
+/* The selected preview and the poster rail share a single, stable stage.
+   The same player follows the card into the top layer of the document. */
+#main #game-library[data-cinema] {background:#071322}
+#game-library .gl-inner {position:relative; z-index:1}
+:is(#game-library,#gl-detail) .gl-panorama {
+  position:absolute; inset:0 0 auto; height:min(100%,clamp(36rem,49vw,48rem));
+  overflow:hidden; isolation:isolate; pointer-events:none; user-select:none;
+  background:#071322; z-index:0;
+}
+:is(#game-library,#gl-detail) .gl-background,
+:is(#game-library,#gl-detail) .gl-background :is(.gl-still,.gl-film) {
+  display:block; position:absolute; inset:0; width:100%; height:100%; max-width:none;
+  object-fit:cover; object-position:50% 44%; margin:0; padding:0; border:none;
+}
+:is(#game-library,#gl-detail) .gl-film {opacity:0}
+:is(#game-library,#gl-detail) [data-playing] .gl-film {opacity:1}
+:is(#game-library,#gl-detail) .gl-panorama::after {
+  content:""; position:absolute; inset:0;
+  background:
+    linear-gradient(180deg,#020915ed 0%,#031020b8 15%,transparent 37%,#0713221a 52%,#071322e6 92%,#071322 100%),
+    linear-gradient(90deg,#031020e8 0%,#031020a3 32%,#03102018 75%);
+}
+#gl-detail .gl-panorama {position:fixed; inset:0; height:auto}
+#gl-detail .gl-panorama::after {background:linear-gradient(#0209108a,#020910b8)}
+#gl-detail .gl-sheet {z-index:1}
+#game-library .gl-feature {
+  position:relative; display:flex; align-items:end; justify-content:space-between;
+  min-height:clamp(18.5rem,23vw,22rem); gap:1rem; padding-block:2rem 2.4rem;
+  touch-action:pan-y pinch-zoom; user-select:none; -webkit-user-select:none;
+}
+#game-library .gl-featured {
+  flex:1; max-width:50rem; color:#fff;
+  text-shadow:0 2px 14px #000a,0 1px 4px #0006;
+}
+#game-library .gl-category {
+  display:block; font-size:clamp(.92rem,1.44vw,1.12rem); font-weight:580;
+  color:#c6efff; margin:0 0 .48rem; line-height:1.4;
+}
+#main #game-library .gl-feature-name {
+  margin:0; padding:0; text-align:start; text-transform:none; text-wrap:balance;
+  font:700 clamp(2.2rem,4.5vw,4.25rem)/1.1 var(--gl-sans);
+  letter-spacing:-.035em; color:inherit; max-width:100%; overflow-wrap:anywhere;
+}
+#game-library .gl-feature-name:lang(th) {line-height:1.3}
+#game-library .gl-actions, #game-library .gl-selector {
+  display:flex; align-items:center; gap:.68rem; flex-wrap:wrap;
+}
+#game-library .gl-selector {flex:none}
+#game-library .gl-actions {margin-top:1.35rem}
+#game-library .gl-origin {
+  position:absolute; inset-inline-start:0; bottom:.4rem; color:#dbedff;
+  font-size:.8rem; line-height:1.25; text-wrap:pretty;
+}
+#game-library .gl-inspect, :is(#game-library,#gl-detail) :is(.gl-toggle,.gl-shift) {
+  border-radius:999px; gap:.55rem; background:#06132099; color:#fff;
+  border:1px solid #ffffff68; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  height:2.875rem; min-width:2.875rem; text-shadow:none;
+}
+#game-library .gl-inspect {
+  min-height:2.875rem; height:auto; min-width:0; padding:.55rem 1.25rem;
+  background:#f6fbff; color:#061729; border-color:transparent; font-weight:690; line-height:1.3;
+}
+#game-library .gl-inspect svg {width:1.25rem; height:1.25rem}
+:is(#game-library,#gl-detail) .gl-toggle[data-icon=pause] svg {stroke-width:3}
+:is(#game-library,#gl-detail) .gl-toggle:disabled {cursor:default; opacity:.6}
+#gl-detail .gl-toggle {height:2.75rem;min-width:2.75rem;background:#ffffff08;border-color:var(--gl-rule)}
+@container detail (width < 33rem) {
+  #gl-detail .gl-top:has(.gl-toggle:not([hidden])) .gl-label {display:none}
+}
+@container shelf (width < 51rem) {
+  #game-library .gl-feature {min-height:18.5rem}
+  #game-library .gl-featured {max-width:38rem}
+}
+@container shelf (width < 32rem) {
+  #game-library .gl-feature {min-height:19rem; padding:3.25rem 0 2.45rem}
+  #game-library .gl-selector {position:absolute;bottom:2.45rem;right:0}
+  #game-library .gl-actions {padding-inline-end:6.45rem;margin-top:1.1rem}
+  #game-library .gl-selector, #game-library .gl-actions {gap:.45rem}
+  #game-library .gl-inspect, #game-library :is(.gl-toggle,.gl-shift) {
+    min-height:2.75rem;height:auto; min-width:2.75rem;
+  }
+  #game-library .gl-inspect {font-size:.92rem; padding:.45rem .88rem}
+  #main #game-library .gl-feature-name {font-size:clamp(1.8rem,8.7vw,2.52rem)}
+  #game-library .gl-category {font-size:.9rem}
+  #game-library .gl-origin {font-size:.72rem;bottom:.25rem}
+}
+@container shelf (width < 20rem) {
+  #game-library .gl-feature {flex-wrap:wrap; gap:.6rem}
+  #game-library .gl-inspect svg {display:none}
+  #game-library .gl-actions {padding-inline-end:0}
+  #game-library .gl-selector {position:static; margin-inline-start:auto}
+  #game-library .gl-featured {flex-basis:100%}
+  #game-library .gl-origin {position:static;display:block; margin-top:.6rem}
+}
+@media (max-width:42rem) {
+  #game-library .gl-panorama::after {
+    background:linear-gradient(180deg,#020915ed,#031020bb 22%,#03102018 41%,#0310207a 62%,#071322 100%),
+               linear-gradient(90deg,#03102088,transparent 96%);
+  }
+}
+@media (hover:hover) {
+  #game-library .gl-inspect:hover,
+  :is(#game-library,#gl-detail) :is(.gl-toggle,.gl-shift):enabled:hover {
+    background:var(--gl-ice); color:#07162a; border-color:var(--gl-ice);
+  }
+}
+@media (prefers-reduced-motion:no-preference) {
+  body:not(.motion-paused) :is(#game-library,#gl-detail) .gl-film {transition:opacity .32s ease-out}
+}
+@media (forced-colors:active) {
+  :is(#game-library,#gl-detail) .gl-panorama {visibility:hidden}
+  #game-library .gl-inspect, :is(#game-library,#gl-detail) :is(.gl-toggle,.gl-shift) {border:1px solid ButtonText}
+}
