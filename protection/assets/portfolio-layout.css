@@ -1515,7 +1515,12 @@
     & .showcase-controls { gap: 4px; padding-inline: 10px; }
     & .showcase-stage .showcase-link { margin-top: 14px; }
     & .project-entry--essay .project-image img { aspect-ratio: 1.67; }
-    & .project-entry .project-copy h2 { font-size: clamp(1.85rem, 7vw, 2.375rem); }
+    & .project-entry .project-copy h2 {
+      font-size: clamp(1.85rem, 7vw, 2.375rem);
+      /* The scroll animation starts 22px to the right. Allow for its
+         full travel even when the phone gutter is only 16px. */
+      max-width: calc(100% - max(0px, 22px - var(--folio-pad)));
+    }
     & .project-entry .project-copy :is(.button-line,.text-link,.folio-related) { font-size: .93rem; }
     & .project-entry .project-image { grid-column: 1 / -1; grid-row: 1; }
     & .project-entry .project-copy { grid-column: 1 / -1; grid-row: 2; }

@@ -159,7 +159,7 @@ const sessionResources = [
   ["assets/library/fdae1ebbde2311d2f629d56a.bin",51872,"547f2c940df74decdf0b8c29f3e275e566a58ceb694b7dd20256b04e65ecd2d2"],
   ["assets/library/fdfea8817607b1eb96ca82f8.bin",87100,"22bf5ab1332f3308abbe107ef62c7cb09cd64830a7e25008c9565d41591b41de"],
   ["assets/portfolio-finder.js",54157,"21ffd7b26e6a57a3d7a5d9c1b851cf66ce94d5383269665361ed78bbb880cd20"],
-  ["assets/portfolio-layout.css",122559,"d2987240a4fa67d099b7eb4be02c6012d78575f4b7fd25697f16b17da0630171"],
+  ["assets/portfolio-layout.css",122769,"429236a534cdf34c97d4d817493f26b08a82806ba001fd47f0621f47c741d91e"],
   ["assets/portfolio-layout.js",45426,"4a480e1aa5b9046932425de556a2d9389c5cc4cadc2b5c6907bed3bb4ffb91f1"],
   ["assets/portfolio-tools.css",33549,"6b4f810eae241ad1fbc7f5553cf2c33bdded749ee55bf213fbc1de54ce76fb96"],
   ["assets/portfolio-viewer.css",17067,"15c0ff54aeedcc9734e5a76c2910b1ec6a18a97236006fc5e34d665592e40c0d"],
