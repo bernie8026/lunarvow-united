@@ -730,4 +730,4 @@ self.addEventListener("fetch", event => {
   event.respondWith(path === null ? Promise.resolve(response("Not found", 404, "text/plain; charset=utf-8", request.method === "HEAD")) : handle(request, path));
 });
 
-// Publication: bdbc2bb87b1b782b91d86f6dd96563fb564db44211b731bacd36b95455eb73e7
+// Publication: 3bfb3db011ba77156feb67c7a74ce35dcbd9797fca2a350fde85022047794738
