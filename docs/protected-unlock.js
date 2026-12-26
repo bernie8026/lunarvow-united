@@ -134,6 +134,10 @@
     sessionEnded = marker?.reason === 'ended' && marker.path === location.pathname &&
       Number.isFinite(marker.time) && age >= 0 && age <= 300000;
   } catch { try { sessionStorage.removeItem('portfolio-protected-ended'); } catch {} }
+  // A plain About link previously shared as the site address should start a
+  // fresh visit at Home. Keep deliberate section links, in-site navigation
+  // and automatic session recovery on the requested page.
+  const resumeChapter = sessionEnded;
   let language = new URL(location.href).searchParams.get("lang");
   if (!Object.hasOwn(dictionary,language)) { try { language=localStorage.getItem('bernie-portfolio-language'); } catch {} }
   if (!Object.hasOwn(dictionary,language)) language = "zh-HK";
@@ -301,6 +305,12 @@
     let path;
     try {path=decodeURIComponent(location.pathname.slice(base.pathname.length));}catch{path="";}
     if(!path||path.endsWith("/"))path+="index.html";
+    if (path === 'about.html' && !resumeChapter && !location.hash &&
+        [...new URLSearchParams(location.search).keys()].every(name => name === 'lang')) {
+      const home = new URL(base);
+      home.search = location.search;
+      return home.href;
+    }
     const target=paths.has(path)?new URL(location.href):new URL("index.html"+location.search+location.hash,base);
     return target.href;
   }
@@ -758,6 +768,308 @@
     }, { once: true });
     registration.update().catch(() => {});
   }
+  // Temporary, explicit owner operation. The normal reader path is unmodified.
+  // A private, pre-approved input is required even to start this separate check.
+  if (location.pathname === base.pathname+'unlock.html' &&
+      location.hash === '#prepare-library-26dec' && location.origin === 'https://bernie8026.github.io') {
+    prepareOwnerUpdate();
+    return;
+  }
+
+  function prepareOwnerUpdate() {
+    const pin = Object.freeze({"id":"9be084c3-5a92-4e20-9bec-35977c4acb70","base":"kYTRndywwAjl6RQzGKzxMW2Rku899QIMwxT8hCRKjlE=","draft":"D4t4gJmzL7ZAJUSwjIfANNi5fequmqDLLv2C5LjWVU4=","sender":"iET5/WCo3ar9jV/kqU8rt8kASJTqee3HHIdjuH5Dq8o=","expires":1798382700000});
+    const host = window.opener;
+    let draft, channel, running = false, generation = 0, done = false, challengeId;
+    document.documentElement.lang = 'zh-HK';
+    document.title = '啟用加密遊戲圖庫 · Lunar Vow United';
+    document.getElementById('industrial-gate')?.remove();
+    document.body.removeAttribute('data-protected-gate');
+    const style = document.createElement('style');
+    style.textContent = ":root{color-scheme:light dark;font:100%/1.65 system-ui,'PingFang HK','Noto Sans CJK TC',sans-serif;background:#f6f6f3;color:#222427}\n*{box-sizing:border-box}\n[hidden]{display:none!important}\nbody{margin:0;padding:clamp(2rem,10vh,9rem) 0 3rem}\n#owner-release{max-width:35rem;margin:auto;padding:0 clamp(1.25rem,5vw,2rem);overflow-wrap:anywhere}\n.brand{font-size:.76rem;color:#9d1331;font-weight:780;letter-spacing:.135em;padding-bottom:1.15rem;border-bottom:1px solid #84858670}\nh1{font-size:clamp(1.8rem,6vw,2.5rem);letter-spacing:-.035em;line-height:1.2;margin:1.4rem 0}\np{margin:.75rem 0}\np,details,.back{color:#505357}\n[role=status]{margin:1.5rem 0 1rem;padding:1rem 1.15rem;background:#e8e8e4;border-left:.2rem solid #9d1331;font-weight:600;border-radius:0 .45rem .45rem 0}\nbutton,#release-save{display:block;text-align:center;font:inherit;font-weight:700;cursor:pointer;border:0;border-radius:.6rem;padding:.85rem 1rem;width:100%;color:#fff;background:#a21030;text-decoration:none;margin:1rem 0}\nbutton:hover,#release-save:hover{background:#830a26}\n:focus-visible{outline:3px solid #427ac4;outline-offset:4px}\nsummary,.back,label,input{display:block;min-height:44px;padding:.55rem 0}\nsummary{cursor:pointer;text-decoration:underline}\ninput{font:inherit;max-width:100%}\n.back{font-size:.9rem;margin-top:1.2rem}\n@media(prefers-color-scheme:dark){:root{background:#151619;color:#f7f7f8}p,details,.back{color:#c4c5cb}.brand{color:#ff8ea2}[role=status]{background:#24262a;border-left-color:#f26d86}button,#release-save{background:#b92144}}\n";
+    document.head.append(style);
+    const main = document.createElement('main');
+    main.id = 'owner-release';
+    function element(name, text, parent=main) {
+      const el = document.createElement(name);
+      el.textContent = text;
+      parent.append(el);
+      return el;
+    }
+    element('div','LUNAR VOW UNITED').className = 'brand';
+    element('h1','啟用加密遊戲圖庫');
+    element('p','通過人機驗證後，瀏覽器會將圖庫專用嘅加密設定加入原有網站，再重新加密及核對。所有舊頁面會原樣保留。');
+    const notice=element('p','只會將加密檔同核對碼傳返私人工作區。原站金鑰唔會傳出，亦毋須登入 Steam。');
+    const message=element('div','等候今次嘅更新資料。');
+    message.id='release-status';
+    message.setAttribute('role','status');
+    const checkBox=element('div','');
+    checkBox.id='release-check';
+    const start=element('button','驗證並加密');
+    start.type='button';
+    start.id='release-start';
+    start.hidden=true;
+    const manual=element('details','');
+    element('summary','由檔案載入更新',manual);
+    const label=element('label','只可使用今次嘅 LunarVow-Gallery-Setup.json。請勿選取網站設定或金鑰。',manual);
+    const input=element('input','',label);
+    input.type='file';
+    input.accept='.json,application/json';
+    const download=element('a','儲存加密檔');
+    download.hidden=true;
+    download.id='release-save';
+    const stay=element('a','返回正式網站');
+    stay.className='back';
+    stay.href=base.href;
+    stay.target='_self';
+    document.body.replaceChildren(main);
+    function show(text){ message.textContent = text; }
+    function stop(text){ show(text); start.hidden=manual.hidden=true; }
+    if (top!==window || authOrigin!=='https://lunarvow-access.bernie-lunarvow.workers.dev' || !window.isSecureContext ||
+        !window.crypto?.subtle || !window.DecompressionStream || !window.CompressionStream)
+      return stop('請用最新版本嘅 Safari、Chrome 或 Firefox，喺獨立分頁打開。');
+    if (Date.now() >= pin.expires) return stop('今次更新連結已過期。');
+    const sha = async text => btoa(String.fromCharCode(...new Uint8Array(
+      await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))));
+    async function accept(value, port) {
+      if (draft || typeof value!=='string' || value.length>150000 ||
+          await sha(value) !== pin.draft || draft || Date.now()>=pin.expires) return false;
+      draft=value;
+      channel=port;
+      window.removeEventListener('message', connect);
+      input.value='';
+      manual.hidden=true;
+      if (!channel) notice.textContent='金鑰留喺瀏覽器。完成後請將加密檔傳返私人工作區，方便核對同發佈。';
+      show('已核對今次更新檔。請按下面嘅按鈕開始。');
+      start.hidden=false;
+      return true;
+    }
+    async function connect(event) {
+      if (!host || event.source!==host || event.data!=='lvu-owner:hello' ||
+          !event.isTrusted || draft || !event.origin.startsWith('https://') ||
+          await sha(event.origin) !== pin.sender || draft) return;
+      const port = new MessageChannel();
+      port.port1.onmessage = async e=>{
+        if (await accept(e.data,port.port1)) port.port1.postMessage('lvu-owner:accepted');
+        else port.port1.close();
+      };
+      host.postMessage('lvu-owner:ready',event.origin,[port.port2]);
+      window.removeEventListener('message',connect);
+    }
+    if (host) window.addEventListener('message',connect);
+    else manual.open=true;
+    input.addEventListener('change',async () => {
+      const f=input.files[0];
+      try {
+        if (f && f.size<=150000 && await accept(await f.text(),null)) return;
+      } catch {}
+      input.value='';
+      if (!draft) show('檔案唔符合今次更新。請重新揀選 LunarVow-Gallery-Setup.json。');
+    });
+    function retryCheck(version, text) {
+      if(done || version!==generation) return;
+      ++generation;
+      running=false;
+      if (challengeId!==undefined) {
+        try {window.turnstile.remove(challengeId);} catch {}
+        challengeId=undefined;
+      }
+      checkBox.replaceChildren();
+      show(text);
+      start.textContent='重新驗證';
+      start.hidden=false;
+    }
+    function deliver(receipt) {
+      done=true;
+      draft=null;
+      const uri=URL.createObjectURL(new Blob([receipt],{type:'application/json'}));
+      window.addEventListener('pagehide',()=>URL.revokeObjectURL(uri),{once:true});
+      download.download='LunarVow-Gallery-Sealed.json';
+      download.href=uri;
+      const backup=()=>{
+        download.hidden=false;
+        show('已完成加密同回讀。請儲存 LunarVow-Gallery-Sealed.json，再將呢份加密檔傳返對話。');
+      };
+      if (!channel) return backup();
+      show('已回讀核對，正將加密檔傳返私人工作區…');
+      const timer=setTimeout(backup,18000);
+      channel.onmessage=e=>{
+        if (!['lvu-owner:received','lvu-owner:failed'].includes(e.data)) return;
+        clearTimeout(timer);
+        channel.close();
+        if (e.data==='lvu-owner:received') {
+          download.hidden=true;
+          show('加密檔已送達私人工作區。可以關閉呢個分頁，返去對話。');
+        } else backup();
+      };
+      channel.postMessage(receipt);
+    }
+    async function seal(token,version) {
+      if (version!==generation || done || !running) return;
+      ++generation;
+      const op=generation;
+      checkBox.hidden=true;
+      try {
+        if (typeof token!=='string' || !token || token.length>2048) throw Error('verification');
+        show('正在核對人機驗證結果…');
+        const permission=await accessRequest({token,archiveId:pin.id});
+        if (permission.archiveId!==pin.id) throw Error('stale');
+        const raw=bytes(permission.key);
+        permission.key='';
+        let key;
+        try {
+          if (raw.length!==32) throw Error('format');
+          key=await crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['decrypt','encrypt']);
+        } finally { raw.fill(0); }
+        show('正在下載同核對現有加密檔…');
+        const result=await fetch(new URL('protected-site.json',base),{
+          credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(60000)
+        });
+        if (!result.ok) throw Error('network');
+        const envelopeText=await result.text();
+        show('正在更新、加密同回讀核對，請保持分頁開啟。');
+        const sealed=await createPublication({pin,draft,envelopeText,key});
+        deliver(sealed);
+      } catch (error) {
+        if (['stale','layout','draft','expired','format','roundtrip'].includes(error.message)) {
+          return stop('今次更新未能通過檢查，原站維持不變。請將呢個代號話我知　'+error.message);
+        }
+        retryCheck(op,error.accessCode==='rate_limited' ? '嘗試次數過多，請等一分鐘再試。' :
+          '驗證或加密未完成。原站維持不變，請再試。');
+      }
+    }
+    start.addEventListener('click',async e=>{
+      if (!e.isTrusted || !draft || running || done) return;
+      if (Date.now()>=pin.expires) return stop('今次更新連結已過期。');
+      running=true;
+      const version=++generation;
+      start.hidden=true;
+      show('請完成 Cloudflare 人機驗證。');
+      try {
+        const settings=await accessRequest();
+        if (settings.archiveId!==pin.id || settings.action!=='portfolio_open' ||
+            !/^[A-Za-z0-9_-]{16,128}$/.test(settings.sitekey || '') || 'key' in settings)
+          return stop('驗證服務同現有版本唔一致，已停止。');
+        await loadTurnstile();
+        checkBox.hidden=false;
+        const failed=()=>{retryCheck(version,'驗證未完成，請重新試一次。');return true;};
+        challengeId=window.turnstile.render(checkBox,{
+          sitekey:settings.sitekey,action:settings.action,cData:settings.archiveId,
+          size:checkBox.clientWidth<300?'compact':'flexible',theme:'auto',language:'zh-TW',
+          'response-field':false,retry:'never','refresh-expired':'manual','refresh-timeout':'manual',
+          callback:value=>seal(value,version),'error-callback':failed,
+          'expired-callback':failed,'timeout-callback':failed,
+        });
+      } catch {retryCheck(version,'未能載入驗證服務，請檢查網絡再試。');}
+    });
+    window.addEventListener('pagehide',()=>{
+      draft=null;
+      ++generation;
+      channel?.close();
+      window.removeEventListener('message',connect);
+    },{once:true});
+    window.addEventListener('pageshow',e=>{if(e.persisted) location.reload();});
+
+    // Exact, version-bound transformation. Inputs are data only. Never render the archive
+    // here or send plaintext, verification responses, or an archive key to another page.
+    async function createPublication({pin, draft, envelopeText, key}) {
+      const utf8 = new TextEncoder();
+      const decoder = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true});
+      const cipher = 'AES-256-GCM';
+      const algorithm = {name:'AES-GCM', tagLength:128};
+      const fail = code => {throw new Error(code);};
+      const check = (ok, code='format') => {if (!ok) fail(code);};
+      function encode(bytes) {
+        if (bytes.toBase64) return bytes.toBase64();
+        let out = '';
+        for (let i=0; i<bytes.length; i+=16383)
+          out += btoa(String.fromCharCode(...bytes.subarray(i,i+16383)));
+        return out;
+      }
+      function decode(s) {
+        check(typeof s === 'string' && s.length%4 === 0 && /^[a-zA-Z0-9+/]*={0,2}$/.test(s));
+        if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s);
+        const str = atob(s), out = new Uint8Array(str.length);
+        for (let i=0; i<out.length; i++) out[i] = str.charCodeAt(i);
+        return out;
+      }
+      async function digest(s) {
+        return encode(new Uint8Array(await crypto.subtle.digest('SHA-256',utf8.encode(s))));
+      }
+      async function codec(bytes, Type) {
+        const stream = new Blob([bytes]).stream().pipeThrough(new Type('gzip'));
+        return new Uint8Array(await new Response(stream).arrayBuffer());
+      }
+      check(Date.now() < pin.expires, 'expired');
+      check(await digest(draft) === pin.draft, 'draft');
+      check(await digest(envelopeText) === pin.base, 'stale');
+      const p = JSON.parse(draft), original = JSON.parse(envelopeText);
+      check(p.version === 1 && p.base === pin.base && p.asset === 'assets/library-access.bin' &&
+        typeof p.material === 'string' && decode(p.material).byteLength === 32 && p.receipt !== p.material,'draft');
+      check(original.version === 2 && original.cipher === cipher && original.compression === 'gzip' &&
+        original.archiveId === pin.id && decode(original.iv).length === 12, 'stale');
+      check(key.type === 'secret' && !key.extractable && key.algorithm.length === 256 && key.algorithm.name === 'AES-GCM');
+      const packed = new Uint8Array(await crypto.subtle.decrypt({...algorithm,iv:decode(original.iv)},key,decode(original.ciphertext)));
+      let archive;
+      try {
+        const bytes = await codec(packed,DecompressionStream);
+        try { archive=JSON.parse(decoder.decode(bytes)); } finally { bytes.fill(0); }
+      } finally { packed.fill(0); }
+      const files = archive.files;
+      check(archive.version === 1 && Array.isArray(files) && files.length>0 && files.length<4096);
+      const paths = new Set();
+      let size = 0;
+      for (const file of files) {
+        check(typeof file.path === 'string' && /^(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+$/.test(file.path) &&
+          !file.path.split('/').some(part=>part==='.'||part==='..') && !paths.has(file.path) &&
+          file.path.toLowerCase() !== p.asset && typeof file.type === 'string' && !/[\r\n]/.test(file.type) &&
+          typeof file.data === 'string' && file.data.length%4===0 && /^[A-Za-z0-9+/]*={0,2}$/.test(file.data));
+        paths.add(file.path);
+        size += file.data.length*3/4;
+      }
+      const about = files.find(f=>f.path === 'about.html');
+      check(paths.has('index.html') && /^text\/html(?:;|$)/i.test(about?.type), 'layout');
+      const source = decode(about.data);
+      try {
+        const html = decoder.decode(source);
+        check(html.includes('data-profile-now=') && html.includes('class="now-shelf"') &&
+              html.includes('class="now-play"') && paths.has('assets/profile-now.css'), 'layout');
+      } finally { source.fill(0); }
+      check(size+32 <= 64000000);
+      const next = {...archive,files:[...files,{path:p.asset,type:'application/octet-stream',data:p.material}]};
+      const serialized = JSON.stringify(next);
+      const raw = utf8.encode(serialized);
+      let compressed;
+      try { compressed = await codec(raw,CompressionStream); } finally { raw.fill(0); }
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      check(encode(iv) !== original.iv);
+      const parameters = {...algorithm,iv};
+      let sealed;
+      try { sealed = new Uint8Array(await crypto.subtle.encrypt(parameters,key,compressed)); }
+      finally { compressed.fill(0); }
+      const envelope = {version:2,cipher,archiveId:pin.id,iv:encode(iv),compression:'gzip',ciphertext:encode(sealed)};
+      const publication = JSON.stringify(envelope)+'\n';
+      const again = JSON.parse(publication);
+      const test = new Uint8Array(await crypto.subtle.decrypt({...algorithm,iv:decode(again.iv)},key,decode(again.ciphertext)));
+      try {
+        const bytes = await codec(test,DecompressionStream);
+        try { check(decoder.decode(bytes) === serialized,'roundtrip'); }
+        finally { bytes.fill(0); }
+      } finally { test.fill(0); }
+      check(next.files.length === files.length+1 && files.every((file,i) => file===next.files[i]) &&
+        next.files[files.length].data===p.material, 'roundtrip');
+      check(Date.now() < pin.expires,'expired');
+      // A receipt uses an independent, random value from the private input, never
+      // the portfolio key. It lets the owner validate a returned file offline.
+      const nonce=decode(p.receipt);
+      check(nonce.length===32,'draft');
+      let receiptKey;
+      try { receiptKey=await crypto.subtle.importKey('raw',nonce,{name:'HMAC',hash:'SHA-256'},false,['sign']); }
+      finally { nonce.fill(0); }
+      const signature=encode(new Uint8Array(await crypto.subtle.sign('HMAC',receiptKey,utf8.encode(publication))));
+      return JSON.stringify({publication:envelope,signature})+'\n';
+    }
+  }
+
   if (!navigator.serviceWorker?.controller) displayArtwork(true);
 
   async function initialise() {

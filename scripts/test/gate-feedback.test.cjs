@@ -181,6 +181,27 @@ test('all published routes show the same verification panel and no credential UI
   for (const page of pages) assert(fs.readFileSync(path.join(docs, page), 'utf8') === template, page);
 });
 
+test('a fresh visit from a plain About URL starts on Home and retains the language', async () => {
+  for (const language of ['zh-HK','en']) {
+    const view = await gate({page:'about.html', language, hash:''});
+    view.complete();
+    await until(() => view.navigations.length);
+    assert.deepEqual(view.navigations,[base + '?lang=' + language]);
+  }
+});
+
+test('About section links, rechecks and internal chapter visits stay on About', async () => {
+  const about = encryptArchive({version:1, files:['about.html','index.html'].map(name =>
+    ({path:name,type:'text/html',data:Buffer.from('Synthetic '+name).toString('base64')}))},config);
+  for (const o of [{hash:'#my-story'}, {hash:'&from=chapter'}, {hash:'',unlocked:true},
+      {hash:'',sessionMarker:{reason:'ended',time:Date.now(),path:'/lunarvow-united/about.html'}}]) {
+    const view = await gate({page:'about.html',archive:()=>response(200,about),...o});
+    if (!o.unlocked) view.complete();
+    await until(() => view.navigations.length);
+    assert.deepEqual(view.navigations,[base+'about.html?lang=en'+o.hash]);
+  }
+});
+
 test('verification alone opens the requested encrypted page, preserving query strings and fragments', async () => {
   for (const page of ['', 'skills.html', 'lunarvow/', 'unlock.html', 'not-present.html']) {
     const view = await gate({ page });
