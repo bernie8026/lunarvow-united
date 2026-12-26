@@ -30,6 +30,7 @@ const mediaTypes = {
   mp4:"video/mp4", jpg:"image/jpeg", webp:"image/webp", bin:"application/octet-stream"
 };
 let preparing = null, sessionGeneration = 0;
+let blockReceiver = null;
 const allBytes = sessionResources.reduce((sum, item) => sum + item[1], 0);
 function invalidatePreparation() {
   sessionGeneration++;
@@ -454,6 +455,153 @@ async function closeClients(port, requester) {
   }
 }
 
+// Keep the window's large, authenticated gzip out of a single structured
+// clone. Only one block may be outstanding. An acknowledgement can be lost,
+// so accept the preceding offset again without appending its contents twice.
+const blockSize = 48 * 1024;
+function receiveBundle(message, port, id, signal, replacePort) {
+  const size = message.size;
+  if (!Number.isSafeInteger(size) || size < 18 || size > 30000000 || signal.aborted) {
+    throw new Error("Invalid bundle");
+  }
+  const packed = new Uint8Array(size);
+  const ticket = crypto.randomUUID();
+  let timer, offset = 0;
+  return new Promise((resolve,reject) => {
+    function finish(error) {
+      clearTimeout(timer);
+      signal.removeEventListener("abort",cancel);
+      if (blockReceiver?.ticket === ticket) blockReceiver = null;
+      port.onmessage = port.onmessageerror = null;
+      if (error) { packed.fill(0); reject(error); }
+      else resolve(packed);
+    }
+    function cancel() { finish(new Error("Bundle cancelled")); }
+    function ask() {
+      try { port.postMessage({type:"ARCHIVE_NEXT",ticket,offset}); }
+      catch { cancel(); }
+    }
+    function reset() {
+      clearTimeout(timer);
+      timer = setTimeout(cancel,12000);
+      ask();
+    }
+    const listen = e => e.data === "CANCEL" ? cancel() : append(e.data);
+    function append(data, replacement) {
+      if (data?.type !== "ARCHIVE_BLOCK" || data.ticket !== ticket || signal.aborted) return;
+      if (replacement) {
+        // The window may have lost the reply path as well as the block.
+        // A delayed retransmission must not take over a later exchange.
+        if (data.offset !== offset && !(offset > 0 && data.offset === offset-blockSize)) {
+          replacement.close();
+          return;
+        }
+        port.onmessage = null;
+        port.close();
+        port = replacement;
+        replacePort(port);
+        port.onmessage = listen;
+      }
+      // A delayed binary message can turn up after the text retry and
+      // several later blocks. Never let a stale copy cancel the new work.
+      if (Number.isSafeInteger(data.offset) && data.offset >= 0 && data.offset < offset &&
+          data.offset % blockSize === 0) {
+        if (data.offset === offset - blockSize) ask();
+        return;
+      }
+      if (data.offset !== offset) return cancel();
+      const length = Math.min(blockSize,size - offset);
+      try {
+        if (typeof data.block === "string") {
+          if (data.block.length !== 4 * Math.ceil(length/3)) return cancel();
+          const binary = atob(data.block);
+          if (binary.length !== length) return cancel();
+          for (let i=0; i<length; i++) packed[offset+i] = binary.charCodeAt(i);
+        } else {
+          if (!(data.block instanceof ArrayBuffer) || data.block.byteLength !== length) return cancel();
+          const block = new Uint8Array(data.block);
+          packed.set(block,offset);
+          block.fill(0);
+        }
+        offset += length;
+        if (offset === size) finish();
+        else reset();
+      } catch { cancel(); }
+    }
+    // If an engine drops binary port messages, the same window can send
+    // the same block as text to the same live worker. Never route via HTTP.
+    blockReceiver = {ticket,id,append};
+    signal.addEventListener("abort",cancel,{once:true});
+    port.onmessage = listen;
+    // A failed clone is silent on some engines. The sender retries that
+    // block through the alternate transport after a short acknowledgement gap.
+    reset();
+  });
+}
+
+// Import the optional gallery key here, in the only context which uses it.
+// The entrance never needs to clone a CryptoKey across processes. No archive
+// entry is served until the whole bundle and all resources have been checked.
+async function unpackBundle(packed, signal) {
+  const parts = [], decoder = new TextDecoder("utf-8",{fatal:true});
+  let length = 0, archive;
+  try {
+    const stream = new Response(packed).body.pipeThrough(new DecompressionStream("gzip"));
+    const reader = stream.getReader();
+    try {
+      for (;;) {
+        const {done,value} = await reader.read();
+        if (done) break;
+        length += value.byteLength;
+        if (signal.aborted || length > 96000000) {
+          reader.cancel().catch(()=>{});
+          throw new Error("Invalid bundle size");
+        }
+        parts.push(decoder.decode(value,{stream:true}));
+        value.fill(0);
+      }
+      parts.push(decoder.decode());
+    } finally { reader.releaseLock(); }
+    archive = JSON.parse(parts.join(""));
+  } finally {
+    packed.fill(0);
+    parts.length = 0;
+  }
+  if (archive?.version !== 1 || !Array.isArray(archive.files) || archive.files.length > 4096) {
+    throw new Error("Invalid archive");
+  }
+  const next = new Map();
+  let size = 0;
+  for (const entry of archive.files) {
+    const {path,type,data} = entry;
+    if (signal.aborted || !validPath(path) || !/^[A-Za-z0-9_./-]+$/.test(path) || next.has(path) ||
+        typeof type !== "string" || !type || type.length > 160 || /[\r\n]/.test(type) ||
+        typeof data !== "string" || data.length > 40000000 || /[ \t\n\f\r]/.test(data)) {
+      throw new Error("Invalid archive entry");
+    }
+    let bytes;
+    if (typeof Uint8Array.fromBase64 === "function") bytes = Uint8Array.fromBase64(data);
+    else {
+      const decoded = atob(data);
+      bytes = new Uint8Array(decoded.length);
+      for (let i=0; i<decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
+    }
+    entry.data = "";
+    size += bytes.byteLength;
+    if (size > 64000000) throw new Error("Archive too large");
+    if (path === "assets/library-access.bin") {
+      try {
+        if (bytes.length !== 32 || type !== "application/octet-stream" || libraryKeys.has(next)) {
+          throw new Error("Invalid gallery entry");
+        }
+        libraryKeys.set(next,await crypto.subtle.importKey("raw",bytes,{name:"AES-GCM"},false,["decrypt"]));
+      } finally { bytes.fill(0); }
+    } else next.set(path,{type,data:bytes.buffer});
+  }
+  if (!next.has("index.html") || signal.aborted) throw new Error("Incomplete archive");
+  return next;
+}
+
 // Confirm that this worker is listening before the entrance transfers
 // ownership of its buffers. A late response cannot survive a session change.
 function acceptArchive(port) {
@@ -475,11 +623,18 @@ function acceptArchive(port) {
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
-  const port = event.ports?.[0];
+  let port = event.ports?.[0];
+  if (event.data?.type === "ARCHIVE_BLOCK") {
+    if (blockReceiver && event.source?.id === blockReceiver.id && (!event.origin || event.origin === base.origin) &&
+        event.data.ticket === blockReceiver.ticket) blockReceiver.append(event.data,port);
+    else port?.close();
+    return;
+  }
   if (!port) {
     if (event.data?.type === "CHAPTER") noteChapter(event);
     return;
   }
+  const receivedGeneration = sessionGeneration;
   event.waitUntil((async () => {
     try {
       if (!await trustedSource(event)) { port.postMessage({ok:false, error:"Untrusted client"}); return; }
@@ -490,7 +645,31 @@ self.addEventListener("message", event => {
         if (generation !== sessionGeneration) throw new Error("Session changed");
       }
       if (message?.type === "STATE") {
-        port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true, siteBytes:allBytes, preloadPort:1});
+        port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true, siteBytes:allBytes, preloadPort:1,
+          archiveBlocks:typeof DecompressionStream === "function" ? 1 : 0});
+      }
+      else if (message?.type === "OPEN_BUNDLE") {
+        if (receivedGeneration !== sessionGeneration || message.preload !== 1 || !allBytes ||
+            typeof DecompressionStream !== "function") throw new Error("Unexpected handoff");
+        invalidatePreparation();
+        const controller = preparing = new AbortController();
+        const {signal} = controller;
+        try {
+          const packed = await receiveBundle(message,port,event.source.id,signal,nextPort=>{port=nextPort;});
+          port.onmessage = e => { if (e.data === "CANCEL") controller.abort(); };
+          port.postMessage({type:"ARCHIVE_RECEIVED"});
+          const next = await unpackBundle(packed,signal);
+          if (signal.aborted || preparing !== controller) throw new Error("Session ended");
+          await prepareSession(next,port,controller,event.source.id);
+          if (signal.aborted || preparing !== controller) throw new Error("Session ended");
+          singleArrival(next);
+          chapters.clear();
+          files = next;
+          port.postMessage({ok:true,prepared:true,hasPage:next.has(message.page)});
+        } finally {
+          port.onmessage = null;
+          if (preparing === controller) preparing = null;
+        }
       }
       else if (message?.type === "UNLOCK") {
         const next = receiveFiles(message.files);

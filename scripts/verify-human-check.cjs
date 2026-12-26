@@ -183,6 +183,28 @@ async function runCase(width, requested, expected, height=844) {
       assert(await page.evaluate(() => scrollY > 64), 'the entrance is scrolled before verification');
     }
     assert.equal(transfers.length,first,'post-check resources stay behind verification');
+    // Reproduce a silent dropped message between a window and a worker.
+    // Only transport metadata leaves the test page, never the blocks.
+    const packets = [];
+    if (width === 390) {
+      await page.exposeFunction('recordPacket',(kind,offset,length)=>packets.push({kind,offset,length}));
+      await page.evaluate(() => {
+        const post = MessagePort.prototype.postMessage;
+        MessagePort.prototype.postMessage = function(data,...args) {
+          if (data?.type === 'ARCHIVE_BLOCK') {
+            window.recordPacket('binary',data.offset,data.block.byteLength);
+            if (data.offset > 0) return;
+          }
+          return post.call(this,data,...args);
+        };
+        const direct = ServiceWorker.prototype.postMessage;
+        ServiceWorker.prototype.postMessage = function(data,...args) {
+          if (data?.type === 'ARCHIVE_BLOCK') window.recordPacket('text',data.offset,atob(data.block).length);
+          if (data?.type === 'UNLOCK') throw new Error('Unexpected legacy handoff');
+          return direct.call(this,data,...args);
+        };
+      });
+    }
     await challenge.click();
     if (stallWorker) {
       page.setDefaultTimeout(18000);
@@ -211,6 +233,12 @@ async function runCase(width, requested, expected, height=844) {
       assert.equal(transfers.length-first,expectedResources.length,'each resource prepared once');
     }
     const initial = transfers.slice(first);
+    if (width === 390) {
+      assert.deepEqual(packets.slice(0,3).map(p=>p.kind),['binary','binary','text']);
+      assert.equal(packets[2].offset,packets[1].offset,'only the missing block is retried');
+      assert(packets.every(p=>p.length > 0 && p.length <= 48*1024));
+      assert(packets.slice(2).every((p,i)=>p.kind==='text' && p.offset===(i+1)*48*1024));
+    }
     assert(initial.every(r=>r.versioned));
     assert.deepEqual(new Set(initial.map(r=>r.relative)),new Set(expectedResources));
     const preparedCount = transfers.length;

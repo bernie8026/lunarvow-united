@@ -31,7 +31,7 @@ async function until(pred) {
 // are synthetic. AES-GCM, gzip decompression and path selection are real.
 async function gate({ language = 'en', page = 'skills.html', hash = '#detail', sessionMarker, unlocked = false,
   getSettings, verify, archive, loadError = false, supported = true, width = 320,
-  stallRegistration = false, pendingActivation = false, artwork, siteBytes = 0 } = {}) {
+  stallRegistration = false, pendingActivation = false, artwork, siteBytes = 0, archiveBlocks = 0 } = {}) {
   function element(extra = {}) {
     return {
       hidden: true, textContent: '', dataset: {}, attributes: {}, handlers: {}, clientWidth: width,
@@ -69,7 +69,7 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
     scriptURL: base + 'protected-worker.js',
     postMessage(message, [port]) {
       messages.push(message);
-      port.postMessage({ ok: true, unlocked, gateArtwork:artwork === 'current', siteBytes, preloadPort:1 });
+      port.postMessage({ ok: true, unlocked, gateArtwork:artwork === 'current', siteBytes, preloadPort:1, archiveBlocks });
     },
   });
   const registration = Object.assign(new EventTarget(), {
@@ -390,7 +390,7 @@ test('a returning locked preload worker finishes its update before a fresh chall
   };
   previous.postMessage = (message,[port]) => {
     assert.equal(message.type,'STATE');
-    port.postMessage({ok:true,unlocked:false,siteBytes:36617412});
+    port.postMessage({ok:true,unlocked:false,siteBytes:36617412,preloadPort:1});
   };
   view.registration.active = previous;
   view.registration.installing = null;
@@ -760,6 +760,91 @@ test('a stalled preload reports a reconnect, resumes once when online and opens 
   await until(() => view.navigations.length);
   assert.equal(view.elements['gate-loading-amount'].textContent,'100%');
   assert.equal(view.requests.filter(r=>r.method==='POST').length,1);
+});
+
+test('a lost archive block keeps the same receipt, grant and page and needs a complete reply', async () => {
+  const view = await gate({siteBytes:17600,archiveBlocks:1,language:'zh-HK'});
+  // Use real structured cloning so clearing the sender's scratch buffer
+  // cannot affect what the receiver sees.
+  view.context.MessageChannel = MessageChannel;
+  const timers = [], packets = [];
+  const ticket = 'd36bb3fc-d964-4adf-a540-f63ec4c07e47';
+  const schedule = view.context.setTimeout;
+  view.context.setTimeout = (fn,ms) => {
+    if (ms === 1800) { timers.push(fn); return; }
+    return schedule(fn,ms);
+  };
+  let connection;
+  view.registration.active.postMessage = (message,ports=[]) => {
+    if (message.type === 'ARCHIVE_BLOCK') {
+      packets.push(message);
+      assert.equal(ports.length,1);
+      assert.notEqual(ports[0],connection);
+      connection.close();
+      connection = ports[0];
+      return;
+    }
+    assert.equal(message.type,'OPEN_BUNDLE');
+    assert.deepEqual(Object.keys(message).sort(),['page','preload','size','type','windowRetry']);
+    assert.equal(message.page,'skills.html');
+    assert.equal(ports.length,1);
+    connection = ports[0];
+    connection.onmessage = e => packets.push(e.data);
+    connection.postMessage({type:'ARCHIVE_NEXT',ticket,offset:0});
+  };
+  view.complete();
+  await until(()=>packets.length===1);
+  assert.equal(view.elements['gate-file-count'].textContent,'傳送 1 / 1');
+  assert.equal(packets[0].type,'ARCHIVE_BLOCK');
+  assert(packets[0].block instanceof ArrayBuffer);
+  assert.equal(packets[0].ticket,ticket);
+  timers[0]();
+  await until(()=>packets.length===2);
+  assert.equal(packets[1].ticket,ticket);
+  assert.equal(packets[1].offset,0);
+  assert.equal(typeof packets[1].block,'string');
+  assert(Buffer.from(packets[0].block).equals(Buffer.from(packets[1].block,'base64')));
+  connection.postMessage({type:'ARCHIVE_RECEIVED'});
+  connection.postMessage({type:'SITE_PROGRESS',loaded:0,total:17600,items:174,count:0});
+  await until(()=>view.phase()==='gathering');
+  assert.equal(view.elements['gate-file-count'].textContent,'檔案 0 / 174');
+  assert.deepEqual(view.navigations,[]);
+  connection.postMessage({ok:true,prepared:true,hasPage:true});
+  await until(()=>view.navigations.length===1);
+  assert.deepEqual(view.navigations,[base+'skills.html?lang=zh-HK#detail']);
+  assert.deepEqual(view.requests.map(r=>r.method ?? 'GET'),['GET','POST','GET']);
+  assert.equal(view.storage.size,0);
+  assert.equal(view.elements['gate-loading-amount'].textContent,'100%');
+  connection.close();
+});
+
+test('a stale controller, invalid offset or premature success cannot release a bundle', async () => {
+  for (const cause of ['offset','success','controller','leave']) {
+    const view = await gate({siteBytes:500,archiveBlocks:1});
+    let connection;
+    const blocks = [];
+    const workers = view.context.navigator.serviceWorker;
+    workers.controller.postMessage = (msg,[port]) => {
+      assert.equal(msg.type,'OPEN_BUNDLE');
+      connection = port;
+      port.onmessage = e => blocks.push(e.data);
+    };
+    view.complete();
+    await until(()=>connection);
+    if (cause==='controller') {
+      workers.controller = null;
+      workers.dispatchEvent(new Event('controllerchange'));
+    } else if (cause==='leave') view.context.window.dispatchEvent(new Event('pagehide'));
+    else if (cause==='success') connection.postMessage({ok:true,prepared:true,hasPage:true});
+    else connection.postMessage({type:'ARCHIVE_NEXT',ticket:'0'.repeat(36),offset:49152});
+    await until(view.error);
+    await view.flush();
+    assert.deepEqual(blocks,['CANCEL']);
+    assert.match(view.status(),/P04/);
+    assert(!view.status().includes(config.archiveId));
+    assert.equal(view.navigations.length,0);
+    assert.equal(view.requests.filter(r=>r.method==='POST').length,1);
+  }
 });
 
 test('a missing receipt after transferring the files fails closed without resending them', async () => {

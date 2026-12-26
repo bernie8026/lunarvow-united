@@ -24,7 +24,7 @@ function entranceFixture(label) {
 function loadWorker(relative) {
   const listeners = {};
   const context = vm.createContext({
-    URL, Response, Headers, TextDecoder, TextEncoder, ArrayBuffer, AbortController, setTimeout, clearTimeout,
+    URL, Response, Headers, TextDecoder, TextEncoder, ArrayBuffer, AbortController, atob, setTimeout, clearTimeout,
     self: {
       registration: { scope: origin + basePath },
       addEventListener(name, handler) { listeners[name] = handler; },
@@ -1593,6 +1593,95 @@ test('the fallback request is limited to one client and one exact URL, and its b
   await assert.rejects(attempt,/Mismatched revision/);
   channel.close();
   assert.equal(vm.runInContext('windowReads.size',worker),0);
+});
+
+test('only the originating tab can retry a block and a duplicate cannot advance the offset', async () => {
+  const worker = loadWorker('protection/protected-worker.js');
+  worker.crypto = crypto.webcrypto;
+  const replies = [], controller = new AbortController();
+  const port = {postMessage:value=>replies.push(value),close(){this.closed=true;}};
+  const part = 48 * 1024;
+  let active = port;
+  const incoming = worker.receiveBundle({size:2*part+3},port,'owner',controller.signal,p=>{active=p;});
+  const {ticket} = replies[0];
+  const data = {type:'ARCHIVE_BLOCK',ticket,offset:0,block:new ArrayBuffer(part)};
+  new Uint8Array(data.block).fill(47);
+  port.onmessage({data});
+  assert(new Uint8Array(data.block).every(b=>b===0));
+  assert.deepEqual(replies.map(x=>x.offset),[0,part]);
+  const direct = (id,body,from=origin) => worker.self.listeners.message({origin:from,source:{id},data:body,ports:[]});
+  const last = {...data,offset:part*2,block:'YWJj'};
+  direct('stranger',last);
+  direct('owner',last,'https://unrelated.test');
+  direct('owner',{...last,ticket:'expired'});
+  const fresh = {postMessage:value=>replies.push(value),close(){this.closed=true;}};
+  worker.self.listeners.message({origin,source:{id:'owner'},ports:[fresh],
+    data:{...data,block:Buffer.alloc(part,99).toString('base64')}});
+  assert(port.closed);
+  assert.equal(active,fresh);
+  assert.deepEqual(replies.map(x=>x.offset),[0,part,part]);
+  direct('owner',{...data,offset:part,block:Buffer.alloc(part,23).toString('base64')});
+  fresh.onmessage({data});
+  assert.deepEqual(replies.map(x=>x.offset),[0,part,part,part*2]);
+  direct('owner',last);
+  const bytes = await incoming;
+  assert(bytes.subarray(0,part).every(b=>b===47));
+  assert(bytes.subarray(part,part*2).every(b=>b===23));
+  assert.equal(Buffer.from(bytes.subarray(part*2)).toString(),'abc');
+  assert.equal(vm.runInContext('blockReceiver',worker),null);
+  assert.equal(port.onmessage,null);
+  assert.equal(fresh.onmessage,null);
+  assert.equal(vm.runInContext('files',worker),null);
+});
+
+test('invalid lengths, out-of-order chunks and cancelled uploads leave no pending receiver', async () => {
+  const worker = loadWorker('protection/protected-worker.js');
+  worker.crypto = crypto.webcrypto;
+  for (const size of [0,17,30000001,70.5]) {
+    assert.throws(()=>worker.receiveBundle({size},{},'owner',new AbortController().signal));
+  }
+  for (const reason of ['length','offset','text','lock','cancel']) {
+    const controller = worker.nextController = new AbortController();
+    vm.runInContext('preparing = nextController',worker);
+    let ticket;
+    const port = {postMessage:value=>{ticket=value.ticket;}};
+    const incoming = worker.receiveBundle({size:33},port,'owner',controller.signal);
+    if (reason==='lock') worker.invalidatePreparation();
+    else if (reason==='cancel') port.onmessage({data:'CANCEL'});
+    else port.onmessage({data:{type:'ARCHIVE_BLOCK',ticket,offset:reason==='offset'?1:0,
+      block:reason==='text'?'*'.repeat(44):new ArrayBuffer(reason==='length'?32:33)}});
+    await assert.rejects(incoming);
+    assert.equal(port.onmessage,null);
+    assert.equal(vm.runInContext('blockReceiver',worker),null);
+    assert.equal(vm.runInContext('files',worker),null);
+  }
+});
+
+test('worker unpacking validates the whole bundle and keeps the gallery key out of the file map', async () => {
+  const worker = loadWorker('protection/protected-worker.js');
+  Object.assign(worker,{crypto:crypto.webcrypto,DecompressionStream});
+  const home = {path:'index.html',type:'text/html',data:Buffer.from('test home').toString('base64')};
+  const secret = {path:'assets/library-access.bin',type:'application/octet-stream',
+    data:crypto.randomBytes(32).toString('base64')};
+  const gzip = files => new Uint8Array(zlib.gzipSync(JSON.stringify({version:1,files})));
+  const unpack = bytes => worker.unpackBundle(bytes,new AbortController().signal);
+  const good = gzip([secret,home]);
+  const result = worker.testBundle = await unpack(good);
+  assert(good.every(b=>b===0));
+  assert.deepEqual([...result.keys()],['index.html']);
+  assert.equal(Buffer.from(result.get('index.html').data).toString(),'test home');
+  const key = vm.runInContext('libraryKeys.get(testBundle)',worker);
+  assert.equal(key.extractable,false);
+  assert.equal(key.algorithm.name,'AES-GCM');
+  assert.deepEqual(key.usages,['decrypt']);
+  const bad = [[],[secret],[home,home],[home,secret,secret],[home,{...secret,data:'bad'}],
+    [home,{...secret,type:'text/html'}],[home,{...home,path:'../leak'}],[{...home,type:'bad\r\nheader'}],
+    [{...home,data:'YW Jj'}],[{...home,data:'bad*'}]];
+  for (const input of [...bad.map(gzip),new Uint8Array([1,2,3])]) {
+    await assert.rejects(unpack(input));
+    assert(input.every(b=>b===0));
+  }
+  assert.equal(vm.runInContext('files',worker),null);
 });
 
 test('a pending archive invitation cannot reopen a locked session', async () => {

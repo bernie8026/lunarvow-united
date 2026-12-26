@@ -97,8 +97,8 @@ is deployed independently. A UI release uses the existing service.
 
 ### Preparing the site once
 
-After Turnstile succeeds, the entrance downloads, decrypts and checks the
-complete portfolio archive. Its service worker prepares the additional scripts,
+After Turnstile succeeds, the entrance downloads and authenticates the
+encrypted portfolio archive. Its service worker unpacks the contents and prepares the additional scripts,
 styles, public references, eight particle models and enabled library assets
 before handing the visitor to Home or their requested deep link. A cold visit
 with the library enabled currently prepares about 40 MB of files, including
@@ -108,10 +108,20 @@ when selected.
 
 Both build paths use `scripts/preload-site.cjs` to embed a sorted list of relative
 public paths, sizes and SHA-256 digests in the published worker. The source
-template has an empty list. The entrance confirms that the worker can receive
-the archive before transferring the buffers once. If the empty invitation goes
-unanswered for four seconds, the entrance tries the direct handoff to the same
-worker. No rendering callback can hold up the handoff indefinitely.
+template has an empty list. The entrance checks for a worker update before
+showing a challenge to a returning visitor with an older, locked worker.
+
+The entrance decrypts the archive and sends the compressed bytes to its
+active worker in acknowledged blocks of at most 48 KiB. The browser manages
+one block at a time. If a binary message or its receipt goes missing for
+1.8 seconds, the same window sends that block as base64 directly to the same
+worker and supplies a fresh reply port. This is local browser messaging.
+The fallback makes no HTTP requests.
+An upload is bound to one client and ticket. Duplicate blocks never advance
+the offset. An unanswered invitation can be repeated once before sending data.
+The worker validates paths, file types and size limits while unpacking.
+Older workers and browsers without worker-side gzip retain the previous
+window-side decoder.
 
 Up to six files load at once. If the entire queue receives no data for six
 seconds, the worker cancels the batch and asks the original entrance window to
@@ -125,7 +135,8 @@ Coming back online while paused resumes that transfer automatically.
 Cancelling the preparation, locking the portfolio or replacing the worker
 discards the pending session. A newer worker uses a new list.
 
-The file count shows verified additional files. The percentage covers both
+The transfer counter shows the current block during unpacking. The file count
+then shows verified additional files. The percentage covers both
 the archive and the additional files. It reaches
 100% only after successful preparation. Chapters still initialise their own
 controls and the browser decodes the currently visible frames and images.
@@ -134,6 +145,12 @@ videos. The worker skips the recognised automatic startup and chapter loading
 screens, retaining content animations and the explicit replay control. Unknown
 versions of the archived controller are left unchanged. Browsers may check for
 a worker update independently. This mechanism does not provide offline login.
+
+An opening failure shows a fixed stage code. P01 identifies a controller
+change before download, P02 the download or envelope, P03 decryption, P04
+the initial handoff, P05 block transfer, P06 archive unpacking, P07 resource
+preparation, P08 navigation and P09 the legacy handoff. These labels contain
+no exception text or private data.
 
 ### Optional game library
 
@@ -144,8 +161,9 @@ duration for that item. Durations in the private catalogue use minutes, with
 `null` for missing data. No account lookup or external image request is needed.
 
 Keep the independent 32-byte gallery key in the **private source** at
-`assets/library-access.bin` when rebuilding an enabled archive. The entrance
-imports this entry as a non-exportable decrypt-only handle. It is excluded
+`assets/library-access.bin` when rebuilding an enabled archive. The worker
+imports this entry as a non-exportable decrypt-only handle during unpacking.
+The current transfer does not require cloning a CryptoKey. The entry is excluded
 from the file map and replaced or dropped with the verified session.
 Only ciphertext goes under `protection/assets/library/` and its `docs/` mirror.
 Each file contains a four-byte `LVG1` marker, a unique 12-byte IV, AES-256-GCM

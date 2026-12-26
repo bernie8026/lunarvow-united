@@ -20,6 +20,7 @@
   const transfer = document.getElementById('gate-transfer');
   const fileCount = document.getElementById('gate-file-count');
   const fileLabels = {'zh-HK':'檔案',en:'Files','zh-CN':'文件',ja:'ファイル',ko:'파일',th:'ไฟล์',ru:'Файлы'};
+  const blockLabels = {'zh-HK':'傳送',en:'Sending','zh-CN':'传送',ja:'転送',ko:'전송',th:'กำลังส่ง',ru:'Передача'};
   const resume = document.getElementById('gate-continue');
   const resourceCopy = {
     'zh-HK':['準備全站內容','正在準備所有頁面、模型同媒體…','載入中斷，進度會保留 3 分鐘。','重試未完成嘅檔案'],
@@ -30,7 +31,17 @@
     th:['เตรียมเว็บไซต์','กำลังเตรียมหน้าเว็บ โมเดล และสื่อ…','การโหลดหยุดชั่วคราว โปรดลองอีกครั้งภายใน 3 นาที','ลองโหลดไฟล์ที่เหลืออีกครั้ง'],
     ru:['Подготовка','Загружаем страницы, модели и медиа…','Загрузка приостановлена. Продолжите в течение 3 минут.','Загрузить оставшиеся файлы']
   };
-  let siteBytes = 0, resources = null, resumeLoading, estimateOwner, preloadPort = false;
+  let siteBytes = 0, resources = null, resumeLoading, estimateOwner, preloadPort = false, archiveBlocks = false;
+  let openStep = '', blockProgress = '';
+  const preparationError = {
+    'zh-HK':'未能準備作品集，請重新驗證。',
+    en:'Could not prepare the portfolio. Please verify again.',
+    'zh-CN':'未能准备作品集，请重新验证。',
+    ja:'作品集を準備できませんでした。もう一度認証してください。',
+    ko:'포트폴리오를 준비할 수 없습니다. 다시 인증해 주세요.',
+    th:'เตรียมพอร์ตโฟลิโอไม่สำเร็จ โปรดยืนยันอีกครั้ง',
+    ru:'Не удалось подготовить портфолио. Пройдите проверку ещё раз.'
+  };
   const reconnecting = {
     'zh-HK':'載入暫停咗，正在重新連線…',
     en:'Loading stalled. Reconnecting…',
@@ -193,9 +204,11 @@
       }
     }
     if (fileCount) {
-      fileCount.hidden = !full || !resources?.items;
+      const sending = state === 'unpacking' && blockProgress;
+      fileCount.hidden = !full || (!sending && !resources?.items);
       if (!fileCount.hidden) {
-        const tally = fileLabels[language] + ' ' + resources.count + ' / ' + resources.items;
+        const tally = sending ? blockLabels[language] + ' ' + blockProgress
+          : fileLabels[language] + ' ' + resources.count + ' / ' + resources.items;
         if (fileCount.textContent !== tally) fileCount.textContent = tally;
       }
     }
@@ -248,7 +261,11 @@
       const copy = text[node.dataset.gateCopy] || "";
       if (node.textContent !== copy) node.textContent = copy;
     });
-    const notice = text[state] || '';
+    // Display a fixed stage identifier only. Never expose a URL, error
+    // message, token, key or archive name to the UI or persistent storage.
+    const notice = state === 'failed' && openStep
+      ? (openStep === 'P02' ? text.failed : preparationError[language]) + ' (' + openStep + ')'
+      : text[state] || '';
     if (status.textContent !== notice) status.textContent = notice;
     status.dataset.kind = kind;
     if (retryAt) updateWait();
@@ -349,20 +366,21 @@
       port.close();
     }
   }
-  function request(message, transfer=[], negotiate=false) {
+  function request(message, transfer=[], negotiate=false, bundle=null) {
     return new Promise((resolve,reject) => {
       const worker = activeWorker();
       if (!worker) return reject(new Error('Unexpected worker'));
-      const channel=new MessageChannel();
-      let timeout, finished = false;
+      let channel = new MessageChannel(), replacement;
+      let timeout, finished = false, resend, ticket, offset = -1, textMode = false, received = false;
+      const blockSize = 48 * 1024;
       const pending = new Set();
       const arm = ms => {
         clearTimeout(timeout);
         timeout = setTimeout(() => {
           const error = new Error('Worker unavailable');
-          // Only the empty invitation is safe to retry. Once buffers have
-          // been sent, their ownership can never move a second time.
-          error.unclaimed = negotiate;
+          // Only an empty invitation is safe to start again. A resumed
+          // block must stay on its original ticket and worker.
+          error.unclaimed = negotiate || (!!bundle && !ticket);
           finish(error);
         },ms);
       };
@@ -374,19 +392,24 @@
       }
       // The worker acknowledges the handoff before making any requests.
       // Don't wait for a full network timeout if the channel never opens.
-      arm(negotiate ? 4000 : message.preload === 1 ? 10000 : 15000);
+      arm(negotiate || bundle ? 4000 : message.preload === 1 ? 10000 : 15000);
       function finish(error, result) {
         if (finished) return;
         finished = true;
         clearTimeout(timeout);
+        clearTimeout(resend);
         navigator.serviceWorker.removeEventListener('controllerchange', changed);
         if (message.preload === 1) {
           window.removeEventListener('pagehide',leave);
           window.removeEventListener('online',online);
           for (const controller of pending) controller.abort();
           resumeLoading = null;
-          if (error) { try { channel.port1.postMessage('CANCEL'); } catch {} }
+          if (error) {
+            try { channel.port1.postMessage('CANCEL'); } catch {}
+            try { replacement?.port1.postMessage('CANCEL'); } catch {}
+          }
         }
+        replacement?.port1.close();
         channel.port1.onmessage = null;
         channel.port1.close();
         if (error) reject(error);
@@ -395,11 +418,78 @@
       function changed() {
         if (worker !== activeWorker()) finish(new Error('Controller changed'));
       }
+      function sendBlock(at, retry = false) {
+        if (finished || received || offset !== at) return;
+        if (worker !== activeWorker()) return changed();
+        clearTimeout(resend);
+        // Copy just the requested slice. Transferring or cloning the whole
+        // backing buffer would lose the ability to retry a missing block.
+        const block = bundle.slice(at,at+blockSize);
+        try {
+          if (retry || textMode) {
+            textMode = true;
+            let binary = '';
+            for (let i=0; i<block.length; i+=4096) binary += String.fromCharCode(...block.subarray(i,i+4096));
+            // A missing receipt can mean that the reply port itself died.
+            // Listen on both until the same worker answers on the new port.
+            if (retry) {
+              replacement?.port1.close();
+              const next = replacement = new MessageChannel();
+              next.port1.onmessageerror = channel.port1.onmessageerror;
+              next.port1.onmessage = event => {
+                if (finished || replacement !== next) return;
+                const receive = channel.port1.onmessage;
+                channel.port1.onmessage = null;
+                channel.port1.close();
+                channel = next;
+                replacement = null;
+                channel.port1.onmessage = receive;
+                receive(event);
+              };
+            }
+            worker.postMessage({type:'ARCHIVE_BLOCK',ticket,offset:at,block:btoa(binary)},retry ? [replacement.port2] : []);
+          } else {
+            channel.port1.postMessage({type:'ARCHIVE_BLOCK',ticket,offset:at,block:block.buffer});
+          }
+        } catch (error) {
+          if (!textMode) return sendBlock(at,true);
+          return finish(error);
+        } finally { block.fill(0); }
+        if (!retry) resend = setTimeout(() => sendBlock(at,true),1800);
+      }
       navigator.serviceWorker.addEventListener('controllerchange', changed);
       channel.port1.onmessageerror = () => finish(new Error('Unreadable worker reply'));
       channel.port1.onmessage = event => {
+        if (finished) return;
         if (worker !== activeWorker()) return changed();
         const data = event.data;
+        if (bundle && data?.type === 'ARCHIVE_NEXT') {
+          if (received || (ticket && data.offset <= offset)) return;
+          if (typeof data.ticket !== 'string' || !/^[a-f0-9-]{36}$/.test(data.ticket) ||
+              (ticket && ticket !== data.ticket) || data.offset !== (ticket ? offset + blockSize : 0) ||
+              data.offset >= bundle.length) return finish(new Error('Invalid block acknowledgement'));
+          if (ticket) bundle.fill(0,offset,data.offset);
+          ticket = data.ticket;
+          offset = data.offset;
+          openStep = 'P05';
+          blockProgress = (offset/blockSize + 1) + ' / ' + Math.ceil(bundle.length/blockSize);
+          if (state !== 'unpacking') setStatus('unpacking');
+          else renderLoading();
+          arm(9000);
+          sendBlock(offset);
+          return;
+        }
+        if (bundle && !received && (data?.type === 'ARCHIVE_RECEIVED' || data?.type === 'SITE_PROGRESS')) {
+          if (!ticket || offset+blockSize < bundle.length) return finish(new Error('Missing archive blocks'));
+          received = true;
+          clearTimeout(resend);
+          bundle.fill(0);
+          blockProgress = '';
+          openStep = 'P06';
+          renderLoading();
+          arm(22000);
+          if (data.type === 'ARCHIVE_RECEIVED') return;
+        }
         if (negotiate) {
           if (data?.type !== 'SITE_READY') return finish(new Error('Worker rejected handoff'));
           negotiate = false;
@@ -425,7 +515,8 @@
             const count = measured ? data.count : 0;
             const advanced = data.loaded > (resources?.loaded || 0) || count > (resources?.count || 0);
             resources = {loaded:data.loaded,total:data.total,count,items:measured ? data.items : 0};
-            if (state === 'reconnecting' && advanced) setStatus('gathering');
+            openStep = 'P07';
+            if (state === 'unpacking' || (state === 'reconnecting' && advanced)) setStatus('gathering');
             else renderLoading();
             arm(22000);
           }
@@ -445,7 +536,7 @@
           resume.scrollIntoView({block:'nearest'});
           return;
         }
-        if (data?.ok) finish(null,data);
+        if (data?.ok && (!bundle || (received && data.prepared === true && typeof data.hasPage === 'boolean'))) finish(null,data);
         else finish(new Error('Worker rejected request'));
       };
       try {
@@ -474,17 +565,20 @@
     for(let i=0;i<decoded.length;i++)result[i]=decoded.charCodeAt(i);
     return result;
   }
-  function targetFor(paths) {
+  function requestedPage() {
     let path;
     try {path=decodeURIComponent(location.pathname.slice(base.pathname.length));}catch{path="";}
     if(!path||path.endsWith("/"))path+="index.html";
+    return path;
+  }
+  function targetFor(path,hasPage) {
     if (path === 'about.html' && !resumeChapter && !location.hash &&
         [...new URLSearchParams(location.search).keys()].every(name => name === 'lang')) {
       const home = new URL(base);
       home.search = location.search;
       return home.href;
     }
-    const target=paths.has(path)?new URL(location.href):new URL("index.html"+location.search+location.hash,base);
+    const target=hasPage?new URL(location.href):new URL("index.html"+location.search+location.hash,base);
     return target.href;
   }
   function navigate(target) {
@@ -616,8 +710,63 @@
       throw error;
     }finally{clearTimeout(timer);}
   }
+  function rememberWorker(session,worker) {
+    siteBytes = Number.isSafeInteger(session.siteBytes) && session.siteBytes > 0 ? session.siteBytes : 0;
+    preloadPort = session.preloadPort === 1;
+    archiveBlocks = siteBytes > 0 && session.archiveBlocks === 1;
+    estimateOwner = worker;
+  }
+
+  async function preparePortfolio(compressed,page,expected) {
+    openStep = 'P04';
+    if (archiveBlocks) {
+      const bundle = new Uint8Array(compressed);
+      const message = {type:'OPEN_BUNDLE',size:bundle.byteLength,page,preload:1,windowRetry:1};
+      try {
+        if (expected !== activeWorker()) throw new Error('Controller changed');
+        let result;
+        try {
+          result = await request(message,[],false,bundle);
+        } catch (error) {
+          // Retry an empty invitation only. Chunks are acknowledged and
+          // recovered individually within the original session.
+          if (!error.unclaimed || expected !== activeWorker()) throw error;
+          setStatus('reconnecting');
+          result = await request(message,[],false,bundle);
+        }
+        return result.hasPage;
+      } finally {
+        bundle.fill(0);
+        blockProgress = '';
+      }
+    }
+    // Compatibility with a previous publication or a browser without
+    // worker-side gzip. Never fall back after opening a block transfer.
+    openStep = 'P06';
+    const {files, paths, libraryKey} = await unpack(compressed);
+    setStatus(siteBytes ? 'gathering' : 'opening');
+    if (expected !== activeWorker()) throw new Error('Controller changed');
+    openStep = 'P09';
+    const message = {type:'UNLOCK',files,libraryKey};
+    if (siteBytes) {
+      message.preload = 1;
+      message.windowRetry = 1;
+    }
+    const transfer = files.map(file => file.data);
+    try {
+      await request(message,transfer,siteBytes > 0 && preloadPort);
+    } catch (error) {
+      if (!error.unclaimed || expected !== activeWorker()) throw error;
+      setStatus('reconnecting');
+      await request(message,transfer);
+    }
+    return paths.has(page);
+  }
+
   async function openPortfolio(token, archiveId) {
     resources = null;
+    blockProgress = '';
+    openStep = 'P01';
     setStatus('authenticating');
     setBusy(true);
     try {
@@ -626,9 +775,7 @@
       // A worker can update while the verification widget is visible.
       if (estimateOwner && expected !== estimateOwner) {
         const current = await request({type:'STATE'});
-        siteBytes = Number.isSafeInteger(current.siteBytes) && current.siteBytes > 0 ? current.siteBytes : 0;
-        preloadPort = current.preloadPort === 1;
-        estimateOwner = expected;
+        rememberWorker(current,expected);
       }
       const access = await accessRequest({ token, archiveId });
       if (access.archiveId !== archiveId) throw new Error('Archive mismatch');
@@ -643,9 +790,11 @@
       setStatus('downloading');
       await paint();
       if (expected !== activeWorker()) throw new Error('Controller changed');
+      openStep = 'P02';
       const envelope = await prepareArchive();
       if (envelope.version !== 2 || envelope.cipher !== 'AES-256-GCM' ||
           envelope.archiveId !== archiveId || envelope.compression !== 'gzip') throw new Error('Invalid envelope');
+      openStep = 'P03';
       setStatus('decrypting');
       await paint();
       const iv = bytes(envelope.iv), ciphertext = await payload(envelope.ciphertext);
@@ -654,30 +803,15 @@
       const compressed = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key, ciphertext);
       setStatus('unpacking');
       await paint();
-      const { files, paths, libraryKey } = await unpack(compressed);
-      setStatus(siteBytes ? 'gathering' : 'opening');
-      // The asynchronous worker handoff itself yields to the browser.
-      // Never transfer a completed set to a worker installed during the download or unpacking.
-      if (expected !== activeWorker()) throw new Error('Controller changed');
-      const message = {type:'UNLOCK',files,libraryKey};
-      if (siteBytes) {
-        message.preload = 1;
-        message.windowRetry = 1;
-      }
-      const transfer = files.map(file => file.data);
-      try {
-        await request(message,transfer,siteBytes > 0 && preloadPort);
-      } catch (error) {
-        if (!error.unclaimed || expected !== activeWorker()) throw error;
-        setStatus('reconnecting');
-        await request(message,transfer);
-      }
+      const page = requestedPage();
+      const hasPage = await preparePortfolio(compressed,page,expected);
+      openStep = 'P08';
       if (siteBytes) {
         setStatus('opening');
         await paint();
         if (expected !== activeWorker()) throw new Error('Controller changed');
       }
-      navigate(targetFor(paths));
+      navigate(targetFor(page,hasPage));
     } catch (error) {
       download = { loaded: 0, total: 0 };
       setBusy(false);
@@ -938,10 +1072,10 @@
       await waitForControl();
       return request({ type: 'STATE' });
     }
-    // A returning visitor may have the original preload worker controlling a
+    // A returning visitor may have the previous preload worker controlling a
     // new entrance. Finish that upgrade before spending a one-use response.
     // An already unlocked tab must keep its existing in-memory session.
-    if (!session.unlocked && session.siteBytes > 0 && session.preloadPort !== 1 && registration.update) {
+    if (!session.unlocked && session.siteBytes > 0 && session.archiveBlocks === undefined && registration.update) {
       registration.update().catch(() => {});
       try { await waitForControl(first,6000); }
       catch (error) {
@@ -1012,9 +1146,7 @@
     }
     try {
       const session = await initialState();
-      estimateOwner = activeWorker();
-      siteBytes = Number.isSafeInteger(session.siteBytes) && session.siteBytes > 0 ? session.siteBytes : 0;
-      preloadPort = session.preloadPort === 1;
+      rememberWorker(session,activeWorker());
       if (generation !== attempt) return;
       if (session.unlocked) {
         setStatus("opening");
