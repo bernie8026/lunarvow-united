@@ -45,10 +45,10 @@ function checkBindings(version, archiveId, withWidget = false) {
   return map;
 }
 
-export async function deploy({ apiToken, archiveId, bundle, request = fetch, wait = delay }) {
+export async function deploy({ apiToken, archiveId, bundle, request = fetch, wait = delay, checkOnly = false }) {
   requireCondition(typeof apiToken === 'string' && apiToken.trim(), 'Set CLOUDFLARE_API_TOKEN privately before deployment.');
   requireCondition(typeof archiveId === 'string' && /^[a-zA-Z0-9_-]{16,128}$/.test(archiveId), 'Missing archive identifier.');
-  requireCondition(bundle?.length && bundle.includes(route), 'Build the verification Worker first.');
+  if (!checkOnly) requireCondition(bundle?.length && bundle.includes(route), 'Build the verification Worker first.');
   async function api(path, payload) {
     const headers = { Authorization: 'Bearer ' + apiToken };
     const options = { headers, method: payload === undefined ? 'GET' : 'POST', redirect: 'error', signal: AbortSignal.timeout(30000) };
@@ -79,7 +79,10 @@ export async function deploy({ apiToken, archiveId, bundle, request = fetch, wai
   requireCondition((latest.items ?? latest)[0]?.id === previous,
     'An unpublished Worker version already exists. Review it before upgrading.');
   const deployed = await api(script + '/versions/' + previous);
-  const original = checkBindings(deployed, archiveId);
+  // Preflight only checks the deployed version, binding types and public
+  // identifiers. It never requests widget secrets or stages a Worker.
+  const original = checkBindings(deployed, archiveId, checkOnly);
+  if (checkOnly) return { checked: true };
   const runtime = deployed.resources.script_runtime;
   requireCondition(runtime?.compatibility_date, 'Missing runtime metadata.');
   const all = await api(widgets + '?per_page=100');
@@ -144,9 +147,13 @@ export async function deploy({ apiToken, archiveId, bundle, request = fetch, wai
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const { archiveId } = JSON.parse(readFileSync(new URL('../docs/protected-site.json', import.meta.url), 'utf8'));
-    const bundle = readFileSync(new URL('../.private/' + main_module, import.meta.url));
-    const result = await deploy({ apiToken: process.env.CLOUDFLARE_API_TOKEN, archiveId, bundle });
-    console.log('Portfolio verification is ready. Active version ' + result.deployed + '. Previous version ' + result.previous + '.');
+    const flags = process.argv.slice(2);
+    const checkOnly = flags.length === 1 && flags[0] === '--check';
+    requireCondition(checkOnly || !flags.length, 'Unexpected arguments. Use --check for a read-only preflight.');
+    const bundle = checkOnly ? undefined : readFileSync(new URL('../.private/' + main_module, import.meta.url));
+    const result = await deploy({ apiToken: process.env.CLOUDFLARE_API_TOKEN, archiveId, bundle, checkOnly });
+    if (checkOnly) console.log('Current archive and verification bindings match. No deployment.');
+    else console.log('Portfolio verification is ready. Active version ' + result.deployed + '. Previous version ' + result.previous + '.');
   } catch (error) {
     console.error('Deployment stopped. ' + error.message);
     process.exitCode = 1;

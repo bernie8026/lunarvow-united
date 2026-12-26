@@ -2,6 +2,11 @@ name: Deploy portfolio verification
 # Manual release only. Never expose a Cloudflare token to a PR, build or test.
 on:
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'Verify the current archive and Worker configuration without deploying'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,16 +28,24 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
+      - name: Check the active version and archive bindings
+        if: inputs.check_only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node cloudflare/deploy-verification.mjs --check
       - uses: pnpm/action-setup@v6
+        if: ${{ !inputs.check_only }}
         with:
           version: '11.25.0'
           run_install: false
       - name: Verify and bundle the shared Worker
+        if: ${{ !inputs.check_only }}
         run: |
           pnpm --dir cloudflare install --frozen-lockfile
           node --test cloudflare/test/*.test.mjs
           node scripts/build-access-worker.cjs
       - name: Configure the site widget and release the verified Worker
+        if: ${{ !inputs.check_only }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node cloudflare/deploy-verification.mjs

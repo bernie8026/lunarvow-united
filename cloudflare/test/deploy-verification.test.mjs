@@ -8,7 +8,7 @@ const archiveId = 'synthetic-archive-2026';
 const word = () => randomBytes(24).toString('base64url');
 const apiToken = word();
 const bundle = Buffer.from('/v1/portfolio/verification');
-function fixture({ readiness = true, existing = false, wrongOrigin = false, draft = false, missingBinding = false } = {}) {
+function fixture({ readiness = true, existing = false, wrongOrigin = false, draft = false, missingBinding = false, checkOnly = false } = {}) {
   const base = '/client/v4/accounts/' + config.account_id;
   const script = base + '/workers/scripts/' + config.name;
   const widgets = base + '/challenges/widgets';
@@ -24,11 +24,20 @@ function fixture({ readiness = true, existing = false, wrongOrigin = false, draf
     { name:'ARCHIVE_ID', type:'plain_text', text:archiveId },
     { name:config.lunar_vault_bindings.variable, type:'plain_text', text:'other-archive-id' },
   ];
+  if (checkOnly && existing) old.push(
+    {name:'PORTFOLIO_TURNSTILE_SITEKEY',type:'plain_text',text:widget.sitekey},
+    {name:'PORTFOLIO_TURNSTILE_SECRET',type:'secret_text'}
+  );
   const changes = [], versions = { old };
   let active = 'old';
   const api = result => Response.json({success:true, result});
-  return { changes, run: () => deploy({ apiToken, bundle, archiveId, wait:async()=>{}, request:async (url, opts) => {
+  return { changes, run: () => deploy({ apiToken, bundle: checkOnly ? undefined : bundle, archiveId, checkOnly, wait:async()=>{}, request:async (url, opts) => {
     const {origin, pathname, search} = new URL(url);
+    if (checkOnly) {
+      assert.equal(opts.method, 'GET');
+      assert(pathname.startsWith(script + '/'));
+      assert.equal(opts.body, undefined);
+    }
     if (origin === config.auth_origin) {
       assert.equal(opts.headers.Authorization, undefined);
       assert.equal(pathname, '/v1/portfolio/verification');
@@ -93,4 +102,15 @@ test('no network request is possible without explicit Cloudflare deployment acce
   let calls = 0;
   await assert.rejects(deploy({archiveId,bundle,request:()=>{calls++;}}), /CLOUDFLARE_API_TOKEN/);
   assert.equal(calls, 0);
+});
+
+test('read-only preflight validates the deployed bindings without a build, widget API or writes', async () => {
+  const task = fixture({existing:true,checkOnly:true});
+  assert.deepEqual(await task.run(), {checked:true});
+  assert.deepEqual(task.changes, []);
+  for (const settings of [{existing:false},{existing:true,wrongOrigin:true},{existing:true,draft:true}]) {
+    const invalid = fixture({...settings,checkOnly:true});
+    await assert.rejects(invalid.run);
+    assert.deepEqual(invalid.changes, []);
+  }
 });

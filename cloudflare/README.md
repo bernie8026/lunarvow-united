@@ -7,6 +7,12 @@ archive keeps its password, passkeys, existing key and IP guard.
 
 ## Release
 
+For a read-only check before a content release, run **Deploy portfolio verification**
+on `main` with **check_only** enabled or use
+`node cloudflare/deploy-verification.mjs --check` in the authorised release environment.
+It verifies the current Worker deployment, binding types and archive identifier.
+It leaves both sites unchanged. A successful check confirms read access only.
+
 1. In the relevant Cloudflare account, create a short-lived API token with
    **Account → Workers Scripts → Edit** and **Account → Turnstile → Edit**.
    Restrict it to the account in `deployment.json`. Do not use a global key.
