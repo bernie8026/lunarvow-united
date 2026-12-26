@@ -247,8 +247,8 @@ on the scene, without the shared heading background or label strip. The
 worker extends the recognised original `assets/skills-lore-scene.js` only after
 unlock. The existing dial frames eight particle models. Each model assembles
 on entry and turns 360° every 24 seconds. A horizontal drag across three
-quarters of the dial gives one turn. Each change flows from the current
-points into the next shape over 640 ms, even when interrupted. The propellers,
+quarters of the dial gives one turn. A cached or fast switch flows from the
+current points into the next shape over 640 ms, even when interrupted. The propellers,
 clock hands (12× display time) and other moving parts use local pivots.
 Reduced motion keeps manual rotation and skips automatic movement. The
 expanded viewer reuses the original canvas and the active model. On a phone
@@ -278,22 +278,31 @@ geometry, intensity and component IDs. Each gzip payload starts with LVP2,
 a little-endian point count, then six byte planes for delta-coded XYZ, a
 brightness plane and a component plane. Decoded XYZ coordinates must fit
 signed 16-bit integers. The renderer stores those three coordinates and both
-bytes in eight bytes per point, with a shared brightness table. If a model
-exceeds the coordinate range the procedural preview remains available.
+bytes in eight bytes per point, with a shared brightness table.
+
+Only a complete, validated LVP2 model is displayed. Initial loading and
+switches taking longer than 180 ms show neutral particles with a localised
+loading message. The old procedural shapes never appear during a transfer
+or on error. HTTP failures, invalid data and 45 seconds without transfer
+progress show a retry button in the page or expanded view. Retry fetches
+fresh bytes for that model and keeps the other decoded models in memory.
+If the renderer script itself fails, retry loads it again on the same tab.
 
 The renderer selects up to 102,400 points on desktop or 51,200 on phones.
 Animation buffers start at the smallest quarter, half or full capacity that
 fits the dial. They grow only when the dial needs more points and keep the
 existing motion through a resize. When visitors move quickly between models, the renderer
 stops unfinished downloads for earlier choices. A quick return can reuse a
-transfer already in progress. When data saving turns on, the connection
-drops to 3G or slower, or the scene is covered, background preloads stop.
-The selected model continues loading. If its procedural preview is already
-on screen, the full model keeps the visitor's rotation, zoom and pan.
-Keep these files and
-`assets/skill-particles.js` identical under
-`protection/` and `docs/`. The fitted procedural renderer remains available if
-a resource fails. An unrecognised renderer keeps its own geometry. When rebuilding with a new
+transfer already in progress. After the selected cloud is ready, the renderer
+preloads the two adjacent visible models at low priority after 250 ms. Hover
+and keyboard focus can start a preload after 100 ms. At most two speculative
+transfers run at once. With data saving, a 3G or slower connection, a hidden
+page or a covered scene, background preloads stop. The selected model
+continues loading and keeps any view adjustments made during the wait.
+
+Keep these files and `assets/skill-particles.js` identical under
+`protection/` and `docs/` using `node scripts/sync-verification-gate.cjs`.
+An unrecognised renderer keeps its own geometry. When rebuilding with a new
 renderer, move these settings into its source, keep the `skills-fitted`
 class on the console and remove the legacy adapter in both worker copies.
 Keep every new rule scoped to the relevant pages. Run

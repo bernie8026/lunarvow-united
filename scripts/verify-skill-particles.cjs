@@ -55,24 +55,17 @@ async function checkOutOfRangeModel(page, settled) {
   raw[9 + count] = 0;
   await page.route(/\/skills-03\.bin(?:\?|$)/, route =>
     route.fulfill({body:zlib.gzipSync(raw), contentType:'application/octet-stream'}), {times:1});
-  await page.evaluate(() => {
-    window.allowPreview = true;
-    SkillLoreScene.select(2);
-  });
+  await page.evaluate(() => SkillLoreScene.select(2));
   await page.waitForFunction(() => document.querySelector('canvas').dataset.model !== 'loading');
-  assert.equal(await page.locator('canvas').getAttribute('data-model'), 'procedural',
-    'invalid geometry should fall back without wrapping any coordinates');
+  assert.equal(await page.locator('canvas').getAttribute('data-model'), 'error',
+    'reject corrupt geometry without wrapping coordinates or showing a different model');
   // The delayed-load check will revisit the same model with valid bytes.
-  await page.evaluate(() => {
-    window.allowPreview = false;
-    SkillLoreScene.select(4);
-  });
+  await page.evaluate(() => SkillLoreScene.select(4));
   await settled(4);
 }
 
 async function checkDelayedModel(page, settled) {
-  // Make the slower model arrive only after the visitor has moved its
-  // procedural preview. Other requests stay on the normal fixture route.
+  // Keep the transfer open beyond the old 2.2 s preview deadline.
   let release;
   const delay = new Promise(resolve => { release = resolve; });
   await page.route(/\/skills-03\.bin(?:\?|$)/, async route => {
@@ -81,11 +74,13 @@ async function checkDelayedModel(page, settled) {
   }, {times:1});
   try {
     await page.evaluate(() => {
-      window.allowPreview = true;
       SkillLoreScene.hold(true);
       SkillLoreScene.select(2);
     });
-    await page.waitForFunction(() => document.querySelector('canvas').dataset.model === 'procedural');
+    await page.waitForFunction(() => document.querySelector('canvas').dataset.phase === 'waiting');
+    await page.waitForTimeout(2400);
+    assert.deepEqual(await page.locator('canvas').evaluate(cv =>
+      [cv.dataset.model, cv.dataset.phase, cv.dataset.running]), ['loading','waiting','false']);
     await page.evaluate(() => {
       SkillLoreScene.expand(true);
       SkillLoreScene.turn(30, -15);
@@ -95,11 +90,10 @@ async function checkDelayedModel(page, settled) {
   await settled(2);
   assert.deepEqual(await page.evaluate(() => {
     const {zoom,yaw,elevation} = document.querySelector('canvas').dataset;
-    window.allowPreview = false;
     SkillLoreScene.expand(false);
     SkillLoreScene.hold(false);
     return [Number(zoom),Number(yaw),Number(elevation)];
-  }), [150,30,-15], 'keep the preview framing when its full model arrives');
+  }), [150,30,-15], 'keep adjustments made while waiting for the full model');
 }
 
 module.exports = async function checkSkillParticles(browser) {
@@ -139,11 +133,12 @@ module.exports = async function checkSkillParticles(browser) {
         cancelAnimationFrame:window.cancelAnimationFrame.bind(window),
         ResizeObserver, IntersectionObserver, MutationObserver
       };
-      installSkillParticles(scope, cv, cv.getContext('2d'), Array(8).fill('fixture'),
-        (index,count) => {
-          if (index === 2 && window.allowPreview) return new Float32Array(count*4);
-          throw Error('Unexpected procedural fallback');
-        });
+      window.models = new Set();
+      new MutationObserver(changes => {
+        for (const change of changes) if (change.oldValue) models.add(change.oldValue);
+        models.add(cv.dataset.model);
+      }).observe(cv, {attributes:true,attributeOldValue:true,attributeFilter:['data-model']});
+      installSkillParticles(scope, cv, cv.getContext('2d'), Array(8).fill('fixture'));
     });
     const canvas = page.locator('canvas');
     const settled = i => page.waitForFunction(i => {
@@ -226,6 +221,7 @@ module.exports = async function checkSkillParticles(browser) {
       assert(await visible() > 1000, 'visible mobile model ' + i);
     }
     assert(Number(await canvas.getAttribute('data-active-points')) <= 51200);
+    assert.deepEqual(await page.evaluate(() => [...models].sort()), ['cloud','error','loading']);
     const still = await canvas.evaluate(async cv => {
       const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       SkillLoreScene.expand(true);

@@ -913,9 +913,10 @@ async function navigate(animate, url) {
     };
     assert.equal((await worker.handle(get, scene)).status, 401);
     assert.equal((await worker.handle(get,'assets/skills-01.bin')).status, 401);
+    assert.equal((await worker.handle(get,'assets/skill-particles.js')).status, 401);
     assert.equal(loads, 0);
     const source = `window.PORTFOLIO_PAGES.register("skills-lore-scene", document.currentScript.src, scope => {
-      const themes = [], canvas = {}, ctx = {};
+      const themes = [], canvas = scope.canvas, ctx = {};
       canvas.style.touchAction = 'pan-y';
       function makeScene(index, total) {}
       function size(mobile, height, ringSize) {
@@ -931,6 +932,7 @@ async function navigate(animate, url) {
     vm.runInContext('files = receiveFiles(fixtureFiles)',worker);
     const merged = await (await worker.handle(get,scene)).text();
     assert.match(merged,/if \(installSkillParticles\(/);
+    assert.doesNotMatch(merged,/themes, makeScene\)/);
     new vm.Script(merged);
     assert.equal(loads,1);
     for (const path of ['assets/skills-01.bin','assets/skills-08.bin']) {
@@ -941,8 +943,30 @@ async function navigate(animate, url) {
     }
     worker.fetch = async () => { throw Error('Offline'); };
     const backup = await (await worker.handle(get,scene)).text();
-    assert.doesNotMatch(backup,/installSkillParticles/);
-    assert.match(backup,/9750 : 27000/);
+    // Failure to fetch the renderer must stop before the archive's
+    // procedural code. A stale renderer must take the same path.
+    worker.fetch = async () => new Response('// LVP2\nfunction installSkillParticles() { throw Error("stale"); }');
+    assert.equal(await (await worker.handle(get,scene)).text(),backup);
+    const canvas = {dataset:{},closest:() => null};
+    let cleanup, mount;
+    const window = {PORTFOLIO_PAGES:{register:(_,src,run) => { mount = run; }}};
+    new vm.Script(backup).runInNewContext({
+      document:{currentScript:{src:scene}},window
+    });
+    mount({canvas,cleanup:fn => { cleanup = fn; }});
+    assert.equal(canvas.dataset.model,'error');
+    assert.equal(canvas.mountSkillParticles((scope, target) => target),canvas);
+    cleanup();
+    assert.equal(canvas.mountSkillParticles,undefined);
+    // A soft return reuses this registration and the successful retry.
+    window.installSkillParticles = Object.assign((scope,target) => {
+      target.dataset.model = 'cloud';
+      return true;
+    }, {version:3});
+    mount({canvas});
+    assert.equal(canvas.dataset.model,'cloud');
+    worker.fetch = async (request, options) => new Response(options.cache);
+    assert.equal(await (await worker.handle(get,'assets/skill-particles.js')).text(),'reload');
   });
 
   test(`${relative}: UI enhancements are injected only into decrypted HTML after the session guard`, async () => {

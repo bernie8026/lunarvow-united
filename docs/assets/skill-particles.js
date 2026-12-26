@@ -1,9 +1,8 @@
-// LVP2 • standalone renderer for the Skills console. Uses the page scope's
-// lifecycle. The archive's procedural models remain available if a load fails.
-function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
+// LVP2 • cloud-only renderer for the Skills console.
+function installSkillParticles(scope, canvas, ctx, themes) {
   const zone = canvas.closest('.skills-console');
   const dial = zone?.querySelector('.lore-reticle');
-  if (!dial || !scope.src || !scope.on || !window.DecompressionStream) return false;
+  if (!dial || !scope.src || !scope.on) return false;
   const main = zone.closest('main');
   const { on, requestAnimationFrame, cancelAnimationFrame } = scope;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -11,6 +10,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   const tau = Math.PI * 2;
   const size = 102400;
   const loads = new Map();
+  const failed = new Set();
   const connection = navigator.connection;
   const reducedData = matchMedia('(prefers-reduced-data: reduce)');
   let from, live, dust, sparks;
@@ -22,11 +22,12 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   const elevations = [13, 9, 30, 17, 13, 30, 25, 10];
   const headings = [21, -9, 0, 0, 14, -14, 0, 0];
   const degree = Math.PI / 180;
-  let model = 0, data, packedModel = false, frame = 0, last = 0, time = 0;
+  let model = 0, data, frame = 0, last = 0, time = 0;
   let diameter, side, cx, cy, scale, count, flux, pixels, image, depthGrid, stride;
   let paused = false, visible = true, stopped = false, held = false, expanded = false;
   let phase = 'waiting', progress = 0, drag, rotation = 0, wait = 0;
   let elevation = 0, magnification = 1, warmup = 0, pendingChoice = 0;
+  let waitTimer = 0, intent = 0;
   let offsetX = 0, offsetY = 0;
   let pointer = 0, tilt = 0, light, requestId = 0;
   zone.classList.add('skills-fitted');
@@ -109,51 +110,114 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   function loadModel(index, priority) {
     if (loads.has(index)) return loads.get(index).task;
     const url = new URL('skills-0' + (index + 1) + '.bin?v=2', scope.src);
-    const entry = {controller:new AbortController()};
-    const {signal} = entry.controller;
+    const controller = new AbortController();
+    const entry = {controller};
+    const {signal} = controller;
+    // Each chunk renews the deadline so a slow download can finish.
+    let deadline;
+    function watchTransfer() {
+      if (deadline) scope.clearTimeout(deadline);
+      deadline = scope.setTimeout(() => controller.abort(), 45000);
+    }
     entry.task = (async () => {
-      const response = await fetch(url, { signal, priority });
-      if (!response.ok) throw Error('Particle model unavailable');
-      const packed = await response.blob();
-      entry.controller = null;
-      if (stopped || signal.aborted) throw Error('Model no longer needed');
-      const stream = packed.stream().pipeThrough(new DecompressionStream('gzip'));
+      watchTransfer();
+      const response = await fetch(url, {signal, priority, cache:failed.has(index) ? 'reload' : 'default'});
+      if (!response.ok || !response.body) throw Error('Particle model unavailable');
+      const unzip = new DecompressionStream('gzip');
+      const stream = response.body.pipeThrough(new TransformStream({
+        transform(chunk, output) { watchTransfer(); output.enqueue(chunk); },
+        flush() { entry.controller = null; scope.clearTimeout(deadline); }
+      })).pipeThrough(unzip);
       const unpacked = await new Response(stream).arrayBuffer();
-      if (stopped) throw Error('Scene disposed');
-      return decode(unpacked);
-    })();
+      if (stopped || signal.aborted) throw Error('Model no longer needed');
+      const cloud = decode(unpacked);
+      failed.delete(index);
+      return cloud;
+    })().finally(() => scope.clearTimeout(deadline));
     loads.set(index, entry);
     entry.task.catch(() => {
       // An aborted request can settle after a rapid return to the same item.
-      if (loads.get(index) === entry) loads.delete(index);
+      if (loads.get(index) === entry) {
+        loads.delete(index);
+        failed.add(index);
+      }
     });
     return entry.task;
   }
   function constrained() {
     return connection?.saveData || /^(slow-2g|2g|3g)$/.test(connection?.effectiveType) || reducedData.matches;
   }
-  function warmAdjacent(index) {
-    if (stopped || !visible || covered() || constrained()) return;
-    for (const relative of [1,7]) loadModel((index + relative) % 8, 'low').catch(() => {});
+  function canWarm() {
+    return !stopped && visible && !covered() && !constrained() && canvas.dataset.model === 'cloud';
   }
-
-  function fallback(index) {
-    const data = makeScene(index, size);
-    for (let j = 0; j < data.length; j += 4) {
-      data[j] *= 278; data[j + 1] *= 278; data[j + 2] *= 278;
+  function stopWarmup() {
+    if (warmup) scope.clearTimeout(warmup);
+    if (intent) scope.clearTimeout(intent);
+    warmup = intent = 0;
+  }
+  // The first model has 08 and 02 as neighbours. Once the selected cloud
+  // is ready, warm at most two more, favouring a hovered or focused tab.
+  const skillTab = '.skill-index-entry[role="tab"]';
+  function warm(preferred) {
+    if (!canWarm()) return;
+    // Follow the same visible order as the previous/next controls.
+    const tabs = zone.querySelectorAll(skillTab);
+    const order = themes.map((_, i) => i).filter(i => !tabs[i]?.hidden);
+    const at = order.indexOf(active);
+    if (at < 0) return;
+    const targets = [preferred, order[(at + 1) % order.length], order.at(at - 1)];
+    let room = 2;
+    for (const entry of loads.values()) if (entry.controller) room--;
+    for (const index of targets) {
+      if (room <= 0) break;
+      if (index == null || index === active || loads.has(index) || failed.has(index)) continue;
+      loadModel(index, 'low').catch(() => {});
+      room--;
     }
-    return data;
+  }
+  function scheduleWarmup() {
+    if (!canWarm()) {
+      stopWarmup();
+      // During the selection debounce, the previous foreground transfer
+      // may still be needed for a quick return, even on a metered network.
+      if (canvas.dataset.model === 'cloud') cancelOtherLoads(active);
+    } else if (!warmup) {
+      warmup = scope.setTimeout(() => { warmup = 0; warm(); }, 250);
+    }
+  }
+  function anticipate(event) {
+    if (!canWarm() || event.pointerType === 'touch') return;
+    const tab = event.target.closest(skillTab);
+    if (!tab || tab.hidden) return;
+    const index = Array.from(zone.querySelectorAll(skillTab)).indexOf(tab);
+    if (index < 0 || index >= 8 || loads.has(index)) return;
+    if (intent) scope.clearTimeout(intent);
+    intent = scope.setTimeout(async () => {
+      intent = 0;
+      // Both neighbours might still be downloading. Wait for a slot, then
+      // check that the visitor is still interested in the same tab.
+      const id = requestId;
+      const pending = Array.from(loads.values()).filter(entry => entry.controller);
+      if (pending.length >= 2) await Promise.race(pending.map(entry => entry.task)).catch(() => {});
+      if (id === requestId && !tab.hidden && tab.matches(':hover, :focus-within')) warm(index);
+    }, 100);
   }
   function label(name) {
     phase = name;
     canvas.dataset.phase = name;
     progress = 0;
   }
+  function clearWaitTimer() {
+    if (waitTimer) scope.clearTimeout(waitTimer);
+    waitTimer = 0;
+  }
   function select(index, initial = false) {
     const next = ((Math.trunc(Number(index) || 0) % 8) + 8) % 8;
-    if (stopped || !Number.isFinite(next) || (!initial && next === active)) return;
+    if (stopped || !Number.isFinite(next)) return;
+    if (!initial && next === active && canvas.dataset.model !== 'error') return;
     const id = ++requestId;
-    if (warmup) scope.clearTimeout(warmup);
+    stopWarmup();
+    clearWaitTimer();
     const switching = !loads.has(next) && (pendingChoice || loads.get(active)?.controller);
     if (pendingChoice) {
       scope.clearTimeout(pendingChoice);
@@ -163,40 +227,51 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     canvas.dataset.scene = String(next);
     canvas.dataset.theme = themes[next];
     canvas.dataset.model = 'loading';
-    // Keep the last model moving until its successor is available. Start each
-    // change at the current projected points, including an interrupted morph.
-    let loaded = false;
-    function show(cloud, kind) {
+    // Hand off fast and cached switches directly. For a longer wait, clear
+    // the previous silhouette and show only the neutral entrance particles.
+    function neutral(state) {
+      // Keep any camera changes through an error and a retry of this model.
+      if (data || model !== next) {
+        rotation = elevation = wait = 0;
+        setZoom(1);
+      }
+      data = null;
+      model = next;
+      label(state);
+    }
+    if (!data) neutral('waiting');
+    else waitTimer = scope.setTimeout(() => {
+      if (stopped || id !== requestId) return;
+      waitTimer = 0;
+      neutral('waiting');
+      sync();
+    }, 180);
+    function show(cloud) {
       if (id !== requestId || stopped) return;
+      clearWaitTimer();
       if (data) {
         from?.set(live);
         label('morph');
-      } else label('assemble');
-      data = cloud;
-      packedModel = kind === 'cloud';
-      model = next;
-      // While the full model is arriving, the visitor can already turn,
-      // pan and zoom its procedural preview. Keep that view on replacement.
-      if (!loaded) {
         rotation = elevation = wait = 0;
         setZoom(1);
-        loaded = true;
-      }
-      canvas.dataset.model = kind;
+      } else label('assemble');
+      data = cloud;
+      model = next;
+      canvas.dataset.model = 'cloud';
       sync();
     }
-    function recover() {
-      if (!loaded && !stopped && id === requestId) show(fallback(next), 'procedural');
+    function unavailable() {
+      if (id !== requestId || stopped) return;
+      clearWaitTimer();
+      neutral('error');
+      canvas.dataset.model = 'error';
+      sync();
     }
     function request() {
       if (stopped || id !== requestId) return;
       pendingChoice = 0;
       cancelOtherLoads(next);
-      const timer = scope.setTimeout(recover, 2200);
-      loadModel(next, 'high').then(cloud => {
-        show(cloud, 'cloud');
-        if (!stopped && id === requestId) warmup = scope.setTimeout(() => warmAdjacent(next), 850);
-      }, recover).finally(() => scope.clearTimeout(timer));
+      loadModel(next, 'high').then(show, unavailable);
     }
     // Reuse an in-flight transfer on a quick backtrack. On a longer
     // sequence, stop the old transfer and load only the settled choice.
@@ -309,11 +384,11 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     const yaw = (rotation / degree).toFixed(3);
     if (canvas.dataset.yaw !== yaw) canvas.dataset.yaw = yaw;
     if (canvas.dataset.elevation !== elevation.toFixed(2)) canvas.dataset.elevation = elevation.toFixed(2);
-    updateTransforms();
+    if (data) updateTransforms();
     const moving = phase === 'morph' || phase === 'assemble';
     const entry = phase === 'assemble';
     const centreX = side * (.5 + offsetX), centreY = side * (.5 + offsetY);
-    const m = matrices, points = data, coded = packedModel;
+    const m = matrices, points = data;
     const start = entry ? dust : from;
     const total = count * 4;
     const projection = scale * magnification;
@@ -326,13 +401,9 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
       if (!points) {
         x=dust[j]; y=dust[j+1]; z=dust[j+2]; level=sparks[i];
       } else {
-        // Procedural fallback scenes have a continuous intensity and no moving parts.
         const a = points[j], b = points[j+1], d = points[j+2], value = points[j+3];
-        let k = 0;
-        if (coded) {
-          k = (value >> 8) * 12;
-          level = brightness[value & 255] * gain;
-        } else level = value * gain;
+        const k = (value >> 8) * 12;
+        level = brightness[value & 255] * gain;
         x = a*m[k]+b*m[k+1]+d*m[k+2]+m[k+3];
         y = a*m[k+4]+b*m[k+5]+d*m[k+6]+m[k+7];
         z = a*m[k+8]+b*m[k+9]+d*m[k+10]+m[k+11];
@@ -391,7 +462,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     return held || paused || reduced.matches || document.body.classList.contains('motion-paused');
   }
   function enabled() {
-    return !!image && !stopped && (expanded || visible) && !still() && !covered();
+    return !!data && !!image && !stopped && (expanded || visible) && !still() && !covered();
   }
   function tick(now) {
     frame = 0;
@@ -406,7 +477,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   }
   function sync() {
     if (stopped) return;
-    if ((!expanded && !visible) || covered()) cancelOtherLoads(active);
+    scheduleWarmup();
     const run = enabled();
     if (!run) {
       // Pausing animation still allows manual rotation and pinch. Theme
@@ -596,10 +667,12 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   on(document, 'portfolio:theme', () => { setPalette(); sync(); });
   on(document, 'portfolio:motion', sync);
   on(document, 'visibilitychange', sync);
+  on(document, 'portfolio:filter', scheduleWarmup);
   on(reduced, 'change', sync);
-  const limitData = () => { if (constrained()) cancelOtherLoads(active); };
-  if (connection?.addEventListener) on(connection, 'change', limitData);
-  on(reducedData, 'change', limitData);
+  if (connection?.addEventListener) on(connection, 'change', scheduleWarmup);
+  on(reducedData, 'change', scheduleWarmup);
+  on(zone, 'pointerover', anticipate);
+  on(zone, 'focusin', anticipate);
   const fit = () => resize();
   on(mobile, 'change', fit);
   on(window, 'resize', fit);
@@ -620,6 +693,7 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
   if (main) mo.observe(main, { attributes:true, attributeFilter:['inert'] });
   const scene = window.SkillLoreScene = {
     select(index) { select(index); },
+    retry() { if (canvas.dataset.model === 'error') select(active); },
     pause(value = true) { if (paused !== !!value) { paused = !!value; sync(); } },
     hold(value) { if (held !== !!value) { held = !!value; sync(); } },
     turn(yaw, pitch = 0) {
@@ -655,10 +729,12 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     destroy() {
       if (stopped) return;
       stopped = true;
-      if (warmup) scope.clearTimeout(warmup);
+      stopWarmup();
+      clearWaitTimer();
       if (pendingChoice) scope.clearTimeout(pendingChoice);
       cancelOtherLoads();
       loads.clear();
+      failed.clear();
       finish(true);
       cancelStill();
       if (frame) cancelAnimationFrame(frame);
@@ -672,9 +748,10 @@ function installSkillParticles(scope, canvas, ctx, themes, makeScene) {
     scene.destroy();
     if (window.SkillLoreScene === scene) delete window.SkillLoreScene;
   });
-  label("waiting");
   setPalette();
   resize();
   select(active, true);
   return true;
 }
+// The worker and the in-page retry must both reject a stale preview renderer.
+installSkillParticles.version = 3;

@@ -124,6 +124,8 @@
     & .directory-controls .result-status { margin: .75rem .5rem 0; font-size: .8125rem; }
     & .skill-workspace, & .skill-stage { display: contents; }
     & .lore-guides, & .lore-orbit { pointer-events: none; }
+    /* The decorative layer has its own shapes, including a clock hand. */
+    &:has(.skill-load:not([hidden])) .lore-orbit { visibility: hidden; }
     & .lore-guides i:nth-child(2), & .lore-guides i:nth-child(4) { display: none; }
     & .lore-guides i:nth-child(1) { left: calc(var(--sv-side) / 2); }
     & .lore-guides i:nth-child(3) { right: calc(var(--sv-side) / 2); }
@@ -143,15 +145,40 @@
       width: min(100%, max(400px, 72svh), 800px);
       aspect-ratio: 1;
     }
-    & .skill-model-slot[aria-busy="true"]::after {
-      content: "";
+    & .skill-view-picture { position: absolute; inset: 0; }
+    & .skill-load {
       position: absolute;
-      inset: 50% 0 auto auto;
-      width: 7px;
-      height: 7px;
-      background: var(--sv-blue);
-      box-shadow: 0 0 12px var(--sv-blue);
+      z-index: 2;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      display: grid;
+      justify-items: center;
+      gap: .625rem;
+      box-sizing: border-box;
+      width: max-content;
+      max-width: calc(100% - 16px);
+      padding: .5rem .875rem;
+      color: var(--sv-ink);
+      background: color-mix(in srgb, var(--sv-bg) 92%, transparent);
+      font: 500 .9375rem/1.5 var(--sv-type);
+      text-align: center;
+      overflow-wrap: anywhere;
       pointer-events: none;
+    }
+    & .skill-load button {
+      appearance: none;
+      pointer-events: auto;
+      cursor: pointer;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 5px 1.25rem;
+      border: 1px solid currentColor;
+      background: var(--sv-bg);
+      color: var(--sv-blue);
+      font: inherit;
+      &:hover { background: var(--sv-panel); }
+      &:focus-visible { outline: 2px solid var(--sv-ink); outline-offset: 2px; }
     }
     & .skill-visual {
       position: absolute;
@@ -588,6 +615,17 @@
         overflow-y: auto;
       }
       & .skill-view-stage { grid-area: auto; }
+      & .skill-load {
+        gap: var(--sv-gap);
+        padding: var(--sv-gap);
+        max-width: 100%;
+        font-size: min(.9375rem, var(--sv-key) * .39);
+      }
+      & .skill-load button {
+        min-width: var(--sv-key);
+        min-height: var(--sv-key);
+        padding: 0 .75em;
+      }
       & .skill-view-footer {
         display: grid;
         grid-area: auto;

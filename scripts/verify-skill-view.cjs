@@ -95,8 +95,119 @@ function prepare() {
     scope.on(button, 'click', () => select(index + Number(button.dataset.skillStep)));
   }
   select(0);
-  return installSkillParticles(scope,canvas,canvas.getContext('2d'),themes,
-    () => { throw Error('unexpected model fallback'); });
+  const mount = install => install(scope,canvas,canvas.getContext('2d'),themes);
+  if (window.installSkillParticles) return mount(window.installSkillParticles);
+  // Same retry hook as the worker supplies when the renderer is offline.
+  canvas.mountSkillParticles = mount;
+  canvas.dataset.pointSource = 'skill';
+  canvas.dataset.model = 'error';
+  return true;
+}
+
+async function checkLoading(page, loaded, toolbar, dialog) {
+  const notice = page.locator('.skill-load');
+  const retry = page.getByRole('button',{name:'Retry',exact:true});
+  const click = i => page.locator('#tab-' + i).click();
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route(/\/skills-08\.bin\b/, async route => {
+    await gate;
+    await route.fallback();
+  }, {times:1});
+  await page.route(/\/skills-06\.bin\b/, route => route.fulfill({status:503,body:''}), {times:1});
+  try {
+    await click(7);
+    await notice.waitFor();
+    assert.equal(await notice.locator('[role=status]').textContent(),'Loading model');
+    assert.equal(await retry.count(),0);
+    await toolbar.click();
+    await dialog.locator('.skill-load').waitFor();
+    assert.equal(await dialog.getByRole('img').getAttribute('aria-busy'),'true');
+  } finally { release(); }
+  await loaded(7);
+  assert(await notice.isHidden());
+  await page.keyboard.press('Escape');
+  await click(0);
+  await loaded(0);
+  await click(7);
+  await loaded(7);
+  assert(await notice.isHidden());
+  assert.deepEqual(await page.evaluate(() => transfers.map(x => x.id)),[1,8],
+    'returning to 08 reuses the decoded cloud');
+
+  await click(5);
+  await retry.waitFor();
+  assert.equal(await notice.locator('[role=status]').textContent(),'The model couldn’t load.');
+  assert.equal(await page.locator('.skill-model-slot [role=img]').getAttribute('aria-busy'),'false');
+  await toolbar.click();
+  await page.evaluate(() => { document.documentElement.lang = 'zh-HK'; });
+  const again = dialog.getByRole('button',{name:'重試',exact:true});
+  await again.waitFor();
+  assert.equal(await notice.locator('[role=status]').textContent(),'無法載入模型');
+  await again.press('Enter');
+  await loaded(5);
+  assert(await notice.isHidden());
+  assert(await dialog.locator('[data-sv="close"]').evaluate(el => el === document.activeElement));
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { document.documentElement.lang = 'en'; });
+  assert.deepEqual(await page.evaluate(() => transfers.slice(2)),[
+    {id:6,cache:'default'}, {id:6,cache:'reload'}
+  ], 'retry requests fresh bytes for the failed model only');
+  await click(0);
+  await loaded(0);
+}
+
+async function checkPreloads(page) {
+  const network = effectiveType => page.evaluate(effectiveType => {
+    Object.assign(navigator.connection,{effectiveType,saveData:false});
+    navigator.connection.dispatchEvent(new Event('change'));
+  },effectiveType);
+  await network('3g');
+  await page.waitForTimeout(350);
+  assert.deepEqual(await page.evaluate(() => warmRequests),[], 'no speculative requests on 3G');
+  await page.evaluate(() => {
+    document.querySelector('#tab-1').hidden = true;
+    document.querySelector('#tab-7').hidden = true;
+  });
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route(/\/skills-0[37]\.bin\b/, async route => {
+    await gate;
+    await route.fallback();
+  }, {times:2});
+  try {
+    await network('4g');
+    await page.waitForFunction(() => warmRequests.length >= 2);
+    await page.locator('#tab-3').focus();
+    await page.waitForTimeout(180);
+    assert.deepEqual(await page.evaluate(() => warmRequests.slice().sort()),[3,7],
+      'only two visible neighbours in flight, skipping filtered tabs');
+  } finally { release(); }
+  await page.waitForFunction(() => warmRequests.includes(4));
+  await page.evaluate(() => {
+    navigator.connection.saveData = true;
+    navigator.connection.dispatchEvent(new Event('change'));
+    document.querySelector('#tab-1').hidden = false;
+    document.querySelector('#tab-7').hidden = false;
+  });
+}
+
+async function checkRendererRetry(page, origin, loaded) {
+  await page.goto(origin + '/skills.html');
+  assert(await page.evaluate(prepare));
+  await page.addScriptTag({url:origin + '/assets/skill-view.js'});
+  await page.locator('#tab-7').click();
+  const retry = page.getByRole('button',{name:'Retry',exact:true});
+  const tools = page.locator('.skill-model .skill-view-tools');
+  assert(await tools.isHidden());
+  await page.route(/\/skill-particles\.js\?v=3$/, route => route.fulfill({status:503,body:''}), {times:1});
+  await retry.click();
+  await retry.waitFor();
+  await retry.click();
+  await loaded(7);
+  assert(await tools.isVisible());
+  assert(await page.locator('.skill-load').isHidden());
+  assert.equal(await page.locator('[role=tab][aria-selected=true]').getAttribute('id'),'tab-7');
 }
 
 // Reuse the same registered module across different mounts in one document.
@@ -274,6 +385,19 @@ module.exports = async function checkSkillView(browser) {
       return route.fulfill({path:path.join(assets,name)});
     });
     await page.goto(origin + '/skills.html');
+    await page.evaluate(() => {
+      const connection = Object.assign(new EventTarget(), {saveData:true,effectiveType:'4g'});
+      Object.defineProperty(navigator, 'connection', {value:connection,configurable:true});
+      const get = window.fetch;
+      window.transfers = [];
+      window.warmRequests = [];
+      window.fetch = (url, options) => {
+        const id = Number(new URL(url).pathname.match(/skills-0(\d)\.bin/)?.[1]);
+        if (id) transfers.push({id,cache:options.cache});
+        if (id && options.priority === 'low') warmRequests.push(id);
+        return get(url, options);
+      };
+    });
     await page.addScriptTag({url:origin + '/assets/skill-particles.js'});
     assert(await page.evaluate(prepare));
     await page.addScriptTag({url:origin + '/assets/skill-view.js'});
@@ -286,6 +410,8 @@ module.exports = async function checkSkillView(browser) {
     const dialog = page.locator('dialog.skill-view-dialog[open]');
     const control = (name, root = page.locator('.skill-model')) => root.locator('[data-sv="' + name + '"]');
     const toolbar = control('open');
+    await checkLoading(page, loaded, toolbar, dialog);
+    await checkPreloads(page);
     await categoryKeys(page);
     for (const width of [320,390,768,1280]) {
       await page.setViewportSize({width,height:844});
@@ -355,7 +481,8 @@ module.exports = async function checkSkillView(browser) {
     await dialog.waitFor({state:'detached'});
     assert(await toolbar.evaluate(n => document.activeElement === n));
     assert.equal(await page.locator('.skill-model-slot [data-lore-canvas]').count(),1);
-    await checkPageZoom(page, toolbar, dialog, model);
+    // Only Chromium exposes CDP's page-scale and multi-touch controls.
+    if (browser.browserType().name() === 'chromium') await checkPageZoom(page, toolbar, dialog, model);
     await page.emulateMedia({reducedMotion:'no-preference'});
     await control('pause').click();
     assert.equal(await model.getAttribute('data-running'),'false');
@@ -368,6 +495,7 @@ module.exports = async function checkSkillView(browser) {
     assert.equal(await page.locator('article[role=tabpanel]').count(),8);
     assert.equal(await page.locator('.lore-directory .directory-controls').getAttribute('tabindex'), null);
     await checkVisits(page, model, control);
+    await checkRendererRetry(page, origin, loaded);
     assert.deepEqual(errors,[]);
     assert.deepEqual(unexpected,[]);
   } finally { await page.close(); }

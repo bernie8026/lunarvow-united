@@ -13,6 +13,15 @@
     th: ["มุมมองโมเดล","หมุนไปทางซ้าย","หมุนไปทางขวา","หยุดภาพเคลื่อนไหวชั่วคราว","เล่นภาพเคลื่อนไหวต่อ","คืนค่ามุมมอง","ขยายโมเดล","ปิด","ย่อ","ขยาย","ทักษะก่อนหน้า","ทักษะถัดไป","รายการทักษะ","หมวดหมู่ทักษะ","ลากเพื่อหมุน ใช้ปุ่มลูกศรปรับมุมมองและกด 0 เพื่อกลับสู่มุมมองเดิม","กำลังโหลดโมเดล","อ้างอิงการออกแบบ"],
     ru: ["Обзор модели","Повернуть влево","Повернуть вправо","Приостановить анимацию","Возобновить анимацию","Сбросить ракурс","Развернуть модель","Закрыть","Уменьшить","Увеличить","Предыдущий навык","Следующий навык","Список навыков","Категории","Перетащите модель для вращения. Меняйте ракурс стрелками, нажмите 0 для сброса.","Загрузка модели","Оформление по мотивам"],
   };
+  const unavailable = {
+    "zh-HK":["無法載入模型","重試"],
+    en:["The model couldn’t load.","Retry"],
+    "zh-CN":["模型加载失败","重试"],
+    ja:["モデルを読み込めませんでした","再試行"],
+    ko:["모델을 불러오지 못했습니다","다시 시도"],
+    th:["โหลดโมเดลไม่สำเร็จ","ลองอีกครั้ง"],
+    ru:["Не удалось загрузить модель","Повторить"],
+  };
   const gestures = {
     "zh-HK":["單指轉動，雙指縮放同移動。","放大後按住 Shift 拖動或用方向鍵移動畫面。"],
     en:["Drag to rotate. Use two fingers to zoom and pan.","When zoomed in, hold Shift and drag or use the arrow keys to pan."],
@@ -58,11 +67,12 @@
         location.origin !== base.origin || location.pathname !== new URL("skills.html", base).pathname) return;
     const main = document.querySelector("main#main");
     const zone = main?.querySelector(".skills-console.skills-enhanced");
-    const scene = window.SkillLoreScene;
-    if (!zone || zone.hasAttribute("data-skill-view") || !scene?.turn || !scene.expand) return;
+    if (!zone || zone.hasAttribute("data-skill-view")) return;
     const find = selector => zone.querySelector(selector);
     const all = selector => Array.from(zone.querySelectorAll(selector));
     const canvas = find('[data-lore-canvas][data-point-source="skill"]');
+    let scene = canvas?.mountSkillParticles ? null : window.SkillLoreScene;
+    if ((!scene?.turn || !scene.expand) && !canvas?.mountSkillParticles) return;
     const visual = canvas?.closest(".skill-visual"), dial = find(".lore-reticle");
     const caption = find(".lore-object-caption"), object = find("[data-skill-object]");
     const workspace = find(".skill-workspace"), navigation = find(".lore-navigation");
@@ -101,12 +111,15 @@
     }
     const view = document.createElement("div");
     view.className = "skill-model";
-    view.innerHTML = '<div class="skill-model-slot"></div>' + panel("left","pause","right","reset","open");
+    view.innerHTML = '<div class="skill-model-slot"><div class="skill-view-picture" role="img"></div>' +
+      '<div class="skill-load" hidden><span role="status" aria-atomic="true"></span>' +
+      '<button type="button" hidden></button></div></div>' + panel("left","pause","right","reset","open");
     zone.insertBefore(view, workspace);
     const slot = find(".skill-model-slot");
-    slot.setAttribute("role", "img");
+    const picture = find(".skill-view-picture"), notice = find(".skill-load");
+    const message = notice.querySelector("span"), retry = notice.querySelector("button");
     move(dial, visual, canvas);
-    move(visual, slot);
+    move(visual, picture);
     move(caption, view, view.lastElementChild);
     move(navigation, zone, workspace);
     // An article can keep its semantics inside a labelled tabpanel. Retain
@@ -162,7 +175,7 @@
       if (index < 0 || tabs[index].hidden) return;
       const {scene, model, yaw, elevation} = canvas.dataset;
       let pose = pendingView?.index === index ? pendingView : null;
-      if ((held || motionOff()) && Number(scene) === index && model !== "loading" &&
+      if ((held || motionOff()) && Number(scene) === index && model === "cloud" &&
           Number.isFinite(+yaw) && Number.isFinite(+elevation)) {
         pose = {index, yaw:+yaw, elevation:+elevation};
       }
@@ -176,7 +189,7 @@
         return;
       }
       if (blocked() || body.classList.contains("is-booting") ||
-          html.classList.contains("portfolio-finder-open") || canvas.dataset.model === "loading") return;
+          html.classList.contains("portfolio-finder-open") || canvas.dataset.model !== "cloud") return;
       const {yaw, elevation} = pendingView;
       pendingView = null;
       if (!held && !motionOff()) return;
@@ -195,13 +208,17 @@
       syncMotion();
     }
 
+    function syncOrbit() {
+      window.SkillLoreOrbit?.pause?.(!notice.hidden || zone.dataset.skillMotion === "still" ||
+        dialog.open || body.classList.contains("is-booting"));
+    }
     function syncMotion() {
       if (closed) return;
       const disabled = motionOff(), still = held || disabled || blocked() || html.classList.contains("portfolio-finder-open");
       zone.dataset.skillMotion = still ? "still" : "moving";
-      scene.hold(held);
+      scene?.hold(held);
       restorePose();
-      window.SkillLoreOrbit?.pause?.(still || dialog.open || body.classList.contains("is-booting"));
+      syncOrbit();
       for (const node of all('[data-sv="pause"]')) {
         node.hidden = disabled;
         const label = controls[language()][held ? 4 : 3];
@@ -224,9 +241,25 @@
     }
     function syncImage() {
       const busy = canvas.dataset.model === "loading";
+      const failed = canvas.dataset.model === "error";
+      const lang = language(), [problem, again] = unavailable[lang];
+      const waiting = busy && canvas.dataset.phase === "waiting";
+      const text = failed ? problem : waiting ? controls[lang][15] : "";
       restorePose();
-      slot.setAttribute("aria-busy", String(busy));
-      slot.setAttribute("aria-label",busy ? controls[language()][15] : object.textContent || controls[language()][0]);
+      // Keep the status and action outside the busy image for screen readers.
+      picture.setAttribute("aria-busy", String(busy));
+      picture.setAttribute("aria-label", text || object.textContent || controls[lang][0]);
+      if (!failed && document.activeElement === retry) {
+        (dialog.open ? close : tabs.find(tab => tab.getAttribute("aria-selected") === "true"))?.focus({preventScroll:true});
+      }
+      const hideNotice = !text;
+      if (notice.hidden !== hideNotice) {
+        notice.hidden = hideNotice;
+        syncOrbit();
+      }
+      if (message.textContent !== text) message.textContent = text;
+      retry.hidden = !failed;
+      if (retry.textContent !== again) retry.textContent = again;
     }
     function update() {
       if (closed) return;
@@ -293,7 +326,7 @@
     function dismiss(restoreFocus = true) {
       if (!dialog.contains(visual)) return;
       if (dialog.open) dialog.close();
-      slot.append(visual);
+      slot.append(picture, notice);
       html.classList.remove("skill-view-open");
       scene.expand(false);
       syncMotion();
@@ -305,7 +338,7 @@
         fitViewport();
         dialog.showModal();
         html.classList.add("skill-view-open");
-        find(".skill-view-stage").append(visual);
+        find(".skill-view-stage").append(picture, notice);
         scene.expand(true);
         syncMotion();
         close.focus({preventScroll:true});
@@ -317,7 +350,7 @@
       syncMotion();
     }
     function keys(event) {
-      if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || blocked()) return;
+      if (!scene || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || blocked()) return;
       if (dialog.open && event.key === "Tab") {
         const buttons = Array.from(dialog.querySelectorAll("button")).filter(n => n.getClientRects().length);
         const first = buttons[0], last = buttons[buttons.length - 1];
@@ -345,6 +378,38 @@
       event.stopPropagation();
     }
     const {on} = scope;
+    // A failed renderer request can be retried without reloading the
+    // protected chapter or losing the selected tab. Model retries only
+    // request the failed .bin, leaving all successful downloads intact.
+    const tools = view.querySelector(".skill-view-tools");
+    tools.hidden = !scene;
+    let cancelRetry;
+    on(retry, "click", () => {
+      if (blocked() || canvas.dataset.model !== "error") return;
+      if (scene) return scene.retry();
+      canvas.dataset.model = "loading";
+      canvas.dataset.phase = "waiting";
+      const script = document.createElement("script");
+      script.src = new URL("assets/skill-particles.js?v=3", base).href;
+      function finish(event) {
+        scope.clearTimeout(timer);
+        script.onload = script.onerror = cancelRetry = null;
+        script.remove();
+        if (closed) return;
+        const install = window.installSkillParticles;
+        if (event?.type === "load" && install?.version === 3 && canvas.mountSkillParticles?.(install)) {
+          scene = window.SkillLoreScene;
+          tools.hidden = false;
+          update();
+        } else {
+          canvas.dataset.phase = "error";
+          canvas.dataset.model = "error";
+        }
+      }
+      const timer = scope.setTimeout(finish, 10000);
+      script.onload = script.onerror = cancelRetry = finish;
+      document.head.append(script);
+    });
     if (viewport) {
       on(viewport, "resize", followViewport);
       on(viewport, "scroll", followViewport);
@@ -398,10 +463,10 @@
     state.observe(body, {attributes:true,attributeFilter:["class"]});
     state.observe(main, {attributes:true,attributeFilter:["inert"]});
     const loading = new MutationObserver(records => {
-      if (records.some(r => r.attributeName === "data-model")) syncImage();
+      if (records.some(r => r.attributeName !== "data-zoom")) syncImage();
       if (records.some(r => r.attributeName === "data-zoom")) syncZoom();
     });
-    loading.observe(canvas, {attributes:true,attributeFilter:["data-model","data-zoom"]});
+    loading.observe(canvas, {attributes:true,attributeFilter:["data-model","data-phase","data-zoom"]});
     zone.dataset.skillView = "ready";
     update();
     // Restore after the router has reapplied its filters and the last
@@ -410,6 +475,7 @@
     scope.cleanup(() => {
       rememberView();
       closed = true;
+      cancelRetry?.();
       loading.disconnect();
       state.disconnect();
       dismiss(false);

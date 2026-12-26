@@ -497,26 +497,37 @@ function fitSkillScene(bytes) {
     .replace(phoneCentre, "height * .5");
 }
 
-// Only extend the known, decrypted Skills renderer. Keep its original route,
-// registration and geometry as the network-independent fallback.
+// Only extend the known, decrypted Skills renderer. Keep its route and
+// registration, but never fall through to the old geometry on a slow network.
 async function skillsRenderer(bytes) {
   const fitted = fitSkillScene(bytes);
   const hook = "canvas.style.touchAction = 'pan-y';";
   if (typeof fitted !== "string" || !fitted.includes(hook) ||
       !fitted.includes("function makeScene(index, total)") ||
       !fitted.includes('register("skills-lore-scene"') || !fitted.includes("const themes =")) return fitted;
+  // The router can mount this registration again after an in-page retry
+  // has successfully loaded the standalone renderer.
+  let renderer = `if (window.installSkillParticles?.version === 3 &&
+      window.installSkillParticles(scope, canvas, ctx, themes)) return;`;
   try {
-    const response = await fetch(new URL("assets/skill-particles.js?v=2", base), {
-      cache:"no-cache", signal:AbortSignal.timeout(2500)
+    const response = await fetch(new URL("assets/skill-particles.js?v=3", base), {
+      cache:"no-cache", signal:AbortSignal.timeout(10000)
     });
-    if (!response.ok) return fitted;
-    const code = await response.text();
-    if (!code.startsWith("// LVP2 ") || !code.includes("function installSkillParticles(")) return fitted;
-    return fitted.replace(hook, () => code +
-      "\n  if (installSkillParticles(scope, canvas, ctx, themes, makeScene)) return;\n  " + hook);
-  } catch {
-    return fitted;
-  }
+    const code = response.ok ? await response.text() : "";
+    if (code.startsWith("// LVP2 ") && code.includes("function installSkillParticles(") &&
+        code.includes("installSkillParticles.version = 3;")) {
+      renderer = code + "\n  if (installSkillParticles(scope, canvas, ctx, themes)) return;\n";
+    }
+  } catch { /* The view offers a local retry for this mount below. */ }
+  return fitted.replace(hook, () => renderer + `
+  canvas.closest(".skills-console")?.classList.add("skills-fitted");
+  canvas.dataset.pointSource = "skill";
+  canvas.dataset.phase = "error";
+  canvas.dataset.model = "error";
+  canvas.mountSkillParticles = install => install(scope, canvas, ctx, themes);
+  scope.cleanup(() => { delete canvas.mountSkillParticles; });
+  return;
+  ` + hook);
 }
 
 async function handle(request, path) {
@@ -526,6 +537,7 @@ async function handle(request, path) {
   // Legacy entry links still resolve through the gate, even in an active session.
   if (path === "unlock.html") return gate(request, head);
   if (files !== null) {
+    if (path === "assets/skill-particles.js") return fetch(request, {cache:"reload"});
     if (packedModel.test(path)) return fetch(request);
     const file = files.get(path);
     if (!file) return response("Not found", 404, "text/plain; charset=utf-8", head);
