@@ -376,6 +376,43 @@ test('a new controller can answer a dropped initial state check, never the old r
   assert.deepEqual(view.navigations, []);
 });
 
+test('a returning locked preload worker finishes its update before a fresh challenge is shown', async () => {
+  const view = await gate({pendingActivation:true,siteBytes:36617412});
+  const workers = view.context.navigator.serviceWorker, previous = workers.controller;
+  const next = Object.assign(new EventTarget(), {
+    scriptURL:previous.scriptURL,postMessage:previous.postMessage
+  });
+  let updates = 0;
+  view.registration.update = async () => {
+    updates++;
+    view.registration.installing = next;
+    view.registration.dispatchEvent(new Event('updatefound'));
+  };
+  previous.postMessage = (message,[port]) => {
+    assert.equal(message.type,'STATE');
+    port.postMessage({ok:true,unlocked:false,siteBytes:36617412});
+  };
+  view.registration.active = previous;
+  view.registration.installing = null;
+  previous.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert.equal(updates,1);
+  assert.equal(view.requests.length,0);
+  assert.equal(view.widgets.length,0);
+  workers.controller = next;
+  workers.dispatchEvent(new Event('controllerchange'));
+  await view.flush();
+  assert.equal(view.requests.length,0,'an installing worker cannot receive the archive');
+  view.registration.active = next;
+  view.registration.installing = null;
+  next.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert.deepEqual(view.messages.map(item=>item.type),['STATE']);
+  assert.deepEqual(view.requests.map(item=>item.method),['GET']);
+  assert.equal(view.widgets.length,1);
+  assert.equal(view.phase(),'ready');
+});
+
 test('a second controller change leaves a visible retry instead of a loop', async () => {
   const view = await gate({pendingActivation:true});
   const workers = view.context.navigator.serviceWorker;

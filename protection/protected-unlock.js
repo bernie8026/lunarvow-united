@@ -890,14 +890,18 @@
     await waitForControl();
   }
 
-  async function waitForControl() {
-    if (!activeWorker()) await new Promise((resolve, reject) => {
+  async function waitForControl(previous = null, timeout = 10000) {
+    const ready = () => {
+      const controller = activeWorker();
+      return controller && controller !== previous;
+    };
+    if (!ready()) await new Promise((resolve, reject) => {
       // Firefox may report controllerchange while that controller is still
       // installing. A state transition can make it active with no second
       // controllerchange. Recheck the same identity/scope on either event.
       const workers = navigator.serviceWorker;
       const installing = new Set();
-      const timer = setTimeout(() => finish(new Error("Control unavailable")), 10000);
+      const timer = setTimeout(() => finish(new Error("Control unavailable")), timeout);
       function finish(error) {
         clearTimeout(timer);
         workers.removeEventListener("controllerchange", check);
@@ -907,7 +911,7 @@
         else resolve();
       }
       function check() {
-        if (activeWorker()) return finish();
+        if (ready()) return finish();
         for (const worker of [workers.controller, registration.installing, registration.waiting]) {
           if (!worker || installing.has(worker)) continue;
           installing.add(worker);
@@ -923,8 +927,9 @@
   async function initialState() {
     await activateWorker();
     const first = activeWorker();
+    let session;
     try {
-      return await request({ type: 'STATE' });
+      session = await request({ type: 'STATE' });
     } catch (error) {
       // An update can retire the old controller before it answers. Repeat
       // only this read, once, after checking the replacement's identity.
@@ -933,6 +938,19 @@
       await waitForControl();
       return request({ type: 'STATE' });
     }
+    // A returning visitor may have the original preload worker controlling a
+    // new entrance. Finish that upgrade before spending a one-use response.
+    // An already unlocked tab must keep its existing in-memory session.
+    if (!session.unlocked && session.siteBytes > 0 && session.preloadPort !== 1 && registration.update) {
+      registration.update().catch(() => {});
+      try { await waitForControl(first,6000); }
+      catch (error) {
+        if (first === activeWorker() && !registration.installing && !registration.waiting) return session;
+        throw error;
+      }
+      return request({type:'STATE'});
+    }
+    return session;
   }
 
   // A fresh page may fetch public artwork immediately. On a returning
