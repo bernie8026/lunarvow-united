@@ -202,6 +202,9 @@
     return promise;
   }
   const api = {
+    // One short, document-local history shared with the chapter layout.
+    // Only router entry IDs and vertical offsets are retained.
+    viewOffsets: new Map(),
     register(page, factory) {
       // A late script can still run after removal. Ignore its registration.
       if (retired.has(document.currentScript) || !chapters.has(page) || typeof factory !== "function") return;
@@ -438,7 +441,7 @@
     // Keep a small number of offsets and control settings in this document.
     const visits = typeof entry === "string" && entry && scope?.memory ? (scope.memory.visits ??= new Map()) : null;
     const saved = visits?.get(entry), visit = {};
-    const fragment = followSection(main, page, saved?.top, nestedReload);
+    const fragment = followSection(main, page, api.viewOffsets.get(entry) ?? saved?.top, nestedReload);
     const plain = () => {
       fragment?.ready();
       const dispose = () => fragment?.cancel();

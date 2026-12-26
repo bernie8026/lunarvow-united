@@ -32,6 +32,19 @@ const lab = [
   '<section id="drone-reference"><h2>Parts</h2></section></div>',
 ].join('');
 
+// Reproduce the original gallery's sizing rules with a local placeholder.
+const photo = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2296%22 height=%2260%22/%3E';
+const gallery = [
+  '<style>.ref-photo-thumbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}',
+  '.ref-photo-thumb{min-width:0;min-height:60px}.ref-photo-thumb img{flex:none}</style>',
+  '<div class="ref-chapter ref-photography"><section class="ref-hero">',
+  '<div class="ref-hero-copy"><h1 id="ref-photo-title">Gallery</h1></div>',
+  '<div class="ref-photo-gallery"><div class="ref-photo-thumbs">',
+  ...['First', 'Middle', 'Last'].map(label =>
+    '<button class="ref-photo-thumb"><img alt="" src="' + photo + '"><span>' + label + '</span></button>'),
+  '</div></div></section><section><h2 id="ref-photo-compare-title">Compare</h2></section></div>',
+].join('');
+
 async function checkPinchZoom(page) {
   const driver = await page.context().newCDPSession(page);
   const zoom = async scale => {
@@ -82,6 +95,11 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await page.locator('[data-portfolio-identity]').waitFor();
     await page.evaluate(({name, html, hash}) => {
       history.replaceState(null, '', '/' + name + '.html?lang=zh-HK' + hash);
+      // The original page router runs before the layout on a traversal.
+      history.scrollRestoration = 'manual';
+      window.addEventListener('popstate', event => {
+        if (event.state?.portfolioRoute) scrollTo({top:0, behavior:'instant'});
+      });
       document.body.dataset.page = name;
       const main = document.getElementById('main');
       if (html) {
@@ -168,7 +186,20 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await page.goForward();
     await view('explore');
     await page.locator('.folio-directory-toggle').click();
-    await page.locator('.footer-directory [data-folio-destination="flight-lab"]').waitFor();
+    const workshop = page.locator('.footer-directory [data-folio-destination="flight-lab"]');
+    await workshop.waitFor();
+    await page.locator('.pf-trigger').click();
+    const query = page.locator('.pf-input');
+    for (const term of ['Flight lab', '編程試飛', '비행 실습']) {
+      await query.fill(term);
+      await frame();
+      assert.equal(await page.locator('.pf-option .pf-label').first().textContent(), await workshop.textContent(),
+        'a translated workshop title outranks generic chapter keywords');
+    }
+    await query.fill('STEM');
+    await frame();
+    assert.equal(await page.locator('.pf-option .pf-symbol').first().textContent(), '08');
+    await page.keyboard.press('Escape');
 
     await page.setViewportSize({width:390, height:844});
     await visit('projects', projects);
@@ -218,6 +249,28 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await page.goBack();
     await view('lunar');
 
+    // Model the router's unique history entries and its initial scroll to
+    // the top. Two visits to Lunar must retain different reading positions.
+    await page.addStyleTag({content:'#main { min-height: 2000px !important }'});
+    const visits = [['lunar', 330], ['aerovate', 125], ['lunar', 245]];
+    for (const [index, [id, top]] of visits.entries()) {
+      if (index) await page.locator('.folio-view[data-view="' + id + '"]').evaluate(el => el.click());
+      await view(id);
+      await page.evaluate(({index, top}) => {
+        history.replaceState({portfolioRoute:'test-' + index}, '', location.href);
+        window.dispatchEvent(new Event('pageshow'));
+        scrollTo({top, behavior:'instant'});
+      }, {index, top});
+      await frame();
+      assert.equal(await page.evaluate(() => scrollY), top);
+    }
+    for (const [move, index] of [['goBack', 1], ['goBack', 0], ['goForward', 1], ['goForward', 2]]) {
+      const [id, top] = visits[index];
+      await page[move]();
+      await view(id);
+      assert.equal(await page.evaluate(() => scrollY), top);
+    }
+
     await visit('about', about, '#game-library');
     await view('game-library');
     assert.equal(await page.locator('#main-nav > a[aria-current]').getAttribute('data-destination'), 'games');
@@ -244,8 +297,67 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await view('flight-lab');
     await page.locator('.folio-edit').click();
     assert.equal(await page.locator('.flight-lab-workbench input').inputValue(), '9');
+
+    // A change in window width must resize the thumbnails and their labels
+    // together, including when WebKit keeps the same gallery subgrid.
+    await page.setViewportSize({width:1024, height:768});
+    await visit('photography', gallery);
+    await page.evaluate(() => { document.body.dataset.portfolioMedia = 'photography'; });
+    await view('ref-photo-title');
+    for (const width of [1133, 1440, 840, 1194]) {
+      await page.setViewportSize({width, height:722});
+      await frame();
+      assert(await page.locator('.ref-photo-thumb').evaluateAll(els => els.length === 3 &&
+        els.every(el => el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + 1)), 'Thumbnails fit at ' + width);
+    }
+
+    // The site map is the last link. It should fit in landscape on a
+    // tablet and remain reachable in a shorter, scrollable sidebar.
+    await page.setViewportSize({width:1133, height:680});
+    await visit('sitemap', '<h1>Site map</h1><div style="height:1800px"></div>');
+    const sidebar = page.locator('#main-nav');
+    const active = sidebar.locator('[aria-current="page"]');
+    assert.equal(await active.getAttribute('data-destination'), 'sitemap');
+    assert(await sidebar.evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+    await page.locator('.folio-language').tap();
+    assert(await active.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    }), 'language choices leave the last link reachable');
+    await page.keyboard.press('Escape');
+    const search = page.locator('#folio-header .pf-trigger');
+    assert(await search.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return el.getAttribute('aria-label') && box.width >= 44 && box.height >= 44 &&
+        document.querySelector('#folio-header .brand').getBoundingClientRect().right <= box.left;
+    }));
+    await page.evaluate(() => scrollTo(0, 300));
+    await page.setViewportSize({width:1133, height:490});
+    await frame();
+    const fitsSidebar = el => {
+      const box = el.parentElement.getBoundingClientRect(), item = el.getBoundingClientRect();
+      return item.top >= box.top - 1 && item.bottom <= box.bottom + 1;
+    };
+    assert(await active.evaluate(fitsSidebar));
+    const projectsLink = sidebar.locator('[data-destination="projects"]');
+    for (const action of ['tap', 'click']) {
+      await sidebar.locator('a').first().focus();
+      assert(await sidebar.locator('a').first().evaluate(fitsSidebar));
+      // With the current chapter offscreen, focus from a pointer press
+      // must not shift the link out from under the finger or mouse.
+      await projectsLink.evaluate(el => {
+        delete el.dataset.activated;
+        el.addEventListener('click', event => {
+          event.preventDefault();
+          el.dataset.activated = 'yes';
+        }, {once:true});
+      });
+      await projectsLink[action]();
+      assert.equal(await projectsLink.getAttribute('data-activated'), 'yes', action + ' activates the requested link');
+    }
+    assert.equal(await page.evaluate(() => scrollY), 300);
     assert.deepEqual(errors, []);
-    console.log('PASS chapter layouts, navigation, translations, filters, history, library fallback and flight editor');
+    console.log('PASS chapter layouts, navigation, translations, filters, history, gallery resizing, short sidebar, library fallback and flight editor');
   } finally {
     await page.close();
   }

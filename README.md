@@ -39,7 +39,10 @@ and leaves keyboard navigation inside the frame to the browser.
 | Review a STEM route | Edit the grid instructions, step through them, scrub the timeline or change playback speed. Use Undo and Redo to revisit recent edits. |
 
 Escape closes the active viewer or search. The search works locally with
-chapter links, headings and course titles. On Photography, search for a
+chapter links, headings and course titles. Exact section names in any of
+the seven languages rank ahead of general keyword matches. For example,
+searching for `Flight lab` on a Chinese page lists the workshop before
+the STEM overview. On Photography, search for a
 photo title to select the image in the gallery. On STEM, choose a part by
 name to focus its description and highlight its marker. You can also select
 a Skills model or a Projects filter by name. Search uses the available tabs
@@ -238,6 +241,9 @@ and internal router. The verification screen and nested archive have their
 own independent layouts.
 
 - The desktop sidebar groups links to all eleven pages and the game library.
+  In short landscape windows, Search moves next to the name. If the links
+  need more space, the sidebar scrolls independently and keeps the current
+  page or keyboard focus in view.
   At 1000 CSS pixels or narrower, the same links open from a compact header.
   Search, theme and language controls stay reachable with the menu closed.
   The footer directory expands on demand. The sitemap groups page and
@@ -246,6 +252,9 @@ own independent layouts.
   fragment on its chapter URL. Visitors can link straight to a view such
   as `projects.html#lunar`, `about.html#game-library` or
   `stem.html#flight-lab`. Back and Forward restore the selected view.
+  In the same document the layout remembers the reading position for up
+  to 32 recent history entries. Revisiting a project can have a different
+  position each time. A reload clears this in-memory list.
   Use `about.html#my-story` to share the biography. A fresh visit to a bare
   About URL still opens the home page.
 - The homepage pairs an introduction with the original interactive carousel.
@@ -266,8 +275,9 @@ own independent layouts.
 After editing the runtime, run `node scripts/sync-verification-gate.cjs`
 to regenerate the publication and its resource manifest. Run
 `node scripts/verify-ui-clarity.cjs` to include the synthetic
-`scripts/verify-portfolio-layout.cjs` checks for history, seven languages,
-filters, print, focus, magnification, library fallback and the flight editor.
+`scripts/verify-portfolio-layout.cjs` checks for reading positions, gallery
+resizing, sidebar navigation, seven languages, filters, print, focus,
+magnification, library fallback and the flight editor.
 
 ### Post-unlock interface improvements
 

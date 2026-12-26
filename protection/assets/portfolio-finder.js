@@ -98,7 +98,7 @@
     photography: ["攝影作品", "Photography", "摄影作品", "写真作品", "사진 작품", "ผลงานภาพถ่าย", "Фотографические работы",
       "攝影", "摄影", "写真", "사진", "ภาพถ่าย", "Фотография"],
     equipment: ["器材室", "Equipment", "機材室", "장비실", "ห้องอุปกรณ์", "Оборудование", "攝影器材", "摄影器材"],
-    stem: ["STEM 實驗室", "STEM laboratory", "STEM 实验室", "STEM ラボ", "STEM 실험실", "ห้องปฏิบัติการ STEM", "Лаборатория STEM",
+    stem: ["STEM", "STEM 實驗室", "STEM laboratory", "STEM 实验室", "STEM ラボ", "STEM 실험실", "ห้องปฏิบัติการ STEM", "Лаборатория STEM",
       "STEM 創作", "STEM projects", "STEM 创作", "STEM 作品", "STEM 프로젝트", "โครงการ STEM", "проекты STEM"],
     contact: ["聯絡我", "联系我", "聯繫我", "contact me"],
   })) {
@@ -192,12 +192,14 @@
         const label = compact(link.querySelector("[data-i18n]")?.textContent || link.textContent);
         if (label && !["#main", "#top"].includes(hash)) {
           const existing = shortcuts.get(name + hash);
-          const terms = normalize(link.dataset.folioTerms || "");
+          const aliases = (link.dataset.folioTerms || "").split("\n").map(normalize).filter(Boolean);
+          const terms = aliases.join(" ");
           if (existing) {
+            existing.aliases.push(...aliases);
             if (terms) existing.tokens += " " + terms;
           } else {
             const tokens = normalize(hash + " " + terms);
-            shortcuts.set(name + hash, {name, label, link, href, hash, text:normalize(label), tokens});
+            shortcuts.set(name + hash, {name, label, link, href, hash, text:normalize(label), tokens, aliases});
           }
         }
         return;
@@ -291,7 +293,10 @@
       const direct = chapter && entry.link && !entry.hash && chapter(entry);
       const combined = entry.text + " " + entry.tokens;
       if (!direct && !words.every(word => combined.includes(word))) continue;
-      const score = direct || entry.text === phrase || entry.number === phrase || entry.alias === phrase ? 0 : entry.text.startsWith(phrase) ? 1 :
+      // An exact translated label such as "Flight lab" ranks ahead of
+      // the general STEM page that happens to contain both keywords.
+      const exact = direct || entry.text === phrase || entry.number === phrase || entry.alias === phrase || entry.aliases?.includes(phrase);
+      const score = exact ? 0 : entry.text.startsWith(phrase) ? 1 :
         entry.text.includes(phrase) ? 2 : entry.name === phrase ? 3 : 4;
       ranked.push({entry, score});
     }

@@ -191,8 +191,8 @@
           li.append(link);
           list.append(li);
         }
-        // Only public navigation labels go into search, never hidden copy.
-        link.dataset.folioTerms = [...new Set([...(labels[key] || [key]), ...(compactLabels[key] || [])])].join(" ");
+        // Keep the boundaries of translated menu labels for exact searches.
+        link.dataset.folioTerms = [...new Set([...(labels[key] || [key]), ...(compactLabels[key] || [])])].join("\n");
       }
     }
   }
@@ -219,13 +219,31 @@
       link.prepend(icon(key));
       nav.append(link);
     }
+    const narrow = window.matchMedia("(max-width: 1000px)");
+    function revealDestination() {
+      if (narrow.matches || nav.scrollHeight <= nav.clientHeight) return;
+      const link = nav.querySelector("a:focus-visible") || nav.querySelector("a[aria-current]");
+      if (!link) return;
+      // Only scroll the sidebar. Rotating a tablet or moving keyboard focus
+      // must leave the reader's place in the article alone.
+      const box = nav.getBoundingClientRect(), item = link.getBoundingClientRect();
+      if (item.top < box.top) nav.scrollTop += item.top - box.top - 2;
+      else if (item.bottom > box.bottom) nav.scrollTop += item.bottom - box.bottom + 2;
+    }
     function updateCurrent() {
       const current = page === "about" && location.hash === "#game-library" ? "games" : page;
       for (const [key, link] of links) {
         if (key === current) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
       }
+      revealDestination();
     }
+    // Touch and mouse focus can land on the nav itself between press and
+    // release. Moving the links then would cancel the intended click.
+    scope.on(nav, "focusin", event => {
+      if (event.target.matches("a:focus-visible")) revealDestination();
+    });
+    scope.on(window, "resize", revealDestination, {passive:true});
     scope.on(window, "hashchange", updateCurrent);
     refresh.push(updateCurrent);
     const closeMenu = () => {
@@ -277,7 +295,6 @@
       }
       languageMenu(false);
       // Keep tab order aligned with the top bar and the desktop sidebar.
-      const narrow = window.matchMedia("(max-width: 1000px)");
       const theme = tools.querySelector(".theme-toggle");
       // WebKit may retarget the compatibility click to a nearby button,
       // even when both ends of the touch landed on the backdrop.
@@ -658,7 +675,22 @@
       return views.find(view => view.id === hash || (node && view.parts.some(root => root.contains(node)))) || views[0];
     }
     const compact = window.matchMedia("(max-width: 480px)");
-    let selected, chapterTitle = document.title, viewTitle = chapterTitle;
+    // When a different chapter mounts, its media controller restores the
+    // same entry after the router's final focus pass and image layout.
+    const offsets = window.PORTFOLIO_REFERENCE_MEDIA?.viewOffsets ?? (scope.memory.viewOffsets ??= new Map());
+    let entry, readingY = 0, selected, chapterTitle = document.title, viewTitle = chapterTitle;
+    // WebKit can move the viewport to the destination before hashchange.
+    // Keep the last offset observed while the outgoing entry was current.
+    scope.on(window, "scroll", () => {
+      if (entry === history.state?.portfolioRoute) readingY = scrollY;
+    }, {passive:true});
+    function rememberOffset() {
+      if (!entry) return;
+      offsets.delete(entry);
+      offsets.set(entry, readingY);
+      if (offsets.size > 32) offsets.delete(offsets.keys().next().value);
+    }
+    scope.on(document, "portfolio:navigation-start", rememberOffset);
     const setLabels = () => {
       const text = nameOf(chapter) || page;
       setText(title, text);
@@ -688,6 +720,11 @@
     };
     function update() {
       if (scope.disposed || !main.isConnected || route(location) !== page) return;
+      // The session guard can relay popstate after hashchange. Record the
+      // outgoing offset before hiding the old view changes the page height.
+      const nextEntry = history.state?.portfolioRoute;
+      if (entry !== nextEntry) rememberOffset();
+      entry = nextEntry;
       const hash = fragment(), newView = viewFor(hash);
       main.toggleAttribute("data-view-entry", hash === newView.id);
       if (page === "projects" && newView.parts[0].matches("[data-filter-item][hidden]")) {
@@ -738,10 +775,13 @@
       const hash = fragment();
       if (hash) document.getElementById(hash)?.closest(".folio-spec")?.setAttribute("open", "");
       if (clicked?.id !== hash) clicked = null;
-      // A freshly entered fragment has no saved reading position. A Back or
-      // Forward traversal with a router entry keeps its saved offset.
-      const fresh = event?.type === "popstate" && !event.state?.portfolioRoute;
-      if (hash === selected?.id && (clicked || fresh)) position();
+      // The same view may appear several times in history. Restore only
+      // this entry after the router has positioned the visible chapter.
+      const traversal = event?.type === "popstate", target = event?.state?.portfolioRoute;
+      if (traversal && target === entry && offsets.has(entry)) {
+        window.scrollTo({top:offsets.get(entry), behavior:"instant"});
+      } else if (hash === selected?.id && (clicked || (traversal && !target))) position();
+      readingY = scrollY;
     }
     scope.on(window, "popstate", update, true);
     scope.on(window, "popstate", afterRoute);
