@@ -108,8 +108,13 @@ when selected.
 
 Both build paths use `scripts/preload-site.cjs` to embed a sorted list of relative
 public paths, sizes and SHA-256 digests in the published worker. The source
-template has an empty list. The entrance checks for a worker update before
-showing a challenge to a returning visitor with an older, locked worker.
+template has an empty list. On a locked return, the entrance checks for a
+worker update before displaying the challenge. Even workers that support
+the same block transfer protocol can refer to different asset lists. An
+unchanged worker continues immediately. If a new one is installing, the
+entrance waits for its activation and reads its state. A failed check or
+a check with no response for six seconds offers a retry before requesting
+a challenge. This check leaves an already unlocked session alone.
 
 The entrance decrypts the archive and sends the compressed bytes to its
 active worker in acknowledged blocks of at most 48 KiB. The browser manages

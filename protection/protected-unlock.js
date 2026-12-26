@@ -1059,6 +1059,7 @@
   }
 
   async function initialState() {
+    const previous = navigator.serviceWorker.controller;
     await activateWorker();
     const first = activeWorker();
     let session;
@@ -1072,17 +1073,30 @@
       await waitForControl();
       return request({ type: 'STATE' });
     }
-    // A returning visitor may have the previous preload worker controlling a
-    // new entrance. Finish that upgrade before spending a one-use response.
-    // An already unlocked tab must keep its existing in-memory session.
-    if (!session.unlocked && session.siteBytes > 0 && session.archiveBlocks === undefined && registration.update) {
-      registration.update().catch(() => {});
-      try { await waitForControl(first,6000); }
-      catch (error) {
-        if (first === activeWorker() && !registration.installing && !registration.waiting) return session;
-        throw error;
+    // A previous controller can support the current transfer protocol but
+    // still expect an older list of files. Finish checking a locked return
+    // before presenting the challenge. Leave active visits undisturbed.
+    if (!session.unlocked && session.siteBytes > 0 && registration.update &&
+        (previous === first || session.archiveBlocks === undefined)) {
+      if (first === activeWorker() && !registration.installing && !registration.waiting) {
+        let timer;
+        try {
+          await Promise.race([
+            registration.update(),
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error("Update timed out")), 6000);
+            }),
+          ]);
+        } catch (error) {
+          // A parallel install can supersede this check. Otherwise offer
+          // retry now, before using a response against an outdated index.
+          if (first === activeWorker() && !registration.installing && !registration.waiting) throw error;
+        } finally { clearTimeout(timer); }
       }
-      return request({type:'STATE'});
+      if (first !== activeWorker() || registration.installing || registration.waiting) {
+        await waitForControl(first, 6000);
+        return request({type:'STATE'});
+      }
     }
     return session;
   }

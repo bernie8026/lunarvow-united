@@ -413,6 +413,81 @@ test('a returning locked preload worker finishes its update before a fresh chall
   assert.equal(view.phase(),'ready');
 });
 
+test('a returning block worker checks for a new asset list before the first challenge', async () => {
+  const view = await gate({pendingActivation:true, siteBytes:17400, archiveBlocks:1});
+  const workers = view.context.navigator.serviceWorker, active = workers.controller;
+  const next = Object.assign(new EventTarget(), {
+    scriptURL:active.scriptURL,
+    postMessage(message, [port]) {
+      assert.equal(message.type, 'STATE');
+      port.postMessage({ok:true, unlocked:false, siteBytes:17600, archiveBlocks:1});
+    },
+  });
+  let publish;
+  view.registration.update = () => new Promise(resolve => { publish = resolve; });
+  view.registration.active = active;
+  view.registration.installing = null;
+  active.dispatchEvent(new Event('statechange'));
+  await view.flush();
+  assert.equal(typeof publish, 'function');
+  assert.equal(view.requests.length, 0);
+  assert.equal(view.widgets.length, 0);
+  view.registration.installing = next;
+  publish(view.registration);
+  await view.flush();
+  assert.equal(view.widgets.length, 0);
+  view.registration.installing = null;
+  workers.controller = view.registration.active = next;
+  workers.dispatchEvent(new Event('controllerchange'));
+  await view.flush();
+  assert.deepEqual(view.requests.map(r => r.method), ['GET']);
+  assert.equal(view.widgets.length, 1);
+  assert.equal(view.phase(), 'ready');
+});
+
+test('an unlocked visit keeps its existing worker and an unchanged one needs no takeover', async () => {
+  for (const unlocked of [true, false]) {
+    const view = await gate({pendingActivation:true, siteBytes:17600, archiveBlocks:1, unlocked});
+    const active = view.context.navigator.serviceWorker.controller;
+    let updates = 0;
+    view.registration.update = async () => { updates++; return view.registration; };
+    view.registration.active = active;
+    view.registration.installing = null;
+    active.dispatchEvent(new Event('statechange'));
+    await view.flush();
+    assert.equal(updates, unlocked ? 0 : 1);
+    assert.deepEqual(view.messages.map(m => m.type), ['STATE']);
+    assert.equal(view.widgets.length, unlocked ? 0 : 1);
+    assert.equal(view.navigations.length, unlocked ? 1 : 0);
+  }
+});
+
+test('an unavailable or stalled update can be retried without spending a challenge', async () => {
+  for (const stalled of [false, true]) {
+    const view = await gate({pendingActivation:true, siteBytes:17400, archiveBlocks:1});
+    const active = view.context.navigator.serviceWorker.controller;
+    const schedule = view.context.setTimeout;
+    view.context.setTimeout = (fn, ms) => ms === 6000 ? setImmediate(fn) : schedule(fn, ms);
+    view.registration.update = async () => {
+      if (stalled) return new Promise(() => {});
+      throw new Error('Network unavailable');
+    };
+    view.registration.active = active;
+    view.registration.installing = null;
+    active.dispatchEvent(new Event('statechange'));
+    await view.flush();
+    assert(view.error());
+    assert.equal(view.requests.length, 0);
+    assert.equal(view.widgets.length, 0);
+    assert.equal(view.elements['verification-retry'].hidden, false);
+    view.registration.update = async () => view.registration;
+    view.retry();
+    await view.flush();
+    assert.deepEqual(view.requests.map(r => r.method), ['GET']);
+    assert.equal(view.widgets.length, 1);
+  }
+});
+
 test('a second controller change leaves a visible retry instead of a loop', async () => {
   const view = await gate({pendingActivation:true});
   const workers = view.context.navigator.serviceWorker;
