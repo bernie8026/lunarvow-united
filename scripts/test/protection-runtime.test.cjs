@@ -38,6 +38,26 @@ function loadWorker(relative) {
   return context;
 }
 
+function setSkillFixture(worker, known = true) {
+  const scene = 'assets/skills-lore-scene.js';
+  const source = `window.PORTFOLIO_PAGES.register("skills-lore-scene", document.currentScript.src, scope => {
+  const themes = [], canvas = scope.canvas, ctx = {};
+  canvas.style.touchAction = 'pan-y';
+  function makeScene(index, total) {}
+  function size(mobile, height, ringSize) {
+    const rect = canvas.getBoundingClientRect();
+    const desired = mobile.matches ? 6500 : 18000;
+    const scale = ringSize * .29;
+    return Math.min(220, height * .512);
+  }
+});`;
+  worker.fixtureFiles = ['index.html',scene].map(path => ({
+    path, type:path===scene?'text/javascript':'text/html',
+    data:new TextEncoder().encode(known ? source : source.replace('18000', '28000')).buffer,
+  }));
+  vm.runInContext('files = receiveFiles(fixtureFiles)',worker);
+}
+
 function observePreparation(workerFile, loaded = [], vendor = '') {
   const nodes = [], listeners = new Map();
   const base = origin + basePath + 'assets/';
@@ -898,12 +918,130 @@ async function navigate(animate, url) {
     assert.equal(await (await worker.handle(request, scene)).text(), revised);
   });
 
+  test(`${relative}: Skills CSS overlaps the same renderer request only for a recognised, unlocked scene`, async () => {
+    const worker = loadWorker(relative);
+    const program = fs.readFileSync(path.join(root,'protection/assets/skill-particles.js'));
+    let now = 1000, requests = 0, finish;
+    worker.Date = {now:() => now};
+    worker.fetch = async (url, options) => {
+      if (url instanceof Request) return new Response('style');
+      assert.equal(url.href, origin + basePath + 'assets/skill-particles.js?v=3');
+      assert.equal(options.cache,'no-cache');
+      requests++;
+      return new Promise(resolve => { finish = body => resolve(new Response(body)); });
+    };
+    async function style(method = 'GET', destination = 'style') {
+      const request = new Request(origin + basePath + 'assets/skill-view.css', {method});
+      Object.defineProperty(request, 'destination', {value:destination});
+      let response, pending;
+      worker.self.listeners.fetch({
+        request, respondWith(p) { response = p; }, waitUntil(p) { pending = p; },
+      });
+      // The stylesheet must be readable before the program finishes.
+      assert.equal(await (await response).text(), 'style');
+      return {pending};
+    }
+    const scene = () => worker.handle({method:'GET'},'assets/skills-lore-scene.js').then(r => r.text());
+    await style();
+    setSkillFixture(worker, false);
+    await style();
+    setSkillFixture(worker);
+    await style('HEAD');
+    await style('GET','');
+    assert.equal(requests,0);
+    const first = await style();
+    assert.ok(first.pending);
+    const joined = scene();
+    await style();
+    assert.equal(requests,1);
+    finish(program);
+    assert.match(await joined,/if \(installSkillParticles\(/);
+    await first.pending;
+    await style(); // Late CSS cannot start a second transfer.
+    assert.equal(requests,1);
+
+    // Neither a failed warm-up nor another publication may supply the next scene.
+    setSkillFixture(worker);
+    const failed = await style();
+    assert.equal(requests,2);
+    finish('stale');
+    await failed.pending;
+    const retry = scene();
+    assert.equal(requests,3);
+    finish(program);
+    assert.match(await retry,/if \(installSkillParticles\(/);
+    now += 11000;
+    const fresh = await style();
+    assert.equal(requests,4);
+    finish(program);
+    await fresh.pending;
+    assert.match(await scene(),/if \(installSkillParticles\(/);
+    assert.equal(requests,4);
+  });
+
+  test(`${relative}: renderer retries validate the entire script and stop stalled transfers`, async () => {
+    const worker = loadWorker(relative);
+    const pathName = 'assets/skill-particles.js';
+    const request = new Request(origin + basePath + pathName + '?v=3&retry=2');
+    Object.defineProperty(request, 'destination', {value:'script'});
+    const retry = () => worker.handle(request, pathName);
+    assert.equal((await retry()).status, 401);
+    setSkillFixture(worker);
+    let limit, transfer, deadline;
+    worker.setTimeout = (fn, ms) => { limit = ms; deadline = fn; return fn; };
+    worker.clearTimeout = id => { assert.equal(id, deadline); deadline = null; };
+    worker.fetch = async (url, options) => {
+      transfer = {url, options};
+      return new Response(new ReadableStream({
+        start(stream) {
+          stream.enqueue(new TextEncoder().encode('// LVP2 incomplete'));
+          options.signal.addEventListener('abort', () => stream.error(Error('Timeout')), {once:true});
+        },
+      }));
+    };
+    const stalled = retry();
+    assert.equal(limit, 10000);
+    assert.equal(transfer.url, request);
+    assert.equal(transfer.options.cache, 'reload');
+    deadline();
+    assert.equal((await stalled).status, 503);
+    assert.equal(deadline, null);
+    assert.equal(transfer.options.signal.aborted, true);
+
+    // Closing the view can also cancel a partial body. Do not require
+    // AbortSignal.any or let a cancelled retry start another transfer.
+    const caller = new AbortController();
+    const leaving = new Request(request.url, {signal:caller.signal});
+    Object.defineProperty(leaving, 'destination', {value:'script'});
+    const interrupted = worker.handle(leaving, pathName);
+    assert.equal(transfer.url, leaving);
+    assert.equal(transfer.options.signal.aborted, false);
+    caller.abort();
+    assert.equal((await interrupted).status, 503);
+    assert.equal(transfer.options.signal.aborted, true);
+    assert.equal(deadline, null);
+    transfer = null;
+    assert.equal((await worker.handle(leaving, pathName)).status, 503);
+    assert.equal(transfer, null);
+
+    worker.fetch = async () => new Response('// LVP2 obsolete program');
+    assert.equal((await retry()).status, 503);
+    assert.equal(deadline, null);
+    const program = fs.readFileSync(path.join(root,'protection',pathName),'utf8');
+    worker.fetch = async () => new Response(program);
+    const recovered = await retry();
+    assert.equal(recovered.status, 200);
+    assert.equal(recovered.headers.get('Cache-Control'), 'no-store');
+    assert.match(recovered.headers.get('Content-Type'), /javascript/);
+    assert.equal(await recovered.text(), program);
+    assert.equal(deadline, null);
+  });
+
   test(`${relative}: Skills models stay separate from private scripts and fail gracefully`, async () => {
     const worker = loadWorker(relative);
     const scene = 'assets/skills-lore-scene.js';
     const get = {method:'GET'};
     let loads = 0;
-    worker.AbortSignal = AbortSignal;
     worker.fetch = async url => {
       loads++;
       if (url instanceof URL && url.pathname.endsWith('/skill-particles.js')) {
@@ -915,21 +1053,7 @@ async function navigate(animate, url) {
     assert.equal((await worker.handle(get,'assets/skills-01.bin')).status, 401);
     assert.equal((await worker.handle(get,'assets/skill-particles.js')).status, 401);
     assert.equal(loads, 0);
-    const source = `window.PORTFOLIO_PAGES.register("skills-lore-scene", document.currentScript.src, scope => {
-      const themes = [], canvas = scope.canvas, ctx = {};
-      canvas.style.touchAction = 'pan-y';
-      function makeScene(index, total) {}
-      function size(mobile, height, ringSize) {
-        const rect = canvas.getBoundingClientRect();
-        const desired = mobile.matches ? 6500 : 18000;
-        const scale = ringSize * .29;
-        return Math.min(220, height * .512);
-      }
-    });`;
-    worker.fixtureFiles = ['index.html',scene].map(path => ({
-      path, type:path===scene?'text/javascript':'text/html', data:new TextEncoder().encode(source).buffer,
-    }));
-    vm.runInContext('files = receiveFiles(fixtureFiles)',worker);
+    setSkillFixture(worker);
     const merged = await (await worker.handle(get,scene)).text();
     assert.match(merged,/if \(installSkillParticles\(/);
     assert.doesNotMatch(merged,/themes, makeScene\)/);

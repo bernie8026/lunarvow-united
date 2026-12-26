@@ -265,6 +265,9 @@ Back and Forward recall the model selected on each of the last 12 Skills
 visits in the same document. Paused models and reduced-motion views keep
 their viewing angle, even if the model takes time to load. The viewer
 stays closed on return. This state lives in memory and is cleared on reload.
+On an in-page return, the router restores the chapter tab and the viewer
+restores that history entry before the first model request. Only the final
+selection starts a download.
 
 The renderer pauses behind foreground overlays and releases resources on exit. While
 paused or in reduced motion, continuous drags and zoom gestures update the
@@ -272,13 +275,20 @@ model once per display frame. A theme update during a drag or pinch leaves
 the gesture active. Repeated resize events reuse the current
 image until the dial geometry or display resolution changes. Restoring the
 canvas context always redraws the scene.
+Changes to unrelated page classes leave the current frame in place. The
+controls group simultaneous selection and filter updates and keep
+unchanged accessible names and live text intact. Switching between pending
+models reuses the neutral frame unless the camera needs to reset.
 
 The public artwork in `assets/skills-01.bin` through `skills-08.bin` contains
 geometry, intensity and component IDs. Each gzip payload starts with LVP2,
 a little-endian point count, then six byte planes for delta-coded XYZ, a
 brightness plane and a component plane. Decoded XYZ coordinates must fit
 signed 16-bit integers. The renderer stores those three coordinates and both
-bytes in eight bytes per point, with a shared brightness table.
+bytes in eight bytes per point, with a shared brightness table. The reader
+allocates the packet when the first decompressed chunk arrives. It stops
+reading as soon as the output exceeds 819,208 bytes and rejects shorter
+packets at the end of the stream.
 
 Only a complete, validated LVP2 model is displayed. Initial loading and
 switches taking longer than 180 ms show neutral particles with a localised
@@ -288,17 +298,31 @@ progress show a retry button in the page or expanded view. Retry fetches
 fresh bytes for that model and keeps the other decoded models in memory.
 If the renderer script itself fails, retry loads it again on the same tab.
 
+After verification, the worker can start fetching the public renderer
+alongside the Skills stylesheet for a recognised scene. The scene shares
+that download. A failed preparation is discarded, and a later scene request
+revalidates the script. The stylesheet never waits for the renderer. Each
+renderer request has a ten-second deadline and a version check. Subsequent
+retries use distinct URLs so a stalled script cannot block another attempt.
+
 The renderer selects up to 102,400 points on desktop or 51,200 on phones.
 Animation buffers start at the smallest quarter, half or full capacity that
 fits the dial. They grow only when the dial needs more points and keep the
-existing motion through a resize. When visitors move quickly between models, the renderer
-stops unfinished downloads for earlier choices. A quick return can reuse a
-transfer already in progress. After the selected cloud is ready, the renderer
-preloads the two adjacent visible models at low priority after 250 ms. Hover
+existing motion through a resize. The renderer allocates a copy of the
+previous pose only for an animated transition between two loaded models.
+The neutral particles and the decoded models use separate projection
+loops and share a depth buffer and pixel pass. Depth calculations use the
+original coordinates before rounding the stored pose to float32.
+
+When visitors move quickly between models, unfinished downloads for earlier
+choices stop. A quick return can reuse a transfer already in progress.
+Once the selected cloud is ready, the renderer waits 250 ms and preloads
+the two adjacent visible models at low priority. Hover
 and keyboard focus can start a preload after 100 ms. At most two speculative
-transfers run at once. With data saving, a 3G or slower connection, a hidden
-page or a covered scene, background preloads stop. The selected model
-continues loading and keeps any view adjustments made during the wait.
+transfers run at once. Filtering releases unfinished downloads for hidden
+neighbours. Background preloads stop when offline, saving data, using a 3G
+or slower connection, or when the page or scene is hidden. The selected
+model keeps any view adjustments made during the wait.
 
 Keep these files and `assets/skill-particles.js` identical under
 `protection/` and `docs/` using `node scripts/sync-verification-gate.cjs`.

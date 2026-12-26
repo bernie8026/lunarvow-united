@@ -45,6 +45,29 @@ async function checkModelLoading(page, settled) {
   await settled(4);
 }
 
+async function checkPacketLimit(page, settled) {
+  // Hold the gzip trailer back. A size check after arrayBuffer() would
+  // leave the user waiting for an already invalid transfer to finish.
+  const raw = zlib.gunzipSync(fs.readFileSync(path.join(assets, 'skills-03.bin')));
+  const payload = zlib.gzipSync(Buffer.alloc(raw.length + 65536)).subarray(0, -8);
+  await page.evaluate(chunk => {
+    const get = window.fetch;
+    window.packetCancelled = false;
+    window.fetch = () => {
+      window.fetch = get;
+      return Promise.resolve(new Response(new ReadableStream({
+        start(controller) { controller.enqueue(Uint8Array.from(chunk)); },
+        cancel() { window.packetCancelled = true; }
+      })));
+    };
+    SkillLoreScene.select(2);
+  }, [...payload]);
+  await page.waitForFunction(() => window.packetCancelled &&
+    document.querySelector('canvas').dataset.model === 'error', null, {timeout:5000});
+  await page.evaluate(() => SkillLoreScene.select(4));
+  await settled(4);
+}
+
 async function checkOutOfRangeModel(page, settled) {
   // Both X deltas are valid signed words. Their sum is not.
   const raw = zlib.gunzipSync(fs.readFileSync(path.join(assets, 'skills-03.bin')));
@@ -81,8 +104,27 @@ async function checkDelayedModel(page, settled) {
     await page.waitForTimeout(2400);
     assert.deepEqual(await page.locator('canvas').evaluate(cv =>
       [cv.dataset.model, cv.dataset.phase, cv.dataset.running]), ['loading','waiting','false']);
+    const waiting = await page.locator('canvas').evaluate(cv => {
+      const ctx = cv.getContext('2d'), put = ctx.putImageData;
+      let draws = 0;
+      ctx.putImageData = function (...args) { draws++; return put.apply(this, args); };
+      try {
+        // Switch away and back before the pending request is replaced.
+        for (const i of [1,2,7,2]) SkillLoreScene.select(i);
+        const steady = draws;
+        SkillLoreScene.expand(true);
+        SkillLoreScene.turn(15, 10);
+        SkillLoreScene.zoom(.25);
+        const adjusted = draws;
+        SkillLoreScene.select(1);
+        SkillLoreScene.select(2);
+        const {scene, model, zoom, yaw, elevation} = cv.dataset;
+        return [steady, draws - adjusted, scene, model, +zoom, +yaw, +elevation];
+      } finally { ctx.putImageData = put; }
+    });
+    assert.deepEqual(waiting, [0, 1, '2', 'loading', 100, 0, 0],
+      'reuse neutral particles until the camera needs to reset');
     await page.evaluate(() => {
-      SkillLoreScene.expand(true);
       SkillLoreScene.turn(30, -15);
       SkillLoreScene.zoom(.5);
     });
@@ -94,6 +136,32 @@ async function checkDelayedModel(page, settled) {
     SkillLoreScene.hold(false);
     return [Number(zoom),Number(yaw),Number(elevation)];
   }), [150,30,-15], 'keep adjustments made while waiting for the full model');
+}
+
+async function checkCachedBurst(canvas) {
+  const result = await canvas.evaluate(async cv => {
+    const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await paint();
+    const original = cv.toDataURL();
+    const ctx = cv.getContext('2d'), put = ctx.putImageData;
+    let draws = 0;
+    ctx.putImageData = function (...args) { draws++; return put.apply(this, args); };
+    try {
+      document.body.classList.add('unrelated');
+      await paint();
+      document.body.classList.remove('unrelated');
+      await paint();
+      const idle = draws;
+      for (const i of [0,7,1,3,5,6,7,0]) SkillLoreScene.select(i);
+      await paint();
+      const settled = [draws, cv.dataset.scene, cv.dataset.model, original !== cv.toDataURL()];
+      SkillLoreScene.select(7);
+      await paint();
+      return [idle, ...settled, draws, original === cv.toDataURL()];
+    } finally { ctx.putImageData = put; }
+  });
+  assert.deepEqual(result, [0, 1, '0', 'cloud', true, 2, true],
+    'skip unrelated class changes, paint only the final cached choice, and restore 08 exactly');
 }
 
 module.exports = async function checkSkillParticles(browser) {
@@ -172,6 +240,7 @@ module.exports = async function checkSkillParticles(browser) {
     await page.evaluate(() => { SkillLoreScene.reset(); SkillLoreScene.hold(false); });
     assert(await visible() > 1500);
     await checkModelLoading(page, settled);
+    await checkPacketLimit(page, settled);
     await checkOutOfRangeModel(page, settled);
     await checkDelayedModel(page, settled);
     await page.evaluate(() => { for (const i of [1,4,7,5,0,6]) SkillLoreScene.select(i); });
@@ -222,6 +291,7 @@ module.exports = async function checkSkillParticles(browser) {
     }
     assert(Number(await canvas.getAttribute('data-active-points')) <= 51200);
     assert.deepEqual(await page.evaluate(() => [...models].sort()), ['cloud','error','loading']);
+    await checkCachedBurst(canvas);
     const still = await canvas.evaluate(async cv => {
       const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       SkillLoreScene.expand(true);

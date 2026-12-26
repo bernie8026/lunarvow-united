@@ -497,29 +497,67 @@ function fitSkillScene(bytes) {
     .replace(phoneCentre, "height * .5");
 }
 
+const skillHook = "canvas.style.touchAction = 'pan-y';";
+function acceptsSkillProgram(fitted) {
+  return typeof fitted === "string" && fitted.includes(skillHook) &&
+    fitted.includes("function makeScene(index, total)") &&
+    fitted.includes('register("skills-lore-scene"') && fitted.includes("const themes =");
+}
+
+const skillProgramURL = new URL("assets/skill-particles.js?v=3", base);
+const skillProgramTimeout = 10000;
+async function downloadSkillProgram(retry) {
+  const caller = retry?.signal;
+  if (caller?.aborted) return "";
+  // Keep both cancellation paths on browsers without AbortSignal.any
+  // or AbortSignal.timeout. Include the response body in the deadline.
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, skillProgramTimeout);
+  caller?.addEventListener("abort", abort, {once:true});
+  try {
+    const response = await fetch(retry || skillProgramURL, {
+      cache:retry ? "reload" : "no-cache", signal:controller.signal
+    });
+    const code = response.ok ? await response.text() : "";
+    if (!controller.signal.aborted && code.startsWith("// LVP2 ") && code.includes("function installSkillParticles(") &&
+        code.includes("installSkillParticles.version = 3;")) return code;
+  } catch { /* A scene request after a failed warm-up can try again. */ }
+  finally {
+    clearTimeout(timer);
+    caller?.removeEventListener("abort", abort);
+  }
+  return "";
+}
+
+// Soft navigation waits for the stylesheet before requesting the scene.
+// Share that short lead with the scene request, even when the CSS finishes
+// first. A new archive or a later scene load always revalidates the program.
+const skillPrograms = new WeakMap();
+async function skillProgram(bytes, preparing = false) {
+  let entry = skillPrograms.get(bytes);
+  if (!entry || entry.expires <= Date.now() || (!preparing && entry.used)) {
+    entry = {download:downloadSkillProgram(), expires:Date.now() + skillProgramTimeout, used:false};
+    skillPrograms.set(bytes, entry);
+  }
+  const code = await entry.download;
+  if (!code) entry.expires = 0;
+  if (!preparing) entry.used = true;
+  return code;
+}
+
 // Only extend the known, decrypted Skills renderer. Keep its route and
 // registration, but never fall through to the old geometry on a slow network.
 async function skillsRenderer(bytes) {
   const fitted = fitSkillScene(bytes);
-  const hook = "canvas.style.touchAction = 'pan-y';";
-  if (typeof fitted !== "string" || !fitted.includes(hook) ||
-      !fitted.includes("function makeScene(index, total)") ||
-      !fitted.includes('register("skills-lore-scene"') || !fitted.includes("const themes =")) return fitted;
+  if (!acceptsSkillProgram(fitted)) return fitted;
   // The router can mount this registration again after an in-page retry
   // has successfully loaded the standalone renderer.
-  let renderer = `if (window.installSkillParticles?.version === 3 &&
+  const code = await skillProgram(bytes);
+  const renderer = code ? code + "\n  if (installSkillParticles(scope, canvas, ctx, themes)) return;\n" :
+    `if (window.installSkillParticles?.version === 3 &&
       window.installSkillParticles(scope, canvas, ctx, themes)) return;`;
-  try {
-    const response = await fetch(new URL("assets/skill-particles.js?v=3", base), {
-      cache:"no-cache", signal:AbortSignal.timeout(10000)
-    });
-    const code = response.ok ? await response.text() : "";
-    if (code.startsWith("// LVP2 ") && code.includes("function installSkillParticles(") &&
-        code.includes("installSkillParticles.version = 3;")) {
-      renderer = code + "\n  if (installSkillParticles(scope, canvas, ctx, themes)) return;\n";
-    }
-  } catch { /* The view offers a local retry for this mount below. */ }
-  return fitted.replace(hook, () => renderer + `
+  return fitted.replace(skillHook, () => renderer + `
   canvas.closest(".skills-console")?.classList.add("skills-fitted");
   canvas.dataset.pointSource = "skill";
   canvas.dataset.phase = "error";
@@ -527,7 +565,7 @@ async function skillsRenderer(bytes) {
   canvas.mountSkillParticles = install => install(scope, canvas, ctx, themes);
   scope.cleanup(() => { delete canvas.mountSkillParticles; });
   return;
-  ` + hook);
+  ` + skillHook);
 }
 
 async function handle(request, path) {
@@ -537,7 +575,16 @@ async function handle(request, path) {
   // Legacy entry links still resolve through the gate, even in an active session.
   if (path === "unlock.html") return gate(request, head);
   if (files !== null) {
-    if (path === "assets/skill-particles.js") return fetch(request, {cache:"reload"});
+    if (path === "assets/skill-particles.js") {
+      if (head || request.destination !== "script" || new URL(request.url).searchParams.get("v") !== "3") {
+        return fetch(request, {cache:"reload"});
+      }
+      // An abandoned script tag can keep a stalled request alive. Enforce
+      // the same deadline and version check through the last byte on retry.
+      const code = await downloadSkillProgram(request);
+      return code ? response(code, 200, "text/javascript; charset=utf-8", false) :
+        response("Renderer unavailable", 503, "text/plain; charset=utf-8", false);
+    }
     if (packedModel.test(path)) return fetch(request);
     const file = files.get(path);
     if (!file) return response("Not found", 404, "text/plain; charset=utf-8", head);
@@ -607,6 +654,11 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
   const path = pathFor(url);
+  if (path === "assets/skill-view.css" && request.method === "GET" && request.destination === "style" &&
+      url.pathname === base.pathname + path) {
+    const scene = files?.get("assets/skills-lore-scene.js");
+    if (scene && acceptsSkillProgram(fitSkillScene(scene.data))) event.waitUntil(skillProgram(scene.data, true));
+  }
   // Preserve the browser's byte ranges and native buffering for the three
   // public films. Rebuilding a no-cors request can discard its Range header.
   // Private films still use the in-memory archive and mediaResponse.

@@ -9,6 +9,7 @@ function installSkillParticles(scope, canvas, ctx, themes) {
   const mobile = matchMedia('(max-width: 760px)');
   const tau = Math.PI * 2;
   const size = 102400;
+  const packetBytes = 8 + 8 * size;
   const loads = new Map();
   const failed = new Set();
   const connection = navigator.connection;
@@ -18,6 +19,7 @@ function installSkillParticles(scope, canvas, ctx, themes) {
   const originalTouch = canvas.style.touchAction;
   const originalCursor = canvas.style.cursor;
   let active = Number(zone.dataset.skillIndex) || 0;
+  let mounting = document.body.dataset.navigation === 'soft';
   const gains = [1, 1, 1.2, 1.32, 1.05, 1, 1.17, 1.35];
   const elevations = [13, 9, 30, 17, 13, 30, 25, 10];
   const headings = [21, -9, 0, 0, 14, -14, 0, 0];
@@ -53,7 +55,7 @@ function installSkillParticles(scope, canvas, ctx, themes) {
       if (source) next.set(source);
       return next;
     };
-    from = grow(from, capacity * 4);
+    if (from) from = grow(from, capacity * 4);
     live = grow(live, capacity * 4);
     dust = grow(dust, capacity * 4);
     sparks = grow(sparks, capacity);
@@ -66,7 +68,10 @@ function installSkillParticles(scope, canvas, ctx, themes) {
       dust[i + 1] = a * Math.sin(angle) * .92;
       dust[i + 2] = r * h * .86;
       dust[i + 3] = random01();
-      sparks[i / 4] = .016 + dust[i + 3] ** 8 * .74;
+      // Repeated squaring preserves the eighth-power sparkle curve.
+      const sparkle = dust[i + 3];
+      const square = sparkle * sparkle, fourth = square * square;
+      sparks[i / 4] = .016 + fourth * fourth * .74;
     }
   }
   // Preserve the original float32 brightness for each of the 256 source
@@ -78,7 +83,7 @@ function installSkillParticles(scope, canvas, ctx, themes) {
   // A coprime stride retains spatial coverage with smaller drawing budgets.
   function decode(buffer) {
     const bytes = new Uint8Array(buffer);
-    if (bytes.length !== 8 + 8 * size || new DataView(buffer).getUint32(0) !== 0x4c565032 ||
+    if (bytes.length !== packetBytes || new DataView(buffer).getUint32(0) !== 0x4c565032 ||
         new DataView(buffer).getUint32(4, true) !== size) throw Error('Invalid particle model');
     const xyz = new Int16Array(size * 4);
     let x = 0, y = 0, z = 0, out = 0;
@@ -98,14 +103,37 @@ function installSkillParticles(scope, canvas, ctx, themes) {
     }
     return xyz;
   }
-  function cancelOtherLoads(keep) {
+  function cancelOtherLoads(keep, filteredTabs) {
     for (const [index, entry] of loads) {
       // A selected neighbour can reuse its transfer. Once all bytes have
       // arrived, keep the model for a return visit to this tab.
       if (index === keep || !entry.controller) continue;
+      if (filteredTabs && !filteredTabs[index]?.hidden) continue;
       loads.delete(index);
       entry.controller.abort();
     }
+  }
+  // A model has a fixed decoded length. Read the stream directly so a
+  // cancelled transfer stays on the normal abort path, even in Firefox.
+  // Stop oversized responses at the first excess chunk.
+  async function readPacket(stream) {
+    const reader = stream.getReader();
+    let bytes, offset = 0;
+    try {
+      for (;;) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        if (value.length > packetBytes - offset) {
+          reader.cancel().catch(() => {});
+          throw Error('Invalid particle model');
+        }
+        if (!bytes) bytes = new Uint8Array(packetBytes);
+        bytes.set(value, offset);
+        offset += value.length;
+      }
+    } finally { reader.releaseLock(); }
+    if (offset !== packetBytes) throw Error('Invalid particle model');
+    return bytes.buffer;
   }
   function loadModel(index, priority) {
     if (loads.has(index)) return loads.get(index).task;
@@ -128,7 +156,7 @@ function installSkillParticles(scope, canvas, ctx, themes) {
         transform(chunk, output) { watchTransfer(); output.enqueue(chunk); },
         flush() { entry.controller = null; scope.clearTimeout(deadline); }
       })).pipeThrough(unzip);
-      const unpacked = await new Response(stream).arrayBuffer();
+      const unpacked = await readPacket(stream);
       if (stopped || signal.aborted) throw Error('Model no longer needed');
       const cloud = decode(unpacked);
       failed.delete(index);
@@ -145,7 +173,8 @@ function installSkillParticles(scope, canvas, ctx, themes) {
     return entry.task;
   }
   function constrained() {
-    return connection?.saveData || /^(slow-2g|2g|3g)$/.test(connection?.effectiveType) || reducedData.matches;
+    return navigator.onLine === false || connection?.saveData || reducedData.matches ||
+      /^(slow-2g|2g|3g)$/.test(connection?.effectiveType);
   }
   function canWarm() {
     return !stopped && visible && !covered() && !constrained() && canvas.dataset.model === 'cloud';
@@ -184,6 +213,13 @@ function installSkillParticles(scope, canvas, ctx, themes) {
     } else if (!warmup) {
       warmup = scope.setTimeout(() => { warmup = 0; warm(); }, 250);
     }
+  }
+  function refreshNeighbours() {
+    if (stopped) return;
+    // A filter can leave the selected model unchanged while hiding one
+    // or both neighbours. Release those slots without restarting the rest.
+    if (canvas.dataset.model === 'cloud') cancelOtherLoads(active, zone.querySelectorAll(skillTab));
+    scheduleWarmup();
   }
   function anticipate(event) {
     if (!canWarm() || event.pointerType === 'touch') return;
@@ -239,6 +275,9 @@ function installSkillParticles(scope, canvas, ctx, themes) {
       model = next;
       label(state);
     }
+    // The waiting particles are identical for all eight tabs. A new
+    // selection only changes that frame when the camera needs to reset.
+    const reuseWaiting = !initial && phase === 'waiting' && !rotation && !elevation && magnification === 1;
     if (!data) neutral('waiting');
     else waitTimer = scope.setTimeout(() => {
       if (stopped || id !== requestId) return;
@@ -250,8 +289,15 @@ function installSkillParticles(scope, canvas, ctx, themes) {
       if (id !== requestId || stopped) return;
       clearWaitTimer();
       if (data) {
-        from?.set(live);
-        label('morph');
+        // Only an animated hand-off needs a copy of the last pose. A first
+        // visit or a series of still views can avoid a full extra cloud.
+        if (!live) label('assemble');
+        else if (still() && !document.body.classList.contains('is-booting')) label('orbit');
+        else {
+          if (from) from.set(live);
+          else from = live.slice();
+          label('morph');
+        }
         rotation = elevation = wait = 0;
         setZoom(1);
       } else label('assemble');
@@ -272,12 +318,25 @@ function installSkillParticles(scope, canvas, ctx, themes) {
       pendingChoice = 0;
       cancelOtherLoads(next);
       loadModel(next, 'high').then(show, unavailable);
+      if (mounting) {
+        mounting = false;
+        resize();
+      }
+    }
+    // The router restores the chapter's last tab while mounting, then the
+    // viewer restores this history entry in a microtask. Fetch only the
+    // settled choice, before the next paint and without a debounce.
+    if (mounting) {
+      queueMicrotask(() => queueMicrotask(request));
+      return;
     }
     // Reuse an in-flight transfer on a quick backtrack. On a longer
     // sequence, stop the old transfer and load only the settled choice.
     if (switching) pendingChoice = scope.setTimeout(request, 150);
     else request();
-    sync();
+    // Until either the model or the waiting state arrives, the displayed
+    // points haven't changed. Keep any running animation on its own clock.
+    if (!data && !reuseWaiting) sync();
   }
   // Monotone tone curves keep glints white, interiors teal, and the space
   // between individual particles transparent in both site themes.
@@ -384,48 +443,63 @@ function installSkillParticles(scope, canvas, ctx, themes) {
     const yaw = (rotation / degree).toFixed(3);
     if (canvas.dataset.yaw !== yaw) canvas.dataset.yaw = yaw;
     if (canvas.dataset.elevation !== elevation.toFixed(2)) canvas.dataset.elevation = elevation.toFixed(2);
-    if (data) updateTransforms();
-    const moving = phase === 'morph' || phase === 'assemble';
-    const entry = phase === 'assemble';
     const centreX = side * (.5 + offsetX), centreY = side * (.5 + offsetY);
-    const m = matrices, points = data;
-    const start = entry ? dust : from;
     const total = count * 4;
     const projection = scale * magnification;
     const exposure = projection * projection * (size / count) * (light ? 1280 : 1150);
-    const gain = gains[model];
+    // Dust already has world coordinates. Keep the model transform in
+    // its own loop so it never has to switch between two point formats.
     depthGrid.fill(-900);
+    if (data) projectModel(total, centreX, centreY, projection);
+    else projectDust(total, centreX, centreY, projection);
+    rasterise(total, centreX, centreY, projection, exposure);
+  }
+  function recordDepth(px, py, z) {
+    if (px < 0 || py < 0 || px >= side || py >= side) return;
+    const key = (py >> 2)*stride + (px >> 2);
+    if (z > depthGrid[key]) depthGrid[key] = z;
+  }
+  function projectDust(total, centreX, centreY, projection) {
+    live.set(dust.subarray(0, total));
+    for (let j = 0; j < total; j += 4) {
+      live[j+3] = sparks[j >> 2];
+      recordDepth(centreX + live[j]*projection, centreY + live[j+1]*projection, live[j+2]);
+    }
+  }
+  function projectModel(total, centreX, centreY, projection) {
+    updateTransforms();
+    const moving = phase === 'morph' || phase === 'assemble';
+    const entry = phase === 'assemble';
+    const m = matrices, points = data;
+    const start = entry ? dust : from;
+    const gain = gains[model];
     for (let j = 0; j < total; j += 4) {
       const i = j >> 2;
-      let x, y, z, level;
-      if (!points) {
-        x=dust[j]; y=dust[j+1]; z=dust[j+2]; level=sparks[i];
-      } else {
-        const a = points[j], b = points[j+1], d = points[j+2], value = points[j+3];
-        const k = (value >> 8) * 12;
-        level = brightness[value & 255] * gain;
-        x = a*m[k]+b*m[k+1]+d*m[k+2]+m[k+3];
-        y = a*m[k+4]+b*m[k+5]+d*m[k+6]+m[k+7];
-        z = a*m[k+8]+b*m[k+9]+d*m[k+10]+m[k+11];
-        if (moving) {
-          // No empty halfway state. The two forms overlap while a short
-          // tangential displacement gives each particle its own curved path.
-          let u = progress * 1.26 - .26 * dust[j+3];
-          u = u < 0 ? 0 : u > 1 ? 1 : u;
-          u = u * u * (3 - 2 * u);
-          const v = 1 - u, bend = u*v*(entry ? .95 : .38);
-          x = start[j]*v + x*u - dust[j+1]*bend;
-          y = start[j+1]*v + y*u + dust[j]*bend;
-          z = start[j+2]*v + z*u + dust[j+2]*bend;
-          level = (entry ? sparks[i] : from[j+3])*v + level*u;
-        }
+      const a = points[j], b = points[j+1], d = points[j+2], value = points[j+3];
+      const k = (value >> 8) * 12;
+      let level = brightness[value & 255] * gain;
+      let x = a*m[k]+b*m[k+1]+d*m[k+2]+m[k+3];
+      let y = a*m[k+4]+b*m[k+5]+d*m[k+6]+m[k+7];
+      let z = a*m[k+8]+b*m[k+9]+d*m[k+10]+m[k+11];
+      if (moving) {
+        // No empty halfway state. The two forms overlap while a short
+        // tangential displacement gives each particle its own curved path.
+        let u = progress * 1.26 - .26 * dust[j+3];
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        u = u * u * (3 - 2 * u);
+        const v = 1 - u, bend = u*v*(entry ? .95 : .38);
+        x = start[j]*v + x*u - dust[j+1]*bend;
+        y = start[j+1]*v + y*u + dust[j]*bend;
+        z = start[j+2]*v + z*u + dust[j+2]*bend;
+        level = (entry ? sparks[i] : from[j+3])*v + level*u;
       }
       live[j] = x; live[j+1] = y; live[j+2] = z; live[j+3] = level;
-      const px = centreX + x*projection, py = centreY + y*projection;
-      if (px < 0 || py < 0 || px >= side || py >= side) continue;
-      const key = (py >> 2)*stride + (px >> 2);
-      if (z > depthGrid[key]) depthGrid[key] = z;
+      // Use the unrounded coordinates for depth, as a float32 rounding
+      // at a grid boundary can change the shading of nearby particles.
+      recordDepth(centreX + x*projection, centreY + y*projection, z);
     }
+  }
+  function rasterise(total, centreX, centreY, projection, exposure) {
     // A coarse near-surface pass keeps detail on the front without losing
     // translucent edges. Rasterise each point at its subpixel location.
     const output = pixels, values = flux, colors = palette;
@@ -475,8 +549,16 @@ function installSkillParticles(scope, canvas, ctx, themes) {
     }
     frame = requestAnimationFrame(tick);
   }
+  // Many page actions change classes without affecting the scene. Only
+  // resynchronise when playback or coverage really changes.
+  let wasCovered, wasStill;
+  function playbackChanged() {
+    if (wasCovered !== covered() || wasStill !== still()) sync();
+  }
   function sync() {
     if (stopped) return;
+    wasCovered = covered();
+    wasStill = still();
     scheduleWarmup();
     const run = enabled();
     if (!run) {
@@ -665,10 +747,13 @@ function installSkillParticles(scope, canvas, ctx, themes) {
   }, { passive:false });
   on(window, 'blur', () => finish(true));
   on(document, 'portfolio:theme', () => { setPalette(); sync(); });
-  on(document, 'portfolio:motion', sync);
-  on(document, 'visibilitychange', sync);
-  on(document, 'portfolio:filter', scheduleWarmup);
-  on(reduced, 'change', sync);
+  on(document, 'portfolio:motion', playbackChanged);
+  on(document, 'visibilitychange', playbackChanged);
+  // The console updates tab visibility in its own listener for this event.
+  on(document, 'portfolio:filter', () => queueMicrotask(refreshNeighbours));
+  on(window, 'offline', scheduleWarmup);
+  on(window, 'online', scheduleWarmup);
+  on(reduced, 'change', playbackChanged);
   if (connection?.addEventListener) on(connection, 'change', scheduleWarmup);
   on(reducedData, 'change', scheduleWarmup);
   on(zone, 'pointerover', anticipate);
@@ -683,19 +768,21 @@ function installSkillParticles(scope, canvas, ctx, themes) {
   const io = scope.IntersectionObserver && new scope.IntersectionObserver(entries => {
     // Moving the canvas between its inline slot and the dialog can queue a
     // departure and arrival before one delivery of the observer.
-    visible = entries[entries.length - 1].isIntersecting;
+    const next = entries[entries.length - 1].isIntersecting;
+    if (visible === next) return;
+    visible = next;
     sync();
   });
   io?.observe(canvas);
-  const mo = new scope.MutationObserver(sync);
+  const mo = new scope.MutationObserver(playbackChanged);
   mo.observe(document.body, { attributes:true, attributeFilter:['class'] });
   mo.observe(document.documentElement, { attributes:true, attributeFilter:['class'] });
   if (main) mo.observe(main, { attributes:true, attributeFilter:['inert'] });
   const scene = window.SkillLoreScene = {
     select(index) { select(index); },
     retry() { if (canvas.dataset.model === 'error') select(active); },
-    pause(value = true) { if (paused !== !!value) { paused = !!value; sync(); } },
-    hold(value) { if (held !== !!value) { held = !!value; sync(); } },
+    pause(value = true) { if (paused !== !!value) { paused = !!value; playbackChanged(); } },
+    hold(value) { if (held !== !!value) { held = !!value; playbackChanged(); } },
     turn(yaw, pitch = 0) {
       if (!stopped && !covered() && Number.isFinite(yaw) && Number.isFinite(pitch)) turn(yaw, pitch);
     },
@@ -749,8 +836,8 @@ function installSkillParticles(scope, canvas, ctx, themes) {
     if (window.SkillLoreScene === scene) delete window.SkillLoreScene;
   });
   setPalette();
-  resize();
   select(active, true);
+  if (!mounting) resize();
   return true;
 }
 // The worker and the in-page retry must both reject a stale preview renderer.

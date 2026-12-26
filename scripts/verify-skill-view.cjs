@@ -37,7 +37,7 @@ function fixture() {
     </section></main></body></html>`;
 }
 
-function prepare() {
+function prepare(visit) {
   const cleanup = [];
   const scope = {
     src: location.origin + '/assets/skills-lore-scene.js',
@@ -96,7 +96,17 @@ function prepare() {
   }
   select(0);
   const mount = install => install(scope,canvas,canvas.getContext('2d'),themes);
-  if (window.installSkillParticles) return mount(window.installSkillParticles);
+  if (window.installSkillParticles) {
+    const mounted = mount(window.installSkillParticles);
+    // The router mounts all page modules and replays the last chapter
+    // selection in one task, before the view restores this history entry.
+    if (visit) {
+      window.mountView();
+      if (visit.hidden !== undefined) tabs[visit.hidden].hidden = true;
+      tabs[visit.lastTab].click();
+    }
+    return mounted;
+  }
   // Same retry hook as the worker supplies when the renderer is offline.
   canvas.mountSkillParticles = mount;
   canvas.dataset.pointSource = 'skill';
@@ -165,6 +175,10 @@ async function checkPreloads(page) {
   await network('3g');
   await page.waitForTimeout(350);
   assert.deepEqual(await page.evaluate(() => warmRequests),[], 'no speculative requests on 3G');
+  await page.evaluate(() => Object.defineProperty(navigator,'onLine',{configurable:true,value:false}));
+  await network('4g');
+  await page.waitForTimeout(350);
+  assert.deepEqual(await page.evaluate(() => warmRequests),[], 'no preloads while offline');
   await page.evaluate(() => {
     document.querySelector('#tab-1').hidden = true;
     document.querySelector('#tab-7').hidden = true;
@@ -176,18 +190,29 @@ async function checkPreloads(page) {
     await route.fallback();
   }, {times:2});
   try {
-    await network('4g');
+    await page.evaluate(() => {
+      delete navigator.onLine;
+      window.dispatchEvent(new Event('online'));
+    });
     await page.waitForFunction(() => warmRequests.length >= 2);
     await page.locator('#tab-3').focus();
     await page.waitForTimeout(180);
     assert.deepEqual(await page.evaluate(() => warmRequests.slice().sort()),[3,7],
       'only two visible neighbours in flight, skipping filtered tabs');
+    await page.evaluate(() => {
+      // The older console can synchronise hidden tabs after the scene listener.
+      document.dispatchEvent(new Event('portfolio:filter'));
+      document.querySelector('#tab-6').hidden = true;
+    });
+    await page.waitForFunction(() => warmRequests.includes(4));
+    assert.deepEqual(await page.evaluate(() => [warmSignals.get(3).aborted, warmSignals.get(7).aborted]),
+      [false,true], 'a newly hidden tab yields its slot to the focused model, leaving its visible sibling alone');
   } finally { release(); }
-  await page.waitForFunction(() => warmRequests.includes(4));
   await page.evaluate(() => {
     navigator.connection.saveData = true;
     navigator.connection.dispatchEvent(new Event('change'));
     document.querySelector('#tab-1').hidden = false;
+    document.querySelector('#tab-6').hidden = false;
     document.querySelector('#tab-7').hidden = false;
   });
 }
@@ -200,11 +225,18 @@ async function checkRendererRetry(page, origin, loaded) {
   const retry = page.getByRole('button',{name:'Retry',exact:true});
   const tools = page.locator('.skill-model .skill-view-tools');
   assert(await tools.isHidden());
+  const attempts = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.pathname === '/assets/skill-particles.js') attempts.push(url.href);
+  });
   await page.route(/\/skill-particles\.js\?v=3$/, route => route.fulfill({status:503,body:''}), {times:1});
   await retry.click();
   await retry.waitFor();
   await retry.click();
   await loaded(7);
+  assert.equal(attempts.length, 2);
+  assert.notEqual(attempts[0], attempts[1], 'a later retry cannot join an abandoned script request');
   assert(await tools.isVisible());
   assert(await page.locator('.skill-load').isHidden());
   assert.equal(await page.locator('[role=tab][aria-selected=true]').getAttribute('id'),'tab-7');
@@ -217,22 +249,22 @@ async function checkVisits(page, model, control) {
     await page.evaluate(route => {
       window.unmount();
       document.documentElement.classList.remove('portfolio-session-checking');
+      document.body.dataset.navigation = 'soft';
+      window.transfers.length = 0;
       document.querySelector('main').replaceWith(window.initialMain.cloneNode(true));
       history.replaceState({portfolioRoute:route},'');
     },route);
-    assert(await page.evaluate(prepare));
-    return page.evaluate(async ({lastTab, hidden}) => {
-      window.mountView();
-      if (hidden !== undefined) document.getElementById('tab-' + hidden).hidden = true;
-      document.getElementById('tab-' + lastTab).click();
-      await Promise.resolve();
-      return document.querySelector('[role=tab][aria-selected=true]').id;
-    },{lastTab,hidden});
+    assert(await page.evaluate(prepare,{lastTab,hidden}));
+    return page.locator('[role=tab][aria-selected=true]').getAttribute('id');
   };
-  const ready = i => page.waitForFunction(i => {
-    const d = document.querySelector('canvas').dataset;
-    return d.scene === String(i) && d.model === 'cloud';
-  }, i);
+  const ready = async i => {
+    await page.waitForFunction(i => {
+      const d = document.querySelector('canvas').dataset;
+      return d.scene === String(i) && d.model === 'cloud';
+    }, i);
+    assert.deepEqual(await page.evaluate(() => transfers.map(t => t.id)), [i + 1],
+      'fetch only the restored selection, without downloading the default or an intermediate tab');
+  };
   async function choose(route, i, direction) {
     assert.equal(await mount(route,i), 'tab-' + i);
     await ready(i);
@@ -240,9 +272,9 @@ async function checkVisits(page, model, control) {
     await control('reset').click();
     await control(direction).click();
   }
-  await choose('first',3,'left');
+  await choose('first',7,'left');
   await choose('second',6,'right');
-  for (const [route,index,other,yaw] of [['first',3,6,-15],['second',6,3,15]]) {
+  for (const [route,index,other,yaw] of [['first',7,6,-15],['second',6,7,15]]) {
     assert.equal(await mount(route,other),'tab-' + index,'each entry keeps its own model');
     await ready(index);
     assert.equal(await model.getAttribute('data-running'),'false');
@@ -250,8 +282,10 @@ async function checkVisits(page, model, control) {
     assert.deepEqual(await page.evaluate(() => history.state),{portfolioRoute:route});
     assert.equal(await page.locator('dialog[open]').count(),0);
   }
-  assert.equal(await mount('first',6,3),'tab-6','do not activate a filtered model');
+  assert.equal(await mount('first',6,7),'tab-6','do not activate a filtered model');
   await ready(6);
+  assert.equal(await mount('default',0),'tab-0');
+  await ready(0);
   await page.evaluate(() => unmount());
 }
 
@@ -391,10 +425,14 @@ module.exports = async function checkSkillView(browser) {
       const get = window.fetch;
       window.transfers = [];
       window.warmRequests = [];
+      window.warmSignals = new Map();
       window.fetch = (url, options) => {
         const id = Number(new URL(url).pathname.match(/skills-0(\d)\.bin/)?.[1]);
         if (id) transfers.push({id,cache:options.cache});
-        if (id && options.priority === 'low') warmRequests.push(id);
+        if (id && options.priority === 'low') {
+          warmRequests.push(id);
+          warmSignals.set(id,options.signal);
+        }
         return get(url, options);
       };
     });
@@ -407,6 +445,20 @@ module.exports = async function checkSkillView(browser) {
       return data.model === 'cloud' && data.phase === 'orbit' && data.scene === String(i);
     }, i);
     await loaded(0);
+    const repetitions = await page.evaluate(async () => {
+      const changes = [];
+      const observer = new MutationObserver(records => changes.push(...records));
+      observer.observe(document.getElementById('skill-view-name'), {childList:true});
+      for (const control of document.querySelectorAll('[data-sv]')) {
+        observer.observe(control, {attributes:true, attributeFilter:['aria-label','title']});
+      }
+      document.dispatchEvent(new CustomEvent('portfolio:skill', {detail:{index:0}}));
+      document.dispatchEvent(new Event('portfolio:filter'));
+      await new Promise(requestAnimationFrame);
+      observer.disconnect();
+      return changes.length;
+    });
+    assert.equal(repetitions, 0, 'keep live text and button names stable on a redundant refresh');
     const dialog = page.locator('dialog.skill-view-dialog[open]');
     const control = (name, root = page.locator('.skill-model')) => root.locator('[data-sv="' + name + '"]');
     const toolbar = control('open');

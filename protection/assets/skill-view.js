@@ -61,6 +61,7 @@
 
   // A bounded map of model numbers and camera angles in this document.
   const visits = new Map();
+  let rendererAttempts = 0;
   function mount(scope) {
     const {body, documentElement:html} = document;
     if (body?.dataset.page !== "skills" || body.hasAttribute("data-protected-gate") ||
@@ -208,6 +209,18 @@
       syncMotion();
     }
 
+    // Motion, loading and language events can overlap. Leave unchanged
+    // accessible names and live text in place when refreshing the controls.
+    function setText(node, value) {
+      if (node && node.textContent !== value) node.textContent = value;
+    }
+    function setLabel(node, value) {
+      if (node && node.getAttribute("aria-label") !== value) node.setAttribute("aria-label", value);
+    }
+    function nameButton(node, value) {
+      if (node.title !== value) node.title = value;
+      setLabel(node, value);
+    }
     function syncOrbit() {
       window.SkillLoreOrbit?.pause?.(!notice.hidden || zone.dataset.skillMotion === "still" ||
         dialog.open || body.classList.contains("is-booting"));
@@ -215,15 +228,14 @@
     function syncMotion() {
       if (closed) return;
       const disabled = motionOff(), still = held || disabled || blocked() || html.classList.contains("portfolio-finder-open");
-      zone.dataset.skillMotion = still ? "still" : "moving";
+      const motion = still ? "still" : "moving";
+      if (zone.dataset.skillMotion !== motion) zone.dataset.skillMotion = motion;
       scene?.hold(held);
       restorePose();
       syncOrbit();
       for (const node of all('[data-sv="pause"]')) {
-        node.hidden = disabled;
-        const label = controls[language()][held ? 4 : 3];
-        node.title = label;
-        node.setAttribute("aria-label", label);
+        node.toggleAttribute("hidden", disabled);
+        nameButton(node, controls[language()][held ? 4 : 3]);
         if (node.dataset.held !== String(held)) {
           node.dataset.held = String(held);
           node.innerHTML = glyph(held ? "play" : "pause");
@@ -232,8 +244,7 @@
     }
     function syncZoom() {
       const percent = Number(canvas.dataset.zoom) || 100;
-      const label = find(".skill-view-ratio");
-      if (label.textContent !== percent + "%") label.textContent = percent + "%";
+      setText(find(".skill-view-ratio"), percent + "%");
       for (const [name, limit] of [["minus",percent <= 100],["plus",percent >= 200]]) {
         const control = find('[data-sv="' + name + '"]'), value = String(limit);
         if (control.getAttribute("aria-disabled") !== value) control.setAttribute("aria-disabled",value);
@@ -247,8 +258,8 @@
       const text = failed ? problem : waiting ? controls[lang][15] : "";
       restorePose();
       // Keep the status and action outside the busy image for screen readers.
-      picture.setAttribute("aria-busy", String(busy));
-      picture.setAttribute("aria-label", text || object.textContent || controls[lang][0]);
+      if (picture.getAttribute("aria-busy") !== String(busy)) picture.setAttribute("aria-busy", String(busy));
+      setLabel(picture, text || object.textContent || controls[lang][0]);
       if (!failed && document.activeElement === retry) {
         (dialog.open ? close : tabs.find(tab => tab.getAttribute("aria-selected") === "true"))?.focus({preventScroll:true});
       }
@@ -257,9 +268,20 @@
         notice.hidden = hideNotice;
         syncOrbit();
       }
-      if (message.textContent !== text) message.textContent = text;
-      retry.hidden = !failed;
-      if (retry.textContent !== again) retry.textContent = again;
+      setText(message, text);
+      retry.toggleAttribute("hidden", !failed);
+      setText(retry, again);
+    }
+    // One tab change can arrive alongside a language or filter refresh.
+    // Read the final selection once, before the browser paints.
+    let queued = false;
+    function scheduleUpdate() {
+      if (closed || queued) return;
+      queued = true;
+      queueMicrotask(() => {
+        queued = false;
+        update();
+      });
     }
     function update() {
       if (closed) return;
@@ -267,19 +289,19 @@
       const selected = tabs.findIndex(tab => tab.getAttribute("aria-selected") === "true");
       const visible = tabs.filter(tab => !tab.hidden);
       const position = visible.indexOf(tabs[selected]);
-      view.hidden = !visible.length;
+      view.toggleAttribute("hidden", !visible.length);
       if (view.hidden && dialog.open) dismiss(false);
-      for (const [i, box] of panels.entries()) if (box) box.hidden = i !== selected || tabs[i].hidden;
-      previous.setAttribute("aria-label",copy[10]);
-      next.setAttribute("aria-label",copy[11]);
-      roster.setAttribute("aria-label",copy[12]);
-      filters?.setAttribute("aria-label",copy[13]);
-      if (find('[data-skills-text="category"]')) find('[data-skills-text="category"]').textContent = copy[13];
-      if (find(".lore-help")) find(".lore-help").textContent = copy[14];
-      if (find('[data-skills-text="credit"]')) find('[data-skills-text="credit"]').textContent = copy[16] + " ";
+      for (const [i, box] of panels.entries()) box?.toggleAttribute("hidden", i !== selected || tabs[i].hidden);
+      setLabel(previous, copy[10]);
+      setLabel(next, copy[11]);
+      setLabel(roster, copy[12]);
+      setLabel(filters, copy[13]);
+      setText(find('[data-skills-text="category"]'), copy[13]);
+      setText(find(".lore-help"), copy[14]);
+      setText(find('[data-skills-text="credit"]'), copy[16] + " ");
       if (selected >= 0 && (originals.includes(object.textContent) || (priorCaption && object.textContent === priorCaption))) {
         priorCaption = captions[lang]?.[selected] || originals[selected] || "";
-        if (priorCaption) object.textContent = priorCaption;
+        if (priorCaption) setText(object, priorCaption);
       }
       if (tabs.length === originals.length && selected >= 0 &&
           Object.values(captions).some(row => row[selected] === object.textContent)) {
@@ -294,14 +316,13 @@
       const controlsByName = {left:1, right:2, reset:5, open:6, close:7, minus:8, plus:9, prev:10, next:11};
       for (const node of all("[data-sv]")) {
         if (node.dataset.sv === "pause") continue;
-        node.title = copy[controlsByName[node.dataset.sv]];
-        node.setAttribute("aria-label", node.title);
+        nameButton(node, copy[controlsByName[node.dataset.sv]]);
       }
-      for (const node of all(".skill-view-tools")) node.setAttribute("aria-label",copy[0] + " · " + title);
-      find("#skill-view-name").textContent = title;
-      find(".skill-view-tips").textContent = touch.matches ? gestures[lang][0] : copy[14] + " " + gestures[lang][1];
-      find(".skill-view-count").textContent = (position + 1) + " / " + visible.length;
-      find(".skill-view-steps").hidden = visible.length < 2;
+      for (const node of all(".skill-view-tools")) setLabel(node, copy[0] + " · " + title);
+      setText(find("#skill-view-name"), title);
+      setText(find(".skill-view-tips"), touch.matches ? gestures[lang][0] : copy[14] + " " + gestures[lang][1]);
+      setText(find(".skill-view-count"), (position + 1) + " / " + visible.length);
+      find(".skill-view-steps").toggleAttribute("hidden", visible.length < 2);
       syncImage();
       syncZoom();
       syncMotion();
@@ -390,7 +411,11 @@
       canvas.dataset.model = "loading";
       canvas.dataset.phase = "waiting";
       const script = document.createElement("script");
-      script.src = new URL("assets/skill-particles.js?v=3", base).href;
+      // Removing a timed-out script does not always cancel its transfer.
+      // A new attempt must not join a request that is still stalled.
+      const src = new URL("assets/skill-particles.js?v=3", base);
+      if (++rendererAttempts > 1) src.searchParams.set("retry", rendererAttempts);
+      script.src = src.href;
       function finish(event) {
         scope.clearTimeout(timer);
         script.onload = script.onerror = cancelRetry = null;
@@ -427,8 +452,8 @@
     on(dialog, "keydown", keys);
     on(dialog, "cancel", event => { event.preventDefault(); dismiss(); });
     on(dialog, "close", () => { if (!dialog.open) dismiss(); });
-    on(document, "portfolio:skill", () => queueMicrotask(update));
-    on(document, "portfolio:language", () => queueMicrotask(update));
+    on(document, "portfolio:skill", scheduleUpdate);
+    on(document, "portfolio:language", scheduleUpdate);
     if (categories) on(categories, "focusin", event => {
       const item = event.target;
       if (directory.open && item.matches("button:focus-visible")) {
@@ -440,7 +465,7 @@
         directory.open = false;
         directory.querySelector("summary")?.focus({preventScroll:true});
       }
-      queueMicrotask(update);
+      scheduleUpdate();
     });
     on(document, "pointerdown", event => {
       if (directory?.open && !directory.contains(event.target)) directory.open = false;
@@ -456,7 +481,7 @@
     on(touch, "change", update);
     const state = new MutationObserver(records => {
       if (blocked()) dismiss(false);
-      if (records.some(r => r.attributeName === "lang")) queueMicrotask(update);
+      if (records.some(r => r.attributeName === "lang")) scheduleUpdate();
       else syncMotion();
     });
     state.observe(html, {attributes:true,attributeFilter:["class","lang"]});
