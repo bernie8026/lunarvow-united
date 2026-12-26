@@ -18,20 +18,31 @@
   const stepList = document.getElementById('gate-loading-steps');
   const loaderTitle = document.getElementById('gate-loading-title');
   const transfer = document.getElementById('gate-transfer');
+  const fileCount = document.getElementById('gate-file-count');
+  const fileLabels = {'zh-HK':'檔案',en:'Files','zh-CN':'文件',ja:'ファイル',ko:'파일',th:'ไฟล์',ru:'Файлы'};
   const resume = document.getElementById('gate-continue');
   const resourceCopy = {
-    'zh-HK':['準備全站內容','正在準備所有頁面、模型同媒體…','部分檔案未能載入，已保留完成嘅部分。','重試未完成嘅檔案'],
-    en:['Prepare site','Preparing pages, models and media…','Some files could not load. Your progress is saved.','Retry missing files'],
-    'zh-CN':['准备网站','正在准备所有页面、模型和媒体…','部分文件未能加载，已保留完成的部分。','重试未完成的文件'],
-    ja:['サイトの準備','ページ、モデル、メディアを準備中…','一部のファイルを読み込めません。読み込み済みのデータは保持されます。','未完了のファイルを再試行'],
-    ko:['사이트 준비','페이지, 모델 및 미디어 준비 중…','일부 파일을 불러오지 못했습니다. 완료된 파일은 유지됩니다.','남은 파일 다시 시도'],
-    th:['เตรียมเว็บไซต์','กำลังเตรียมหน้าเว็บ โมเดล และสื่อ…','โหลดบางไฟล์ไม่สำเร็จ ระบบเก็บไฟล์ที่โหลดแล้วไว้','ลองโหลดไฟล์ที่เหลืออีกครั้ง'],
-    ru:['Подготовка','Загружаем страницы, модели и медиа…','Некоторые файлы не загрузились. Готовые файлы сохранены.','Загрузить оставшиеся файлы']
+    'zh-HK':['準備全站內容','正在準備所有頁面、模型同媒體…','載入中斷，進度會保留 3 分鐘。','重試未完成嘅檔案'],
+    en:['Prepare site','Preparing pages, models and media…','Loading paused. You have 3 minutes to resume.','Retry missing files'],
+    'zh-CN':['准备网站','正在准备所有页面、模型和媒体…','加载已暂停，进度将保留 3 分钟。','重试未完成的文件'],
+    ja:['サイトの準備','ページ、モデル、メディアを準備中…','読み込みを一時停止しました。3 分以内に再試行してください。','未完了のファイルを再試行'],
+    ko:['사이트 준비','페이지, 모델 및 미디어 준비 중…','로딩이 중단됐습니다. 3분 이내에 다시 시도해 주세요.','남은 파일 다시 시도'],
+    th:['เตรียมเว็บไซต์','กำลังเตรียมหน้าเว็บ โมเดล และสื่อ…','การโหลดหยุดชั่วคราว โปรดลองอีกครั้งภายใน 3 นาที','ลองโหลดไฟล์ที่เหลืออีกครั้ง'],
+    ru:['Подготовка','Загружаем страницы, модели и медиа…','Загрузка приостановлена. Продолжите в течение 3 минут.','Загрузить оставшиеся файлы']
   };
-  let siteBytes = 0, resources = null, resumeLoading, estimateOwner;
+  let siteBytes = 0, resources = null, resumeLoading, estimateOwner, preloadPort = false;
+  const reconnecting = {
+    'zh-HK':'載入暫停咗，正在重新連線…',
+    en:'Loading stalled. Reconnecting…',
+    'zh-CN':'加载已暂停，正在重新连接…',
+    ja:'読み込みが止まりました。再接続しています…',
+    ko:'로딩이 멈춰 다시 연결하고 있습니다…',
+    th:'การโหลดหยุดชั่วคราว กำลังเชื่อมต่อใหม่…',
+    ru:'Загрузка приостановлена. Подключаемся повторно…'
+  };
   resume?.addEventListener('click', () => resumeLoading?.());
   const stages = Array.from(document.querySelectorAll('[data-loader-step]'));
-  const loaderStages = { authenticating: 0, downloading: 1, decrypting: 2, unpacking: 3, gathering: 4, interrupted: 4, opening: 4 };
+  const loaderStages = { authenticating: 0, downloading: 1, decrypting: 2, unpacking: 3, gathering: 4, reconnecting: 4, interrupted: 4, opening: 4 };
 
   // Remove the worker's document-reload flag without re-encoding the
   // visitor's query or losing the original fragment.
@@ -167,7 +178,8 @@
     const copy = resourceCopy[language];
     const index = loaderStages[state];
     const labels = siteBytes ? [...text.steps.slice(0,5),copy[0]] : text.steps;
-    const phase = state === 'gathering' ? copy[1] : state === 'interrupted' ? copy[2] : text[state] || text.opening;
+    const phase = state === 'gathering' ? copy[1] : state === 'interrupted' ? copy[2]
+      : state === 'reconnecting' ? reconnecting[language] : text[state] || text.opening;
     const full = siteBytes > 0 && index >= 1;
     const loaded = download.loaded + (resources?.loaded || 0);
     const total = (download.total || (downloading ? 0 : download.loaded)) + (resources?.total ?? siteBytes);
@@ -178,6 +190,13 @@
         const amount = n => (n / 1000000).toFixed(1);
         const caption = amount(loaded) + (known ? ' / ' + amount(total) : '') + ' MB';
         if (caption !== transfer.textContent) transfer.textContent = caption;
+      }
+    }
+    if (fileCount) {
+      fileCount.hidden = !full || !resources?.items;
+      if (!fileCount.hidden) {
+        const tally = fileLabels[language] + ' ' + resources.count + ' / ' + resources.items;
+        if (fileCount.textContent !== tally) fileCount.textContent = tally;
       }
     }
     if (resume) {
@@ -286,24 +305,85 @@
     return worker?.scriptURL === workerUrl.href && registration?.scope === base.href &&
       registration.active === worker ? worker : null;
   }
-  function request(message, transfer=[]) {
+  // A stalled service-worker transfer gets one alternative network path.
+  // Only stream public, versioned bytes back to that worker for verification.
+  async function readForWorker(address, port, pending) {
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    pending.add(controller);
+    port.onmessage = stop;
+    port.onmessageerror = stop;
+    try {
+      const url = new URL(address);
+      if (url.origin !== base.origin || url.username || url.password || url.hash ||
+          !url.pathname.startsWith(base.pathname) ||
+          !/^(?:protected-session\.js|assets\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.(?:css|js|jpg|webp|svg|mp4|bin))$/.test(url.pathname.slice(base.pathname.length)) ||
+          !/^\?rev=[0-9a-f]{16}&retry=1$/.test(url.search)) throw new Error('Unexpected resource');
+      const response = await fetch(url, {
+        mode:'same-origin',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+        cache:'reload',signal:controller.signal
+      });
+      if (response.status !== 200) throw new Error('Missing resource');
+      let size = 0;
+      const forward = chunk => {
+        size += chunk.byteLength;
+        if (controller.signal.aborted || size > 16 * 1024 * 1024) throw new Error('Invalid resource');
+        if (chunk.byteLength) port.postMessage(chunk);
+      };
+      if (response.body?.getReader) {
+        const reader = response.body.getReader();
+        try {
+          for (;;) {
+            const {done,value} = await reader.read();
+            if (done) break;
+            forward(value);
+          }
+        } finally { reader.releaseLock(); }
+      } else forward(new Uint8Array(await response.arrayBuffer()));
+      port.postMessage('END');
+    } catch {
+      if (!controller.signal.aborted) port.postMessage('ERROR');
+    } finally {
+      pending.delete(controller);
+      stop();
+      port.close();
+    }
+  }
+  function request(message, transfer=[], negotiate=false) {
     return new Promise((resolve,reject) => {
       const worker = activeWorker();
       if (!worker) return reject(new Error('Unexpected worker'));
       const channel=new MessageChannel();
-      let timeout;
+      let timeout, finished = false;
+      const pending = new Set();
       const arm = ms => {
         clearTimeout(timeout);
-        timeout = setTimeout(() => finish(new Error('Worker unavailable')), ms);
+        timeout = setTimeout(() => {
+          const error = new Error('Worker unavailable');
+          // Only the empty invitation is safe to retry. Once buffers have
+          // been sent, their ownership can never move a second time.
+          error.unclaimed = negotiate;
+          finish(error);
+        },ms);
       };
       const leave = () => finish(new Error('Entrance closed'));
-      if (message.preload === 1) window.addEventListener('pagehide',leave,{once:true});
-      arm(message.preload === 1 ? 80000 : 15000);
+      const online = () => resumeLoading?.();
+      if (message.preload === 1) {
+        window.addEventListener('pagehide',leave,{once:true});
+        window.addEventListener('online',online);
+      }
+      // The worker acknowledges the handoff before making any requests.
+      // Don't wait for a full network timeout if the channel never opens.
+      arm(negotiate ? 4000 : message.preload === 1 ? 10000 : 15000);
       function finish(error, result) {
+        if (finished) return;
+        finished = true;
         clearTimeout(timeout);
         navigator.serviceWorker.removeEventListener('controllerchange', changed);
         if (message.preload === 1) {
           window.removeEventListener('pagehide',leave);
+          window.removeEventListener('online',online);
+          for (const controller of pending) controller.abort();
           resumeLoading = null;
           if (error) { try { channel.port1.postMessage('CANCEL'); } catch {} }
         }
@@ -316,15 +396,38 @@
         if (worker !== activeWorker()) finish(new Error('Controller changed'));
       }
       navigator.serviceWorker.addEventListener('controllerchange', changed);
+      channel.port1.onmessageerror = () => finish(new Error('Unreadable worker reply'));
       channel.port1.onmessage = event => {
         if (worker !== activeWorker()) return changed();
         const data = event.data;
+        if (negotiate) {
+          if (data?.type !== 'SITE_READY') return finish(new Error('Worker rejected handoff'));
+          negotiate = false;
+          arm(10000);
+          try { channel.port1.postMessage(message,transfer); }
+          catch (error) { finish(error); }
+          return;
+        }
+        if (message.windowRetry === 1 && data?.type === 'SITE_READ' && event.ports?.[0]) {
+          readForWorker(data.url,event.ports[0],pending);
+          return;
+        }
+        if (message.windowRetry === 1 && data?.type === 'SITE_RETRYING') {
+          setStatus('reconnecting');
+          arm(22000);
+          return;
+        }
         if (message.preload === 1 && data?.type === 'SITE_PROGRESS') {
           if (Number.isSafeInteger(data.loaded) && Number.isSafeInteger(data.total) &&
               data.loaded >= 0 && data.loaded <= data.total && data.total <= siteBytes) {
-            resources = {loaded:data.loaded,total:data.total};
-            renderLoading();
-            arm(80000);
+            const measured = Number.isSafeInteger(data.items) && Number.isSafeInteger(data.count) &&
+              data.count >= 0 && data.count <= data.items;
+            const count = measured ? data.count : 0;
+            const advanced = data.loaded > (resources?.loaded || 0) || count > (resources?.count || 0);
+            resources = {loaded:data.loaded,total:data.total,count,items:measured ? data.items : 0};
+            if (state === 'reconnecting' && advanced) setStatus('gathering');
+            else renderLoading();
+            arm(22000);
           }
           return;
         }
@@ -332,7 +435,7 @@
           arm(190000);
           resumeLoading = () => {
             resumeLoading = null;
-            arm(80000);
+            arm(22000);
             setStatus('gathering');
             loading.focus({preventScroll:true});
             channel.port1.postMessage('RETRY');
@@ -346,7 +449,8 @@
         else finish(new Error('Worker rejected request'));
       };
       try {
-        worker.postMessage(message, [channel.port2, ...transfer]);
+        if (negotiate) worker.postMessage({type:'PREPARE_PORT'},[channel.port2]);
+        else worker.postMessage(message, [channel.port2, ...transfer]);
       } catch (error) {
         channel.port2.close();
         finish(error);
@@ -444,7 +548,12 @@
       return JSON.parse(content);
     } finally { finished = true; clearTimeout(timer); }
   }
-  const paint=()=>new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+  // Rendering can be suspended while a page is still able to do work.
+  // Give the status a chance to paint, without making progress depend on it.
+  const paint = () => new Promise(resolve => {
+    const timer = setTimeout(resolve,100);
+    requestAnimationFrame(() => { clearTimeout(timer); setTimeout(resolve,0); });
+  });
   // Let the browser service input and progress paints on slower devices.
   const workBudget = 8;
   const yieldToBrowser = () => window.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0));
@@ -518,6 +627,7 @@
       if (estimateOwner && expected !== estimateOwner) {
         const current = await request({type:'STATE'});
         siteBytes = Number.isSafeInteger(current.siteBytes) && current.siteBytes > 0 ? current.siteBytes : 0;
+        preloadPort = current.preloadPort === 1;
         estimateOwner = expected;
       }
       const access = await accessRequest({ token, archiveId });
@@ -546,12 +656,22 @@
       await paint();
       const { files, paths, libraryKey } = await unpack(compressed);
       setStatus(siteBytes ? 'gathering' : 'opening');
-      await paint();
+      // The asynchronous worker handoff itself yields to the browser.
       // Never transfer a completed set to a worker installed during the download or unpacking.
       if (expected !== activeWorker()) throw new Error('Controller changed');
       const message = {type:'UNLOCK',files,libraryKey};
-      if (siteBytes) message.preload = 1;
-      await request(message,files.map(file => file.data));
+      if (siteBytes) {
+        message.preload = 1;
+        message.windowRetry = 1;
+      }
+      const transfer = files.map(file => file.data);
+      try {
+        await request(message,transfer,siteBytes > 0 && preloadPort);
+      } catch (error) {
+        if (!error.unclaimed || expected !== activeWorker()) throw error;
+        setStatus('reconnecting');
+        await request(message,transfer);
+      }
       if (siteBytes) {
         setStatus('opening');
         await paint();
@@ -876,6 +996,7 @@
       const session = await initialState();
       estimateOwner = activeWorker();
       siteBytes = Number.isSafeInteger(session.siteBytes) && session.siteBytes > 0 ? session.siteBytes : 0;
+      preloadPort = session.preloadPort === 1;
       if (generation !== attempt) return;
       if (session.unlocked) {
         setStatus("opening");

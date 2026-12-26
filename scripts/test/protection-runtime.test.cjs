@@ -1511,6 +1511,109 @@ test('preparation checks each digest, reuses good files and discards a cancelled
   await stage(true);
 });
 
+test('a silent queue stops after two idle periods even when fetch ignores its abort signal', async () => {
+  const worker = loadWorker('protection/protected-worker.js');
+  worker.crypto = crypto.webcrypto;
+  const names = ['assets/industrial.css','assets/game-library.js','assets/skill-view.css',
+    'assets/portfolio-tools.css','assets/flight-lab.js','assets/flight-lab.css',
+    'assets/protected-media.js','assets/game-library.css','protected-session.js'];
+  const digest = crypto.createHash('sha256').update('ok').digest('hex');
+  vm.runInContext('sessionResources',worker).push(...names.map(name=>[name,2,digest]));
+  const timers = new Set(), stalled = [], reports = [];
+  worker.setTimeout = (run,ms) => {
+    const entry = {run,ms};
+    timers.add(entry);
+    return entry;
+  };
+  worker.clearTimeout = entry => timers.delete(entry);
+  const fireIdle = async ms => {
+    const timer = [...timers].find(t=>t.ms===ms);
+    assert(timer,'missing idle limit of '+ms+' ms');
+    timer.run();
+    await new Promise(setImmediate);
+  };
+  let connected = false;
+  worker.fetch = async (url,{signal}) => {
+    if (connected) return new Response('ok');
+    return new Promise(resolve=>stalled.push({resolve,signal}));
+  };
+  const session = new Map(), ready = vm.runInContext('prepared',worker);
+  const controller = vm.runInContext('preparing = new AbortController()',worker);
+  const port = {postMessage:data=>reports.push(data)};
+  const pending = worker.prepareSession(session,port,controller);
+  assert.equal(stalled.length,6);
+  await fireIdle(6000);
+  assert.equal(stalled.length,10);
+  assert(stalled.slice(0,6).every(request=>request.signal.aborted));
+  await fireIdle(10000);
+  assert(stalled.every(request=>request.signal.aborted));
+  assert.equal(reports.at(-1).type,'SITE_PAUSED');
+  assert.equal(reports.at(-1).missing,names.length);
+  assert.equal(ready.has(session),false);
+  const previous = reports.length;
+  for (const request of stalled) request.resolve(new Response('ok'));
+  await new Promise(setImmediate);
+  assert.equal(reports.length,previous,'late completions must not move progress');
+  assert.equal(ready.has(session),false);
+  connected = true;
+  port.onmessage({data:'RETRY'});
+  await pending;
+  assert.equal(ready.get(session).size,names.length);
+  assert.equal(reports.at(-1).loaded,names.length*2);
+  assert.equal(timers.size,0);
+});
+
+test('the fallback request is limited to one client and one exact URL, and its bytes must still match', async () => {
+  const worker = loadWorker('protection/protected-worker.js');
+  worker.crypto = crypto.webcrypto;
+  worker.Uint8Array = Uint8Array;
+  worker.MessageChannel = MessageChannel;
+  const name = 'assets/library/catalog.bin';
+  const digest = crypto.createHash('sha256').update('ok').digest('hex');
+  const abort = new AbortController();
+  let channel, address;
+  const client = {id:'entrance',port:{postMessage(data,[port]) {
+    address = data.url;
+    channel = port;
+  }}};
+  const attempt = worker.prepareResource([name,2,digest],null,abort.signal,()=>{},true,client);
+  assert.equal(address,origin+basePath+name+'?rev='+digest.slice(0,16)+'&retry=1');
+  const intercept = (clientId,url) => {
+    let response;
+    const request = new Request(url,{mode:'same-origin',credentials:'omit'});
+    worker.self.listeners.fetch({request,clientId,respondWith:r=>{response=r;}});
+    return response;
+  };
+  assert.equal((await intercept('other',address)).status,401);
+  assert.equal((await intercept(client.id,address+'&x')).status,401);
+  assert.equal(intercept(client.id,address),undefined,'only ciphertext is requested from the static server');
+  assert.equal((await intercept(client.id,address)).status,401);
+  channel.postMessage(Uint8Array.of(1,2));
+  channel.postMessage('END');
+  await assert.rejects(attempt,/Mismatched revision/);
+  channel.close();
+  assert.equal(vm.runInContext('windowReads.size',worker),0);
+});
+
+test('a pending archive invitation cannot reopen a locked session', async () => {
+  const worker = loadWorker('protection/protected-worker.js');
+  worker.self.clients = {get:async () => ({id:'owner',url:origin+basePath,type:'window'})};
+  let active;
+  const events = [];
+  const port = {postMessage:value=>events.push(value),close(){}};
+  worker.self.listeners.message({origin,source:{id:'owner'},data:{type:'PREPARE_PORT'},
+    ports:[port],waitUntil:promise=>{active=promise;}});
+  await new Promise(setImmediate);
+  assert.equal(events[0].type,'SITE_READY');
+  worker.invalidatePreparation();
+  port.onmessage({data:{type:'UNLOCK',preload:1,files:[
+    {path:'index.html',type:'text/html',data:new ArrayBuffer(4)}
+  ]}});
+  await active;
+  assert.equal(events.at(-1).ok,false);
+  assert.equal(vm.runInContext('files',worker),null);
+});
+
 test('prepared chapters skip automatic overlays while explicit replay and unknown scripts stay intact', () => {
   const worker = loadWorker('protection/protected-worker.js');
   const controller = `

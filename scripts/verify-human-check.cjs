@@ -31,7 +31,7 @@ const bindings = {
 };
 let folder, server, browser, mf, origin, downloads = 0, verifications = 0, revision = 1;
 const unexpected = [], errors = [], transfers = [];
-let expectedResources, withholdModel = false;
+let expectedResources, withholdModel = false, stallWorker = false;
 async function start() {
   const priv = path.join(root, '.private');
   fs.mkdirSync(priv, {recursive:true, mode:0o700});
@@ -78,7 +78,11 @@ async function start() {
     }
     if (relative === 'protected-site.json') downloads++;
     if (expectedResources.includes(relative)) {
-      transfers.push({relative,versioned:searchParams.has('rev')});
+      const retry = searchParams.get('retry') === '1';
+      transfers.push({relative,versioned:searchParams.has('rev'),retry});
+      // Leave the initial requests open, including their headers. The page
+      // must recover even if not one byte reaches the worker.
+      if (stallWorker && !retry) return;
       if (withholdModel && relative === 'assets/skills-08.bin') {
         return res.writeHead(503,{'Cache-Control':'no-store'}).end();
       }
@@ -139,6 +143,7 @@ async function runCase(width, requested, expected, height=844) {
     page.on('pageerror',e => errors.push(e.message));
     const before = downloads, attempts = verifications, first = transfers.length;
     withholdModel = width === 1440;
+    stallWorker = width === 1024;
     await page.goto(origin + prefix + requested);
     const challenge = page.locator('#gate-challenge button');
     await challenge.waitFor();
@@ -179,7 +184,18 @@ async function runCase(width, requested, expected, height=844) {
     }
     assert.equal(transfers.length,first,'post-check resources stay behind verification');
     await challenge.click();
-    if (withholdModel) {
+    if (stallWorker) {
+      page.setDefaultTimeout(18000);
+      await page.locator('#gate-loading[data-phase="gathering"] #gate-file-count:visible').waitFor();
+      assert.match(await page.locator('#gate-file-count').textContent(),/ 0 \/ \d+$/);
+      assert.equal(await page.locator('main #detail').count(),0);
+      await contentReady(page);
+      const requests = transfers.slice(first);
+      const firstPass = requests.filter(r=>!r.retry);
+      assert(firstPass.length > 0 && firstPass.length <= 6);
+      assert.equal(requests.length-firstPass.length,expectedResources.length);
+      stallWorker = false;
+    } else if (withholdModel) {
       await page.locator('#gate-continue:visible').waitFor();
       assert.equal(await page.locator('main #detail').count(),0);
       assert.equal(await page.locator('#gate-loading').getAttribute('data-phase'),'interrupted');

@@ -29,9 +29,10 @@ const mediaTypes = {
   css:"text/css; charset=utf-8", js:"text/javascript; charset=utf-8", svg:"image/svg+xml",
   mp4:"video/mp4", jpg:"image/jpeg", webp:"image/webp", bin:"application/octet-stream"
 };
-let preparing = null;
+let preparing = null, sessionGeneration = 0;
 const allBytes = sessionResources.reduce((sum, item) => sum + item[1], 0);
 function invalidatePreparation() {
+  sessionGeneration++;
   const active = preparing;
   preparing = null;
   active?.abort();
@@ -93,9 +94,40 @@ async function expandModel(bytes) {
   return packet.buffer;
 }
 
+// When the worker's network requests stall, let the same entrance window
+// fetch the exact public bytes. This is a single-use, per-request channel.
+// The window never receives a key, a private path or decrypted media.
+const windowReads = new Map();
+function readFromWindow(client, url, signal, append) {
+  const {port1,port2} = new MessageChannel();
+  const ticket = {id:client.id};
+  windowReads.set(url.href,ticket);
+  let cancel;
+  return new Promise((resolve,reject) => {
+    const fail = () => reject(new Error("Window transfer interrupted"));
+    cancel = () => {
+      try { port1.postMessage("CANCEL"); } catch {}
+      fail();
+    };
+    signal.addEventListener("abort",cancel,{once:true});
+    port1.onmessageerror = fail;
+    port1.onmessage = ({data}) => {
+      if (signal.aborted) return;
+      if (data === "END") return resolve();
+      if (!(data instanceof Uint8Array) || !data.length) return fail();
+      try { append(data); } catch { cancel(); }
+    };
+    client.port.postMessage({type:"SITE_READ",url:url.href},[port2]);
+  }).finally(() => {
+    signal.removeEventListener("abort",cancel);
+    if (windowReads.get(url.href) === ticket) windowReads.delete(url.href);
+    port1.close();
+  });
+}
+
 // The caller cannot add URLs. Validate the exact size and digest before
 // retaining a file. Only public bytes or ciphertext enter the HTTP cache.
-async function prepareResource(row, key, stop, announce, retry) {
+async function prepareResource(row, key, stop, announce, retry, client) {
   const [path, size, fingerprint] = row;
   if (!firstPartyAsset(path) || size < 1 || size > 16 * 1024 * 1024) throw new Error("Unknown resource");
   if (stop.aborted) throw new Error("Session ended");
@@ -103,36 +135,41 @@ async function prepareResource(row, key, stop, announce, retry) {
   const abort = () => cancel.abort();
   stop.addEventListener("abort",abort,{once:true});
   let timer;
-  const watch = () => { clearTimeout(timer); timer = setTimeout(abort,25000); };
+  const watch = () => { clearTimeout(timer); timer = setTimeout(abort,15000); };
   try {
     const url = new URL(path,base);
     url.searchParams.set("rev",fingerprint.slice(0,16));
     if (retry) url.searchParams.set("retry","1");
     watch();
-    const source = await fetch(url,{
-      method:"GET",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
-      cache:retry ? "reload" : "default",signal:cancel.signal
-    });
-    if (source.status !== 200) throw new Error("Missing resource");
-    let bytes;
-    if (source.body?.getReader) {
-      bytes = new Uint8Array(size);
-      const reader = source.body.getReader();
-      let pos = 0;
-      try {
-        for (;;) {
-          const {value,done} = await reader.read();
-          if (done) break;
-          if (pos + value.byteLength > size) throw new Error("Oversized resource");
-          bytes.set(value,pos);
-          pos += value.byteLength;
-          announce(pos);
-          watch();
-        }
-      } finally { reader.releaseLock(); }
-      if (pos !== size) throw new Error("Incomplete resource");
-    } else bytes = new Uint8Array(await source.arrayBuffer());
-    if (bytes.byteLength !== size || stop.aborted) throw new Error("Incomplete resource");
+    const bytes = new Uint8Array(size);
+    let pos = 0;
+    function append(value) {
+      if (cancel.signal.aborted || pos + value.byteLength > size) throw new Error("Invalid resource");
+      bytes.set(value,pos);
+      pos += value.byteLength;
+      announce(pos);
+      watch();
+    }
+    if (client) {
+      await readFromWindow(client,url,cancel.signal,append);
+    } else {
+      const source = await fetch(url,{
+        method:"GET",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
+        cache:retry ? "reload" : "default",signal:cancel.signal
+      });
+      if (source.status !== 200) throw new Error("Missing resource");
+      if (source.body?.getReader) {
+        const reader = source.body.getReader();
+        try {
+          for (;;) {
+            const {value,done} = await reader.read();
+            if (done) break;
+            if (value.byteLength) append(value);
+          }
+        } finally { reader.releaseLock(); }
+      } else append(new Uint8Array(await source.arrayBuffer()));
+    }
+    if (pos !== size || cancel.signal.aborted) throw new Error("Incomplete resource");
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
     if (Array.from(digest,b => b.toString(16).padStart(2,"0")).join("") !== fingerprint) throw new Error("Mismatched revision");
     if (libraryAsset.test(path)) return await unsealResource(key,path,bytes);
@@ -152,7 +189,7 @@ async function prepareResource(row, key, stop, announce, retry) {
 
 // A failed request can be retried through this same private port. Do not
 // release the new session to any window until all of its bytes are ready.
-async function prepareSession(session, port, abort) {
+async function prepareSession(session, port, abort, windowId) {
   const key = libraryKeys.get(session);
   const rows = sessionResources.filter(([path]) => key || !libraryAsset.test(path));
   const total = rows.reduce((n,row) => n + row[1], 0);
@@ -182,16 +219,28 @@ async function prepareSession(session, port, abort) {
       port.postMessage({type:"SITE_PAUSED",missing});
     });
   }
-  let pending = rows;
-  let round = 0;
+  let pending = rows, round = 0;
   report(true);
   while (pending.length) {
-    let offset = 0;
-    const failed = [];
+    // Stop the whole queue if nothing moves. Otherwise a stalled connection
+    // spends a separate timeout on every group of files before offering help.
+    const batch = new AbortController();
+    const stop = () => batch.abort();
+    const stopped = new Promise(resolve => batch.signal.addEventListener("abort",resolve,{once:true}));
+    signal.addEventListener("abort",stop,{once:true});
+    let offset = 0, failures = 0, idle;
+    const parallel = round ? 4 : 6;
+    const client = round % 2 && windowId ? {id:windowId,port} : null;
+    const activity = () => {
+      clearTimeout(idle);
+      idle = setTimeout(stop,round ? 10000 : 6000);
+    };
     async function collect() {
-      while (offset < pending.length && !signal.aborted) {
+      while (offset < pending.length && !batch.signal.aborted) {
         const row = pending[offset++], name = row[0];
         const count = bytes => {
+          if (batch.signal.aborted) return;
+          activity();
           const previous = received.get(name) || 0;
           if (bytes > previous) {
             received.set(name,bytes); loaded += bytes - previous;
@@ -199,19 +248,33 @@ async function prepareSession(session, port, abort) {
           report(false);
         };
         try {
-          const result = await prepareResource(row,key,signal,count,round > 0);
-          if (signal.aborted) return;
+          const result = await prepareResource(row,key,batch.signal,count,round > 0,client);
+          if (batch.signal.aborted) return;
           ready.set(name,result);
+          failures = 0;
           count(row[1]);
         } catch {
-          if (!signal.aborted) failed.push(row);
+          if (++failures >= parallel * 2) stop();
         }
       }
     }
-    await Promise.all(Array.from({length:Math.min(7,pending.length)},collect));
+    activity();
+    try {
+      // Some engines leave a read pending even after abort(). Don't wait
+      // for it to reject. Its late callbacks cannot touch the next batch.
+      const workers = Array.from({length:Math.min(parallel,pending.length)},collect);
+      await Promise.race([Promise.all(workers),stopped]);
+    } finally {
+      clearTimeout(idle);
+      signal.removeEventListener("abort",stop);
+      stop();
+    }
     report(true);
-    pending = failed;
-    if (failed.length && round++ > 0) await waitForRetry(failed.length);
+    pending = pending.filter(([name]) => !ready.has(name));
+    if (!pending.length) break;
+    if (++round === 1) {
+      if (windowId) port.postMessage({type:"SITE_RETRYING"});
+    } else await waitForRetry(pending.length);
   }
   if (signal.aborted || preparing !== abort || ready.size !== rows.length) throw new Error("Incomplete session");
   prepared.set(session,ready);
@@ -391,6 +454,24 @@ async function closeClients(port, requester) {
   }
 }
 
+// Confirm that this worker is listening before the entrance transfers
+// ownership of its buffers. A late response cannot survive a session change.
+function acceptArchive(port) {
+  let timer;
+  return new Promise((resolve,reject) => {
+    timer = setTimeout(() => reject(new Error("Handoff timed out")),10000);
+    port.onmessageerror = reject;
+    port.onmessage = event => {
+      if (event.data?.type === "UNLOCK" && event.data.preload === 1) resolve(event.data);
+      else reject(new Error("Handoff cancelled"));
+    };
+    port.postMessage({type:"SITE_READY"});
+  }).finally(() => {
+    clearTimeout(timer);
+    port.onmessage = port.onmessageerror = null;
+  });
+}
+
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 self.addEventListener("message", event => {
@@ -402,9 +483,14 @@ self.addEventListener("message", event => {
   event.waitUntil((async () => {
     try {
       if (!await trustedSource(event)) { port.postMessage({ok:false, error:"Untrusted client"}); return; }
-      const message = event.data;
+      let message = event.data;
+      if (message?.type === "PREPARE_PORT") {
+        const generation = sessionGeneration;
+        message = await acceptArchive(port);
+        if (generation !== sessionGeneration) throw new Error("Session changed");
+      }
       if (message?.type === "STATE") {
-        port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true, siteBytes:allBytes});
+        port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true, siteBytes:allBytes, preloadPort:1});
       }
       else if (message?.type === "UNLOCK") {
         const next = receiveFiles(message.files);
@@ -415,7 +501,8 @@ self.addEventListener("message", event => {
         if (message.preload === 1 && allBytes > 0) {
           const controller = preparing = new AbortController();
           try {
-            await prepareSession(next,port,controller);
+            const windowId = message.windowRetry === 1 ? event.source.id : null;
+            await prepareSession(next,port,controller,windowId);
             if (controller.signal.aborted || preparing !== controller) throw new Error("Session ended");
             singleArrival(next);
           } finally {
@@ -938,6 +1025,14 @@ self.addEventListener("fetch", event => {
   const url = new URL(request.url);
   if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) return;
   const path = pathFor(url);
+  // Pass only the precise, outstanding retry through to the network. Every
+  // other request still goes through normal (including locked) routing.
+  const read = windowReads.get(url.href);
+  if (read && read.id === event.clientId && request.method === "GET" &&
+      request.mode === "same-origin" && request.credentials === "omit" && !request.destination) {
+    windowReads.delete(url.href);
+    return;
+  }
   // Even range and image requests use the verified, session-local copies.
   // Handle these before the legacy browser-native streaming paths below.
   if (prepared.get(files)?.has(path)) {

@@ -314,13 +314,13 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   padding: max(1.25rem, env(safe-area-inset-top)) var(--edge) max(1.25rem, env(safe-area-inset-bottom));
   overflow: auto;
   overscroll-behavior: contain;
-  background: rgb(250 250 252 / 96%);
-  -webkit-backdrop-filter: blur(40px);
-  backdrop-filter: blur(40px);
+  background: #fafafc;
   color: var(--ink);
   outline: none;
 }
-.gate-transfer { margin:.7rem 0 0; color:var(--muted); text-align:right; font-size:.9rem; font-variant-numeric:tabular-nums; }
+.gate-totals { display:flex; flex-wrap:wrap; gap:.25rem .75rem; color:var(--muted); font-size:.9rem; font-variant-numeric:tabular-nums; }
+.gate-totals > span { margin-top:.7rem; }
+.gate-transfer { margin-inline-start:auto; text-align:right; }
 #gate-continue { margin:1.2rem auto 0; min-height:44px; padding:.65rem 1.1rem; border:0; border-radius:2rem; background:var(--accent); color:white; font:inherit; cursor:pointer; }
 #gate-continue:not([hidden]) { display:block; }
 #gate-continue:focus-visible { outline:3px solid currentColor; box-shadow:0 0 0 6px var(--accent); }
@@ -574,6 +574,7 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
     color-scheme: dark;
   }
   .gate-form { box-shadow: inset 0 0 0 1px #ffffff38, 0 18px 64px #06040644; }
+  .gate-loading { background: #1b1b1f; }
   .gate-status[data-kind="error"] { color: #ffabb6; }
   .verification-retry, #gate-continue { color: #201318; }
   .verification-retry:hover:not([aria-disabled="true"]) { background: #ffadba; }
@@ -592,7 +593,7 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
   .gate-loading-progress::before, .gate-loading-steps [data-state="current"]::before { forced-color-adjust: none; background: Highlight; }
 }
 </style>
-<script src="__BASE_PATH__protected-unlock.js?v=entry-1" defer fetchpriority="high"></script>
+<script src="__BASE_PATH__protected-unlock.js?v=entry-2" defer fetchpriority="high"></script>
 </head>
 <body data-protected-gate>
 <div class="gate-cinema" id="gate-video-stage" aria-hidden="true">
@@ -676,7 +677,10 @@ html:has(.gate-loading:not([hidden])) { overflow-anchor: none; }
       <span class="gate-loading-amount" id="gate-loading-amount" aria-hidden="true"></span>
     </div>
     <div class="gate-loading-progress" id="gate-loading-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-determinate="false"></div>
-    <p id="gate-transfer" class="gate-transfer" hidden></p>
+    <div class="gate-totals">
+      <span id="gate-file-count" hidden></span>
+      <span id="gate-transfer" class="gate-transfer" hidden></span>
+    </div>
     <button id="gate-continue" type="button" hidden>重試未完成嘅檔案</button>
     <ol id="gate-loading-steps" class="gate-loading-steps" hidden>
       <li data-loader-step>驗證</li>

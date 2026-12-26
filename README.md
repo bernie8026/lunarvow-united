@@ -108,15 +108,25 @@ when selected.
 
 Both build paths use `scripts/preload-site.cjs` to embed a sorted list of relative
 public paths, sizes and SHA-256 digests in the published worker. The source
-template has an empty list. Seven transfers can run at once. The worker checks
-each response before using it and authenticates encrypted media with the
-session key. A stalled transfer times out after 25 seconds without progress.
-Failed items get one automatic retry. The entrance then offers a retry for
-only the missing items and holds the completed items for up to three minutes.
+template has an empty list. The entrance confirms that the worker can receive
+the archive before transferring the buffers once. If the empty invitation goes
+unanswered for four seconds, the entrance tries the direct handoff to the same
+worker. No rendering callback can hold up the handoff indefinitely.
+
+Up to six files load at once. If the entire queue receives no data for six
+seconds, the worker cancels the batch and asks the original entrance window to
+retry only unfinished files, up to four at a time. Failed files get the same
+retry. The window streams public bytes or ciphertext over individual ports.
+The worker still checks the length and SHA-256 digest of each file and
+authenticates encrypted media with the session key before using it.
+If the retry stalls for ten seconds or fails, the entrance offers a retry for
+only the missing items and holds completed files for up to three minutes.
+Coming back online while paused resumes that transfer automatically.
 Cancelling the preparation, locking the portfolio or replacing the worker
 discards the pending session. A newer worker uses a new list.
 
-The percentage covers both the archive and the additional files. It reaches
+The file count shows verified additional files. The percentage covers both
+the archive and the additional files. It reaches
 100% only after successful preparation. Chapters still initialise their own
 controls and the browser decodes the currently visible frames and images.
 Those requests use the worker's in-memory copies, including range reads from

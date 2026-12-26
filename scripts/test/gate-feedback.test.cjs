@@ -31,19 +31,20 @@ async function until(pred) {
 // are synthetic. AES-GCM, gzip decompression and path selection are real.
 async function gate({ language = 'en', page = 'skills.html', hash = '#detail', sessionMarker, unlocked = false,
   getSettings, verify, archive, loadError = false, supported = true, width = 320,
-  stallRegistration = false, pendingActivation = false, artwork } = {}) {
+  stallRegistration = false, pendingActivation = false, artwork, siteBytes = 0 } = {}) {
   function element(extra = {}) {
     return {
       hidden: true, textContent: '', dataset: {}, attributes: {}, handlers: {}, clientWidth: width,
       addEventListener(name, fn) { this.handlers[name] = fn; },
       setAttribute(name, value) { this.attributes[name] = value; },
       removeAttribute(name) { delete this.attributes[name]; },
-      style: { setProperty() {} }, replaceChildren() {}, remove() {}, close() {}, focus() {},
+      style: { setProperty() {} }, replaceChildren() {}, remove() {}, close() {}, focus() {}, scrollIntoView() {},
       ...extra,
     };
   }
   const names = ['verification-panel', 'verification-retry', 'gate-challenge', 'gate-status',
-    'gate-loading', 'gate-loading-title', 'gate-loading-status', 'gate-loading-amount', 'gate-loading-progress', 'gate-loading-steps'];
+    'gate-loading', 'gate-loading-title', 'gate-loading-status', 'gate-loading-amount', 'gate-loading-progress', 'gate-loading-steps',
+    'gate-file-count', 'gate-transfer', 'gate-continue'];
   const elements = Object.fromEntries(names.map(name => [name, element()]));
   const reload = elements['verification-reload'] = element({ disabled: true, dataset: { gateCopy: 'reload' } });
   const helpTimers = [];
@@ -68,7 +69,7 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
     scriptURL: base + 'protected-worker.js',
     postMessage(message, [port]) {
       messages.push(message);
-      port.postMessage({ ok: true, unlocked, gateArtwork:artwork === 'current' });
+      port.postMessage({ ok: true, unlocked, gateArtwork:artwork === 'current', siteBytes, preloadPort:1 });
     },
   });
   const registration = Object.assign(new EventTarget(), {
@@ -78,7 +79,7 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
   });
   class MessageChannel {
     constructor() {
-      this.port1 = { close() {} };
+      this.port1 = { close() {}, postMessage: data => queueMicrotask(() => this.port2.onmessage?.({ data })) };
       this.port2 = { close() {}, postMessage: data => queueMicrotask(() => this.port1.onmessage?.({ data })) };
     }
   }
@@ -98,9 +99,9 @@ async function gate({ language = 'en', page = 'skills.html', hash = '#detail', s
       }),
       get credentials() { throw new Error('Unexpected credential API access'); },
     },
-    window: { DecompressionStream, turnstile: {
+    window: Object.assign(new EventTarget(), { DecompressionStream, turnstile: {
       ready: fn => fn(), render(host, options) { widgets.push(options); return String(widgets.length); }, remove() {},
-    } },
+    } }),
     location, history: { replaceState(_s, _t, target) { location.href = new URL(target, location).href; } },
     isSecureContext: supported, crypto: webcrypto, localStorage: { getItem() { return null; }, setItem() {} },
     sessionStorage: { getItem: key => storage.get(key) ?? null, removeItem: key => storage.delete(key) },
@@ -644,6 +645,102 @@ test('a replacement worker during unpacking receives neither files nor a replaye
   assert.deepEqual(view.messages.map(m => m.type), ['STATE']);
   assert.deepEqual(view.requests.map(r => r.method ?? 'GET'), ['GET','POST','GET']);
   assert.equal(view.elements['verification-retry'].hidden, false);
+});
+
+test('entry cannot hang on a suspended animation frame, and an unclaimed port never gets the archive', async () => {
+  const view = await gate({siteBytes:36617412});
+  const sent = [], timers = [];
+  view.context.requestAnimationFrame = () => 0;
+  const schedule = view.context.setTimeout;
+  view.context.setTimeout = (fn,ms) => {
+    if (ms === 4000) { timers.push(fn); return; }
+    return schedule(fn,ms === 100 ? 1 : ms);
+  };
+  view.registration.active.postMessage = (message,[port,...buffers]) => {
+    sent.push({message,port,buffers});
+    if (message.type === 'UNLOCK') port.postMessage({ok:true});
+  };
+  view.complete();
+  await until(() => timers.length);
+  assert.equal(view.phase(),'gathering');
+  assert.deepEqual(Object.keys(sent[0].message),['type']);
+  assert.equal(sent[0].message.type,'PREPARE_PORT');
+  assert.equal(sent[0].buffers.length,0);
+  timers[0]();
+  await until(() => view.navigations.length);
+  sent[0].port.postMessage({type:'SITE_READY'});
+  await view.flush();
+  assert.equal(sent.length,2);
+  assert.equal(sent[1].buffers.length,3);
+  assert.equal(sent[1].message.type,'UNLOCK');
+  assert.equal(view.navigations.length,1);
+  assert.equal(view.requests.filter(r=>r.method==='POST').length,1);
+  assert.equal(view.requests.filter(r=>r.url.endsWith('protected-site.json')).length,1);
+});
+
+test('a stalled preload reports a reconnect, resumes once when online and opens only after confirmation', async () => {
+  const view = await gate({siteBytes:36617412,language:'zh-HK'});
+  const offered = [], replies = [];
+  let connection;
+  view.registration.active.postMessage = (message,[port]) => {
+    offered.push(message.type);
+    connection = port;
+    port.onmessage = event => replies.push(event.data);
+    port.postMessage({type:'SITE_READY'});
+  };
+  view.complete();
+  await until(() => replies.length);
+  assert.deepEqual(offered,['PREPARE_PORT']);
+  assert.equal(replies[0].type,'UNLOCK');
+  assert.equal(replies[0].files.length,3);
+  assert.equal(replies[0].windowRetry,1);
+  const progress = {type:'SITE_PROGRESS',loaded:3000,total:36617412,count:2,items:174};
+  connection.postMessage(progress);
+  connection.postMessage({type:'SITE_RETRYING'});
+  await view.flush();
+  assert.equal(view.phase(),'reconnecting');
+  assert.match(view.elements['gate-loading-status'].textContent,/重新連線/);
+  assert.equal(view.elements['gate-file-count'].textContent,'檔案 2 / 174');
+  connection.postMessage({...progress,count:3,loaded:4000});
+  await view.flush();
+  assert.equal(view.phase(),'gathering');
+  connection.postMessage({type:'SITE_PAUSED',missing:171});
+  await view.flush();
+  assert.equal(view.phase(),'interrupted');
+  assert.equal(view.elements['gate-continue'].hidden,false);
+  assert.equal(view.navigations.length,0);
+  view.context.window.dispatchEvent(new Event('online'));
+  view.context.window.dispatchEvent(new Event('online'));
+  view.elements['gate-continue'].handlers.click();
+  await view.flush();
+  assert.deepEqual(replies.slice(1),['RETRY']);
+  assert.equal(view.elements['gate-continue'].hidden,true);
+  connection.postMessage({...progress,count:174,loaded:progress.total});
+  await view.flush();
+  assert.equal(view.elements['gate-loading-amount'].textContent,'99%');
+  assert.equal(view.navigations.length,0);
+  connection.postMessage({ok:true});
+  await until(() => view.navigations.length);
+  assert.equal(view.elements['gate-loading-amount'].textContent,'100%');
+  assert.equal(view.requests.filter(r=>r.method==='POST').length,1);
+});
+
+test('a missing receipt after transferring the files fails closed without resending them', async () => {
+  const view = await gate({siteBytes:36617412});
+  const received = [], calls = [];
+  const schedule = view.context.setTimeout;
+  view.context.setTimeout = (fn,ms) => schedule(fn,ms === 10000 ? 10 : ms);
+  view.registration.active.postMessage = (message,[port]) => {
+    calls.push(message.type);
+    port.onmessage = e => received.push(e.data.type || e.data);
+    port.postMessage({type:'SITE_READY'});
+  };
+  view.complete();
+  await until(view.error);
+  assert.deepEqual(calls,['PREPARE_PORT']);
+  assert.deepEqual(received,['UNLOCK','CANCEL']);
+  assert.equal(view.elements['verification-retry'].hidden,false);
+  assert.deepEqual(view.navigations,[]);
 });
 
 test('the loader reports verification first, then real bytes or percentages', async () => {
