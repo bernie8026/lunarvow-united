@@ -1,0 +1,252 @@
+'use strict';
+
+// Exercise the post-unlock layout against synthetic markup only. The same
+// compatibility fixture is tested without the enhancement by verify-ui-clarity.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+
+const projects = '<section class="page-heading"><h1>Projects</h1></section>' +
+  '<section id="selected-work"><h2>Slideshow</h2></section>' +
+  '<section data-filter-zone="projects"><div class="directory-controls"><button data-reset>Clear</button></div>' +
+  '<div class="project-list">' + ['lunar', 'aerovate', 'photography'].map((id, i) => [
+    '<article id="' + id + '" class="project-entry" data-filter-item>',
+    '<div class="project-copy"><h2>Example project ' + i + '</h2><p class="lead">Summary</p>',
+    '<p class="credit">Photo credit</p><button data-dialog>More</button></div>',
+    '<div class="gear-panel"><h3>Equipment</h3><p id="spec-' + i + '">Details</p></div></article>',
+  ].join('')).join('') + '</div></section>';
+
+const about = [
+  '<section class="about-apple-hero"><h1>Profile</h1></section>',
+  '<div class="gl-notice" hidden>Retry</div><div class="about-now" data-library="ready">',
+  '<section class="now-study">Current studies</section><section class="now-leisure">Text list</section></div>',
+  '<section id="game-library" class="gl-library"><h2>Library</h2></section>',
+  '<section class="about-apple-story" id="my-story"><h2>My story</h2></section>',
+  '<section class="about-apple-approach"><h2 id="about-approach-title">Principles</h2></section>',
+].join('');
+
+const lab = [
+  '<div class="ref-chapter ref-stem"><section class="ref-hero"><h1>Overview</h1></section>',
+  '<section class="flight-lab" id="flight-lab"><h2>Preview</h2><div class="flight-lab-deck">',
+  '<div class="flight-lab-stage" id="test-route"><button data-flight-action="run">Run</button></div>',
+  '<div class="flight-lab-workbench"><label>Command <input value="3"></label></div></div></section>',
+  '<section id="drone-reference"><h2>Parts</h2></section></div>',
+].join('');
+
+async function checkPinchZoom(page) {
+  const driver = await page.context().newCDPSession(page);
+  const zoom = async scale => {
+    await driver.send('Emulation.setPageScaleFactor', {pageScaleFactor:scale});
+    await page.waitForFunction(value => Math.abs(visualViewport.scale - value) < .01, scale);
+  };
+  const visible = selector => page.waitForFunction(selector => {
+    const element = document.querySelector(selector);
+    if (!element) return false;
+    const box = element.getBoundingClientRect(), v = visualViewport;
+    return box.left >= v.offsetLeft - 1 && box.top >= v.offsetTop - 1 &&
+      box.right <= v.offsetLeft + v.width + 1 && box.bottom <= v.offsetTop + v.height + 1 &&
+      Math.min(box.width, box.height) * v.scale >= 43;
+  }, selector);
+  try {
+    for (const [width, height] of [[390, 844], [844, 390]]) {
+      await page.setViewportSize({width, height});
+      await zoom(4);
+      await page.locator('.menu-toggle').press('Enter');
+      await visible('#folio-header[data-pf-menu] #main-nav');
+      await visible('.menu-toggle');
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press('Tab');
+        await visible('#main-nav > a:focus');
+      }
+      await page.locator('.menu-toggle').press('Enter');
+      await page.locator('.folio-language').press('ArrowDown');
+      await visible('.languages[data-zoomed]');
+      await page.keyboard.press('Escape');
+      await zoom(1);
+    }
+  } finally {
+    await driver.detach();
+  }
+}
+
+module.exports = async function checkPortfolioLayout(browser, base, locales) {
+  const chromium = browser.browserType().name() === 'chromium';
+  const page = await browser.newPage({viewport:{width:1440, height:900}, isMobile:chromium, hasTouch:true, reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const frame = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const asset = file => base + '/assets/portfolio-layout.' + file;
+
+  async function visit(name, html, hash = '') {
+    await page.goto(base + '/index.html');
+    await page.locator('[data-portfolio-identity]').waitFor();
+    await page.evaluate(({name, html, hash}) => {
+      history.replaceState(null, '', '/' + name + '.html?lang=zh-HK' + hash);
+      document.body.dataset.page = name;
+      const main = document.getElementById('main');
+      if (html) {
+        main.className = name === 'about' ? 'about-apple-page' : '';
+        main.innerHTML = html;
+      }
+      const links = document.querySelector('.footer-links');
+      const map = document.createElement('a');
+      map.href = 'sitemap.html';
+      map.dataset.internal = '';
+      map.textContent = 'Sitemap';
+      links.append(map);
+      for (const link of links.querySelectorAll('a')) link.classList.add('footer-link');
+      const directory = document.createElement('nav');
+      directory.className = 'footer-directory';
+      for (let i = 0; i < 5; i++) {
+        const group = document.createElement('div');
+        group.className = 'footer-directory-group';
+        group.append(document.createElement('ul'));
+        directory.append(group);
+      }
+      links.before(directory);
+      // The real page router owns cleanup and subscriptions. This fixture
+      // navigates away from the entire document after each case.
+      window.PORTFOLIO_PAGES = {
+        register(_name, _url, mount) {
+          mount({
+            memory:{}, MutationObserver, cleanup() {},
+            on(target, type, fn, options) { target.addEventListener(type, fn, options); },
+          });
+        },
+      };
+    }, {name, html, hash});
+    await page.addStyleTag({url:asset('css')});
+    await page.addScriptTag({url:asset('js')});
+    await frame();
+  }
+
+  async function view(id) {
+    await page.locator('#main[data-view="' + id + '"]').waitFor();
+    await frame();
+    assert.equal(await page.locator('.folio-view[aria-current]').getAttribute('data-view'), id);
+    assert.equal(await page.locator('#main h1:visible').count(), 1);
+    assert.deepEqual(await page.locator('[data-folio-part]:visible').evaluateAll(nodes =>
+      [...new Set(nodes.map(node => node.dataset.folioPart))]), [id]);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), id + ' fits the page');
+  }
+
+  try {
+    for (const type of ['css', 'js']) {
+      await page.route(asset(type), route => route.fulfill({
+        path:path.join(__dirname, '../protection/assets/portfolio-layout.' + type),
+        contentType:type === 'css' ? 'text/css' : 'text/javascript',
+      }));
+    }
+    await visit('index');
+    await view('selected-work');
+    assert.equal(await page.locator('#main-nav > a[data-destination]').count(), 12);
+    assert.equal(await page.locator('#main-nav > a[aria-current]').getAttribute('data-destination'), 'index');
+    assert(await page.evaluate(() => document.querySelector('.home-hero').nextElementSibling.matches('.folio-views') &&
+      document.querySelector('.folio-views').nextElementSibling.id === 'selected-work'));
+    const titles = new Set();
+    for (const width of [1440, 390, 320]) {
+      await page.setViewportSize({width, height:844});
+      for (const lang of locales) {
+        await page.locator('.folio-language').click();
+        await page.locator('[data-language="' + lang + '"]').click();
+        assert.equal(await page.locator('.folio-language').getAttribute('aria-expanded'), 'false');
+        await view('selected-work');
+        titles.add(await page.locator('[data-view="explore"].folio-view').innerText());
+      }
+    }
+    assert.equal(titles.size, locales.length);
+    if (chromium) await checkPinchZoom(page);
+    await page.locator('.folio-language').press('ArrowDown');
+    assert(await page.locator('[data-language][aria-pressed="true"]').evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Escape');
+    assert(await page.locator('.folio-language').evaluate(el => el === document.activeElement));
+    await page.locator('.folio-view[data-view="explore"]').press('Enter');
+    await view('explore');
+    assert(await page.locator('.folio-view[aria-current]').evaluate(el => el === document.activeElement));
+    await page.goBack();
+    await view('selected-work');
+    await page.goForward();
+    await view('explore');
+    await page.locator('.folio-directory-toggle').click();
+    await page.locator('.footer-directory [data-folio-destination="flight-lab"]').waitFor();
+
+    await page.setViewportSize({width:390, height:844});
+    await visit('projects', projects);
+    await view('collection');
+    assert.equal(await page.locator('.folio-project:visible').count(), 3);
+    // A tap on a visible card under an open menu must dismiss the menu
+    // without following the card, even on browsers that synthesise clicks.
+    for (const selector of ['.folio-language', '.menu-toggle']) {
+      await page.locator(selector).tap();
+      const spot = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll('.folio-project')];
+        for (const card of cards) {
+          const {left, top, width, height} = card.getBoundingClientRect();
+          const x = left + width / 2, y = top + height / 2;
+          if (document.elementFromPoint(x, y)?.id === 'folio-header') return {x, y};
+        }
+      });
+      assert(spot, 'a project should be visible behind the menu');
+      await page.touchscreen.tap(spot.x, spot.y);
+      await frame();
+      assert.equal(await page.locator(selector).getAttribute('aria-expanded'), 'false');
+      await view('collection');
+    }
+    const printedProjects = async (cards, entries) => {
+      await page.emulateMedia({media:'print'});
+      assert.equal(await page.locator('.folio-project:visible').count(), cards);
+      assert.equal(await page.locator('.project-entry:visible').count(), entries);
+      assert.equal(await page.locator('#folio-header:visible, #folio-footer:visible').count(), 0);
+      await page.emulateMedia({media:'screen'});
+    };
+    await printedProjects(3, 0);
+    await page.evaluate(() => {
+      document.querySelector('#photography').hidden = true;
+      document.dispatchEvent(new Event('portfolio:filter'));
+    });
+    assert.equal(await page.locator('.folio-project:visible').count(), 2);
+    await printedProjects(2, 0);
+    await page.locator('.folio-project[data-project=aerovate] a').click();
+    await view('aerovate');
+    await printedProjects(0, 1);
+    assert.match(await page.title(), /^Example project 1/);
+    assert.match(await page.locator('#aerovate .folio-related').getAttribute('href'), /stem\.html\?lang=zh-HK#flight-lab$/);
+    await page.locator('.folio-previous').click();
+    await view('lunar');
+    await page.evaluate(() => { location.hash = 'spec-0'; });
+    await page.locator('#lunar .folio-spec[open]').waitFor();
+    await page.goBack();
+    await view('lunar');
+
+    await visit('about', about, '#game-library');
+    await view('game-library');
+    assert.equal(await page.locator('#main-nav > a[aria-current]').getAttribute('data-destination'), 'games');
+    await page.evaluate(() => {
+      document.getElementById('game-library').hidden = true;
+      document.querySelector('.about-now').dataset.library = 'error';
+      document.querySelector('.gl-notice').hidden = false;
+    });
+    await page.locator('.now-leisure').waitFor();
+    assert.equal(await page.locator('.now-study').isVisible(), false);
+    await page.locator('.folio-view[data-view="my-story"]').click();
+    await view('my-story');
+
+    await visit('stem', lab, '#mission');
+    await page.evaluate(() => { document.body.dataset.portfolioMedia = 'stem'; });
+    await view('flight-lab');
+    await page.locator('.folio-edit').click();
+    await page.locator('.flight-lab-workbench input').fill('9');
+    await page.locator('.folio-map').click();
+    assert.equal(await page.locator('.flight-lab-workbench').isVisible(), false);
+    await page.locator('.folio-view[data-view="overview"]').click();
+    await view('overview');
+    await page.locator('.folio-view[data-view="flight-lab"]').click();
+    await view('flight-lab');
+    await page.locator('.folio-edit').click();
+    assert.equal(await page.locator('.flight-lab-workbench input').inputValue(), '9');
+    assert.deepEqual(errors, []);
+    console.log('PASS chapter layouts, navigation, translations, filters, history, library fallback and flight editor');
+  } finally {
+    await page.close();
+  }
+};

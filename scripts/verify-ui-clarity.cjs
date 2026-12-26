@@ -225,6 +225,7 @@ async function featureCards(page) {
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   let cases=0;
   try{
+    await require('./verify-portfolio-layout.cjs')(browser,base,locales);
     await require('./verify-skill-particles.cjs')(browser);
     await require('./verify-skill-view.cjs')(browser);
     await require('./verify-portfolio-finder.cjs')(browser,base+'/index.html');

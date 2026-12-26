@@ -212,11 +212,20 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
 
     for (const page of pages) {
       const direct = await get(page, 'navigate');
-      assert.doesNotMatch(await get(page, 'cors'), /rel="preload"/);
+      const soft = await get(page, 'cors');
+      assert.doesNotMatch(soft, /rel="preload"/);
+      const portfolio = !['lunarvow/stem', '404'].includes(page);
+      for (const html of [direct, soft]) {
+        for (const file of ['portfolio-layout.css', 'portfolio-layout.js']) {
+          assert.equal(html.split('assets/' + file).length - 1, Number(portfolio), page + ' ' + file);
+        }
+        if (portfolio) assert(html.indexOf('assets/portfolio-layout.js') > html.indexOf('assets/protected-media.js'));
+      }
       const hints = [...direct.matchAll(/<link rel="preload" as="(script|style)" href="([^"]+)"/g)];
       assert.equal(hints.length, ['photography', 'equipment', 'stem'].includes(page) ? 2 : 0);
+      // The shared layout is already mounted on every top-level page.
       const controllers = [...direct.matchAll(/<script src="([^"]+\/assets\/[^"]+)"/g)]
-        .map(match => match[1]).filter(url => !/\/(?:protected-ui|protected-media|portfolio-finder)\.js/.test(url));
+        .map(match => match[1]).filter(url => !/\/(?:protected-ui|protected-media|portfolio-finder|portfolio-layout)\.js/.test(url));
       const expected = [...controllers, ...hints.map(match => match[2])].map(value => origin + value).sort();
       const { nodes, to, urls } = observePreparation(relative);
       assert.equal(nodes.length, 0, 'initialisation never prepares a second chapter');
@@ -599,6 +608,19 @@ for (const relative of ['protection/protected-worker.js', 'docs/protected-worker
     assert.equal(worker.gateLocation(direct,send({})),origin + basePath + 'stem.html');
     assert.equal(worker.gateLocation(direct,send({section:'drone-reference'})),
       origin + basePath + 'stem.html?lv-recheck=1#drone-reference');
+    // Keep shareable views after a forced return, without accepting an
+    // arbitrary fragment or a landmark from a different chapter.
+    for (const [name, section] of [
+      ['about.html', 'game-library'], ['projects.html', 'aerovate'],
+      ['education.html', 'programme'], ['experience.html', 'practice'],
+      ['equipment.html', 'lighting'], ['stem.html', 'activities'],
+    ]) {
+      vm.runInContext("files.set('" + name + "',true)", worker);
+      const chosen = send({name, section, language:'en'});
+      assert.deepEqual({...chosen}, {name, section, language:'en'});
+      assert.equal(worker.gateLocation(source, chosen), origin + basePath + name + '?lang=en&lv-recheck=1#' + section);
+    }
+    assert.deepEqual({...send({name:'about.html',section:'aerovate'})}, {name:'about.html'});
     const page = fs.readFileSync(path.join(root,path.dirname(relative),'protected-session.js'),'utf8');
     const landmarks = page.match(/const returnSections = (\{[\s\S]*?\});/);
     assert(landmarks);
@@ -1238,6 +1260,8 @@ async function navigate(animate, url) {
       const topLevel = path === 'index.html';
       assert.equal(html.includes('assets/portfolio-tools.css'), topLevel);
       assert.equal(html.includes('assets/portfolio-finder.js'), topLevel);
+      assert.equal(html.includes('assets/portfolio-layout.js'), topLevel);
+      assert.equal(html.includes('assets/portfolio-layout.css'), topLevel);
       assert.equal(html.includes('assets/portfolio-viewer.js'), topLevel);
       assert.equal(html.includes('assets/portfolio-viewer.css'), topLevel);
       assert(!html.includes('assets/reference-film.js'));
@@ -1292,6 +1316,8 @@ async function navigate(animate, url) {
       'assets/protected-media.js': '/* Synthetic reference media runtime */',
       'assets/portfolio-tools.css': '/* Synthetic shared controls */',
       'assets/portfolio-finder.js': '/* Synthetic finder */',
+      'assets/portfolio-layout.js': '/* Synthetic layout controller */',
+      'assets/portfolio-layout.css': '/* Synthetic layout styles */',
       'assets/chapter-tools.js': '/* Synthetic chapter helpers */',
       'assets/portfolio-viewer.js': '/* Synthetic photo viewer */',
       'assets/portfolio-viewer.css': '/* Synthetic photo viewer styles */',
@@ -1795,13 +1821,20 @@ test('protected builds require and copy nested public runtimes without exposing 
   fs.writeFileSync(path.join(protectionRoot, 'assets/liverpool-liver-bird-red.svg'), '<svg/>');
   assert.throws(() => prepareProtectedSite(options), /Protection runtime is incomplete/, 'reference chapter runtimes must also be present');
   for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','chapter-tools.js','portfolio-viewer.js','portfolio-viewer.css','skill-view.css','skill-view.js','game-library.css','game-library.js','reference-film.js','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
+  assert.throws(() => prepareProtectedSite(options), /Protection runtime is incomplete/, 'missing layout runtime');
+  fs.writeFileSync(path.join(protectionRoot, 'assets/portfolio-layout.js'), '/* synthetic chapter layout */');
+  assert.throws(() => prepareProtectedSite(options), /Protection runtime is incomplete/, 'missing layout stylesheet');
+  fs.writeFileSync(path.join(protectionRoot, 'assets/portfolio-layout.css'), '/* synthetic chapter styling */');
   prepareProtectedSite(options);
+  assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/portfolio-layout.js'), 'utf8'), '/* synthetic chapter layout */');
+  assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/portfolio-layout.css'), 'utf8'), '/* synthetic chapter styling */');
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/protected-ui.js'), 'utf8'), uiCode);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/gate-video.js'), 'utf8'), videoCode);
   assert.equal(fs.existsSync(path.join(outputRoot, 'protected-ui.js')), false, 'helper is published only under assets for router compatibility');
   const gate = fs.readFileSync(path.join(outputRoot, 'index.html'), 'utf8');
   assert(gate.includes('id="gate-challenge"'));
   assert(!gate.includes('protected-ui.js'), 'UI runtime is injected by the unlocked worker, not by the gate');
+  assert(!gate.includes('portfolio-layout.'), 'chapter navigation stays off the verification screen');
   const publicFiles = [];
   function collect(folder) {
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {

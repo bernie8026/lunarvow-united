@@ -101,7 +101,7 @@ async function run() {
     assert.equal(await lab.locator('[data-flight-distance]').textContent(),'7');
     assert.equal(await lab.locator('[data-flight-end]').textContent(),'(3, 4) · 90°');
     await amount.first().focus();
-    await page.keyboard.press('Control+a');await page.keyboard.type('10');await page.keyboard.press('Tab');
+    await page.keyboard.press('ControlOrMeta+a');await page.keyboard.type('10');await page.keyboard.press('Tab');
     await action('undo').click();
     assert.equal(await amount.first().inputValue(),'4','undo restores the entire numeric edit');
     await action('redo').click();

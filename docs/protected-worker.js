@@ -8,6 +8,7 @@ const packedModel = /^assets\/skills-0[1-8]\.bin$/;
 const bootstrap = new Set([
   "protected-worker.js", "protected-unlock.js", "protected-session.js", "assets/protected-ui.js", "assets/industrial.css", "assets/transition-loading.css",
   "assets/portfolio-finder.js", "assets/portfolio-tools.css", "assets/chapter-tools.js",
+  "assets/portfolio-layout.js", "assets/portfolio-layout.css",
   "assets/portfolio-viewer.js", "assets/portfolio-viewer.css",
   "assets/references/preview-cosplay-raiden-costume.webp", "assets/references/preview-cosplay-keqing-prop.webp",
   "assets/references/preview-tello-classroom.webp", "assets/references/preview-drone-components.webp",
@@ -29,7 +30,7 @@ const sessionResources = [
   ["assets/flight-lab.css",16957,"5de18524dc98fcaec1965ed0dd28d96517a5a05685d16a5af4e0adbce3280571"],
   ["assets/flight-lab.js",37319,"071031cfdcfdfa7180aee6648a009bf6107e190a324c15de77ec12ea696a2871"],
   ["assets/game-library.css",23655,"6805f8e73a283f99d6f92a1d3acecc11d27a96f9510e4e3d9d7477d7943e8760"],
-  ["assets/game-library.js",41113,"0e6c7a4c072145d4537624ca9f173efa4f1cefa8b5ee6f4f56dd00120db9cf3a"],
+  ["assets/game-library.js",41367,"88d45c80e9885f70e23bd007e285c06a95886b85aee98dcfecdc4beee11b185d"],
   ["assets/industrial.css",93745,"be73c22d38fc7648433005f63d268b5043687a68820b40c368fb347a984be50c"],
   ["assets/library/002add9b5358d658b1ad5fd7.bin",60516,"742103070d3e98c87d24c8be9a226d9656d5056458c32c6f9020dd6f2046e3f6"],
   ["assets/library/00cd8dfd8a5f9ab815cf06be.bin",118452,"051282b8796c5b6eabed9f3d57df2117e0baa7c304203ea5f43e9728313d8fea"],
@@ -157,12 +158,14 @@ const sessionResources = [
   ["assets/library/fba17bbfa3f69256ac32bb51.bin",34904,"35764b81e1f20261ada9887ec07f160cc60a7cac73986fc8ce147cc4a118bb31"],
   ["assets/library/fdae1ebbde2311d2f629d56a.bin",51872,"547f2c940df74decdf0b8c29f3e275e566a58ceb694b7dd20256b04e65ecd2d2"],
   ["assets/library/fdfea8817607b1eb96ca82f8.bin",87100,"22bf5ab1332f3308abbe107ef62c7cb09cd64830a7e25008c9565d41591b41de"],
-  ["assets/portfolio-finder.js",53053,"a14e856abd36d63ea84f8137e3c34a7627ed9b6edfa777ba796ccf103f41641e"],
+  ["assets/portfolio-finder.js",53811,"48368b71c2e73996805a3d00d3a79aa0f89ddbf2fec3b5e13c39bdfcaa00f01e"],
+  ["assets/portfolio-layout.css",120479,"becbcf3dc80cf16382cdae3f434821eace6cd390b255c48b0a09e0a19892fccd"],
+  ["assets/portfolio-layout.js",43139,"4bf0a99e54ac917beddc707a3290cf70578c0bafaac5029670d965a23b150e8b"],
   ["assets/portfolio-tools.css",33549,"6b4f810eae241ad1fbc7f5553cf2c33bdded749ee55bf213fbc1de54ce76fb96"],
   ["assets/portfolio-viewer.css",17067,"15c0ff54aeedcc9734e5a76c2910b1ec6a18a97236006fc5e34d665592e40c0d"],
   ["assets/portfolio-viewer.js",40429,"b0bbcca2a0c7daa8c646e57167f34a0d37e4c6cf9870d28dfb59ab679913abb1"],
-  ["assets/protected-media.js",52785,"375e9136cdafa97a63ec0b55e2466d1282a68ccdb0fd69d546c028d4eed20535"],
-  ["assets/protected-ui.js",64697,"9c0ee57c36d79d8f4648263fe5fc46c3807ab3a1f0d84b72aefd015e3e8d72d1"],
+  ["assets/protected-media.js",53287,"60cd43a77a620f6a6a2fc54457b876e10d530f28a544996a31d6cbe17a4a230d"],
+  ["assets/protected-ui.js",64812,"59325c56da97a6584962f08c1d0e523f86bdbbd34c099b15ee9a2a2b91412fb5"],
   ["assets/reference-equipment.js",10005,"7a4c3e3ea5e371eaaf83b00d7f5c51ac731f3769fcd6a6b8d35f3eef40b7857f"],
   ["assets/reference-film.js",11261,"9eb0752a6eb70655008edcbd74ab69ee07430241a84e8fed02d0d9abdadd3a57"],
   ["assets/reference-media.css",14615,"d35cc3156ed6b046bca3fa2e2a853cd06258c7ac6b4cc5f34c2fe4bc05bea74f"],
@@ -197,7 +200,7 @@ const sessionResources = [
   ["assets/skills-08.bin",281306,"1756416e354658ab24e02bdf9297bc11ffdebbaad1edcb01f055444477806361"],
   ["assets/stem-plate.svg",3420,"7a5a09ac2b0db02a109601f33be66f6f1232dc1291efb57291f0c6ea27ecf358"],
   ["assets/transition-loading.css",14173,"11b38d6639682c91403d148f4885dd896da305a7426b9d1abcb8120e7f9b2c65"],
-  ["protected-session.js",16953,"616d7e0c020325afc651a42ac547b4538c378e72d9115cc63f577b2a1dd19b54"]
+  ["protected-session.js",17289,"95c108f3c404157049ef7b3d329f0486d46cf47e5bb0d45d748344ebac1c4560"]
 ];
 const prepared = new WeakMap();
 const mediaTypes = {
@@ -482,12 +485,14 @@ let chapters = new Map();
 // Only public landmarks used by the site. Match the session guard, and
 // validate again here before constructing a destination for any window.
 const returnSections = {
-  "index.html": ["selected-work"],
-  "education.html": ["courses"],
-  "projects.html": ["lunar"],
+  "index.html": ["selected-work", "explore", "chapters"],
+  "about.html": ["my-story", "now", "game-library", "about-approach-title"],
+  "experience.html": ["overview", "shift", "practice"],
+  "education.html": ["campus", "programme", "courses", "methods"],
+  "projects.html": ["collection", "selected-work", "lunar", "aerovate", "photography"],
   "photography.html": ["ref-photo-title", "ref-photo-compare-title", "ref-photo-details-title", "ref-photo-workflow-title"],
-  "equipment.html": ["lighting-notes", "camera-specs"],
-  "stem.html": ["drone-reference", "flight-lab"],
+  "equipment.html": ["overview", "camera-specs", "flash", "lighting", "lighting-notes"],
+  "stem.html": ["overview", "flight-lab", "drone-reference", "activities", "ref-stem-flight-title"],
   "contact.html": ["contact-form"],
 };
 
@@ -1356,7 +1361,8 @@ async function handle(request, path) {
         (library ? script("assets/game-library.js") : "") +
         (skills ? script("assets/skill-view.js") : "") +
         (workshop ? script("assets/flight-engine.js") + script("assets/flight-lab.js") : "") +
-        `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>` + hints;
+        `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>` +
+        (portfolio ? style("portfolio-layout.css") + script("assets/portfolio-layout.js") : "") + hints;
       const headWithGuard = router < 0 ? source.slice(0, end) : source.slice(0, router) + session + source.slice(router, end);
       body = headWithGuard + additions + source.slice(end);
     }

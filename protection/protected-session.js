@@ -224,12 +224,14 @@
   // Keep only known public destinations in the worker, even when a visitor
   // follows a link containing other query parameters or a custom fragment.
   const returnSections = {
-    "index.html": ["selected-work"],
-    "education.html": ["courses"],
-    "projects.html": ["lunar"],
+    "index.html": ["selected-work", "explore", "chapters"],
+    "about.html": ["my-story", "now", "game-library", "about-approach-title"],
+    "experience.html": ["overview", "shift", "practice"],
+    "education.html": ["campus", "programme", "courses", "methods"],
+    "projects.html": ["collection", "selected-work", "lunar", "aerovate", "photography"],
     "photography.html": ["ref-photo-title", "ref-photo-compare-title", "ref-photo-details-title", "ref-photo-workflow-title"],
-    "equipment.html": ["lighting-notes", "camera-specs"],
-    "stem.html": ["drone-reference", "flight-lab"],
+    "equipment.html": ["overview", "camera-specs", "flash", "lighting", "lighting-notes"],
+    "stem.html": ["overview", "flight-lab", "drone-reference", "activities", "ref-stem-flight-title"],
     "contact.html": ["contact-form"],
   };
   function noteChapter() {

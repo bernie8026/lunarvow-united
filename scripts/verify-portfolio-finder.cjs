@@ -269,7 +269,8 @@ async function keyboardAtZoom(page, url) {
 }
 
 async function verifyFinder(browser, url) {
-  const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, reducedMotion:'reduce'});
+  const page = await browser.newPage({viewport:{width:390,height:844}, hasTouch:true, reducedMotion:'reduce',
+    isMobile:browser.browserType().name() === 'chromium'});
   const errors = [], network = [], titles = new Set();
   page.on('pageerror', error => errors.push(error.message));
   const input = page.locator('.pf-input'), dialog = page.locator('.pf-dialog'), trigger = page.locator('.pf-trigger');

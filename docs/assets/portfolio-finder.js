@@ -186,12 +186,19 @@
       const name = allowed(link);
       if (!name) return;
       const {hash, href} = new URL(link.href);
-      if (hash && link.closest(".footer-directory")) {
+      if (hash && (link.closest(".footer-directory") || link.matches("a.folio-project-name"))) {
         // A directory can link to more than one section of the same chapter.
         // Never let its first fragment replace a top-level page destination.
         const label = compact(link.querySelector("[data-i18n]")?.textContent || link.textContent);
-        if (label && !["#main", "#top"].includes(hash) && !shortcuts.has(name + hash)) {
-          shortcuts.set(name + hash, {name, label, link, href, hash, text:normalize(label), tokens:normalize(hash)});
+        if (label && !["#main", "#top"].includes(hash)) {
+          const existing = shortcuts.get(name + hash);
+          const terms = normalize(link.dataset.folioTerms || "");
+          if (existing) {
+            if (terms) existing.tokens += " " + terms;
+          } else {
+            const tokens = normalize(hash + " " + terms);
+            shortcuts.set(name + hash, {name, label, link, href, hash, text:normalize(label), tokens});
+          }
         }
         return;
       }
@@ -208,6 +215,9 @@
     };
     header.querySelectorAll("#main-nav a[data-internal][href]").forEach(addPage);
     header.querySelectorAll("a.brand[href]").forEach(addPage);
+    for (const link of main.querySelectorAll(".folio-projects a.folio-project-name[href]")) {
+      if (link.getClientRects().length && !link.closest("[hidden], [inert], [aria-hidden=true]")) addPage(link);
+    }
     document.querySelectorAll("footer a[data-internal][href]").forEach(addPage);
 
     // Read only the available tab controls. An inactive panel can hold a
@@ -228,7 +238,7 @@
       }
     }
     for (const heading of main.querySelectorAll("h1, h2, h3, .edu-course-ledger details > summary")) {
-      if (heading.closest("[hidden], [inert], [aria-hidden=true], dialog, [data-carousel]") ||
+      if (heading.closest("[hidden], [inert], [aria-hidden=true], dialog, [data-carousel], .folio-projects") ||
           !heading.getClientRects().length || getComputedStyle(heading).visibility !== "visible") continue;
       if (heading.matches(".showcase-title, .skill-item h2") && panels.has(heading.closest('[role="tabpanel"]'))) continue;
       const course = heading.matches("summary") ? heading.parentElement : null;
@@ -260,7 +270,11 @@
     for (const item of shortcuts.values()) {
       if (item.name === current) {
         const section = document.getElementById(item.hash.slice(1));
-        if (!section?.getClientRects().length || sections.some(entry => entry.target === section || entry.heading === section)) continue;
+        // In a split chapter the destination can be in an inactive view.
+        // Follow its existing directory link without indexing hidden text.
+        const inactive = section?.closest("[data-folio-off]");
+        if ((!section?.getClientRects().length && !inactive) ||
+            sections.some(entry => entry.target === section || entry.heading === section)) continue;
       }
       item.context = pages.get(item.name)?.label;
       extra.push(item);

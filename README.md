@@ -188,8 +188,8 @@ source URLs that identify the collection, or key material.
 The homepage is authored in `public/index.html` and `public/assets/home*`.
 The personal profile is in `public/about.html` and `public/assets/about-apple*`;
 both pages share `public/assets/apple-shell.css` for page colours and footer type.
-All eleven pages use the same navigation in `public/assets/theme.css`: a numbered
-left rail above 1000px, and an expandable top menu on narrower screens.
+The archived pages share a numbered navigation bar and a narrow-screen menu.
+After the page opens, the worker supplies the portfolio layout described below.
 They use large typography, subject-specific motion, seven-language copy and
 responsive light/dark layouts. The complete pages remain local and ship in
 the encrypted archive. The public runtime enhances recognised structures after
@@ -197,16 +197,11 @@ the browser opens the archive. Each full build
 also changes the worker revision so browser update checks can discard an old
 in-memory publication and require fresh verification.
 
-The rounded navigation uses `public/assets/theme.css` and
-`public/assets/navigation-glass.css`. All eleven pages mount
-`public/assets/language-glass.js`: moving a mouse over the numbered links,
-brand, language choices, theme control or mobile menu reveals a spring-driven
-Liquid Glass lens, magnifying the actual labels through a refractive rim.
-Hovering only previews; activation still requires a click or keyboard action.
-Moving outside, Escape, resizing or leaving the page dismisses the lens.
-Touch taps and the existing language drag selection remain available.
-Keyboard focus has the same optical feedback. Reduced motion and pause keep
-static magnification without the spring movement.
+The archived navigation uses `public/assets/theme.css`,
+`public/assets/navigation-glass.css` and `public/assets/language-glass.js`.
+These files also provide the original language picker and motion settings.
+The post-unlock layout keeps the original links, language buttons and theme
+control, with a separate focus outline, icons and persistent link labels.
 
 Language dragging uses both pointer coordinates and the current button rectangles,
 so every option remains reachable when the expanded rail wraps into another row
@@ -228,46 +223,57 @@ single-axis layouts, all seven direct selections and cancellation without login.
 It requires Playwright and Chromium; set `PLAYWRIGHT_CHROMIUM_CHANNEL=chrome`
 to use installed Chrome.
 
-The eight main navigation destinations remain direct links. The Projects entry
-has no added arrow or category drawer. Every page has the same always-visible
-five-column footer directory, following the grouped sitemap layout of Queen's
-College (https://www.qc.edu.hk/). Headings group profile, work and learning,
-projects, equipment references and contact links. It follows the chapter palette,
-becomes three columns on tablets and two on phones, and follows all
-seven languages. Shared source files are `public/assets/footer-content.js` and
-`public/assets/footer-directory.css`; links use the existing navigation router.
+### Browsing the portfolio
 
-After unlock, the homepage opens with a persistent identity introduction and
-direct links to the existing project and profile pages. The existing selected
-web project comes before the three-story carousel: photography equipment,
-Lunar Vow web design and the Aerovate concept. The carousel reuses credited images
-and translated copy, with an overlaid heading, project link, numbered topics,
-previous/next controls, swipe input and a pause button. Autoplay waits for entry
-and stops during hover, keyboard focus, offscreen/hidden state, reduced motion
-or the global animation pause. Modules live in `public/assets/home-carousel.*`,
-`home-carousel.css` and `features-content.js`.
-The existing eleven-page portfolio and encrypted publication
-workflow remain in place.
+The worker adds `protection/assets/portfolio-layout.js` and
+`protection/assets/portfolio-layout.css` to the eleven top-level portfolio
+pages after verification. The layout registers with the existing page
+lifecycle. It uses the original text, images, videos, interactive controls
+and internal router. The verification screen and nested archive have their
+own independent layouts.
+
+- The desktop sidebar groups links to all eleven pages and the game library.
+  At 1000 CSS pixels or narrower, the same links open from a compact header.
+  Search, theme and language controls stay reachable with the menu closed.
+  The footer directory expands on demand. The sitemap groups page and
+  section links by subject.
+- Eight longer chapters have a total of 32 views. Each view uses a stable
+  fragment on its chapter URL. Visitors can link straight to a view such
+  as `projects.html#lunar`, `about.html#game-library` or
+  `stem.html#flight-lab`. Back and Forward restore the selected view.
+  Use `about.html#my-story` to share the biography. A fresh visit to a bare
+  About URL still opens the home page.
+- The homepage pairs an introduction with the original interactive carousel.
+  Featured projects, education and work, and the directory have separate
+  views. The project index and slideshow lead to the same three detail
+  pages. The index respects the existing search, categories and credits.
+- Photography has separate gallery, comparison, notes and workflow views.
+  Equipment separates product selection, specifications, flash and lighting.
+  The flight workshop switches between the route and the editor on narrow
+  screens while retaining the current programme. Leaving a view pauses
+  its videos and a running flight.
+- Skills, Contact and the sitemap each have a dedicated layout. The original
+  interactive skill models and local contact draft remain available.
+  The profile prints with the semester and game lists on a second sheet.
+  Printing the project index respects active filters, and printing a detail
+  view selects the current project.
+
+After editing the runtime, run `node scripts/sync-verification-gate.cjs`
+to regenerate the publication and its resource manifest. Run
+`node scripts/verify-ui-clarity.cjs` to include the synthetic
+`scripts/verify-portfolio-layout.cjs` checks for history, seven languages,
+filters, print, focus, magnification, library fallback and the flight editor.
 
 ### Post-unlock interface improvements
 
-The screen styles beneath `/* Portfolio minimal */` in
-`protection/assets/industrial.css` use the About page's typography and spacing
-across ten portfolio pages. The shell uses system fonts, black or white
-reading surfaces, blue actions, and responsive layouts. The homepage opens
-with a centred introduction followed by the web project. The Experience film
-is presented in monochrome, with the animated text decoration switched off.
-These styles leave the print layout and the nested archive alone.
-
 The worker adds `portfolio-finder.js` and `portfolio-tools.css` to portfolio
-pages. The finder reads the current navigation, footer and visible headings.
+pages. The finder reads navigation links, section shortcuts and visible headings.
 It reuses the existing links so language choices, history and section
 destinations survive a search. Visitors can look up welcome topics and menu
 titles in any of the seven languages. Chapter numbers also work, including
 `第六章`, `Chapter 06` and pasted labels such as `06 攝影作品`. Results keep
 the current display language and only point to links already on the page.
-At larger text sizes, the language bar gives longer labels more space
-while keeping a 44-pixel tap target for each language. The two digits
+The language menu follows the visual viewport when magnified. The two digits
 on each STEM diagram marker stay together with wider letter spacing.
 On phones, the search panel and chapter menu follow the visible area when
 you zoom in. The menu wraps long chapter names and keeps the focused link
@@ -435,22 +441,11 @@ together. Changes to that screen do not edit the encrypted Skills chapter.
 `protection/assets/protected-ui.js` is a small, generic presentation module.
 The worker injects it after the session guard only into decrypted HTML; the
 published mirror is `docs/assets/protected-ui.js`. Its `assets/` URL remains
-compatible with the portfolio router's asset validation. On hover-capable desktops the module reserves an 84px numeric rail and expands
-it to 224px on pointer hover or visible keyboard focus. Expansion overlays the
-page without changing its width or reading position; labels keep their accessible
-link names while clipped. The selected language and theme control remain available
-when collapsed; all language choices appear on expansion. Wide touch devices retain
-the full rail, and mobile keeps its existing menu. Reduced motion removes the
-width transition. On the recognised About hero, the kicker, two headline lines,
-summary, action row and interests share the main content centre. Symmetric padding
-replaces the old rail compensation, per-line ink offsets are suppressed, and
-responsive title sizing/wrapping keeps the name inside the available width. The
-module also derives the persistent
-homepage introduction from current page content, promotes the existing
-selected-work section, and corrects recognised three-language wording in
-Lunar project descriptions. Carousel controls and the three story indexes
-keep their existing behaviour. Reference-image captions remain attached to
-their original images.
+compatible with the portfolio router's asset validation. This module builds
+the homepage introduction from the current page content, adjusts recognised
+wording in project descriptions and supports older portfolio layouts.
+The chapter layout takes precedence once mounted. Carousel controls,
+project credits and reference captions keep their original content.
 
 The helper contains generic styles and language-count corrections, not a copy
 of the private profile, project content or images. It makes no authentication
@@ -469,8 +464,8 @@ English, Simplified Chinese, Japanese (`ja`), Korean (`ko`), Thai (`th`) and
 Russian (`ru`). The four additional full dictionaries are editable in the local
 `public/assets/locales/` folder. `prepare-locales.cjs` checks all 460 keys and
 placeholders, then builds a single preloaded module before encryption. Each
-page reapplies its translations during soft navigation. On phones the seven
-language choices share their own row; the existing glass drag stays available.
+page reapplies its translations during soft navigation. On phones the language
+button opens the seven original language choices.
 
 The experience page is in `public/experience.html` and
 `public/assets/experience-neon.*`. Its blue Golden Arches scene uses the animated
@@ -677,7 +672,7 @@ STEM presents Aerovate as a student concept alongside real Tello, classroom and
 DIY hardware references and a genuine quadcopter hover clip. Original
 Projects content and anchors remain available. Each page has seven-language copy,
 its own visual layout and motion, with reduced-motion and pause support.
-The rail compacts at short desktop heights so eight entries fit beside languages.
+The sidebar compacts at short desktop heights and scrolls when needed.
 Private portfolio content stays encrypted; public reference media and generic runtime
 files are published alongside the verification gates.
 

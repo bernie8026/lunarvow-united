@@ -8,6 +8,7 @@ const packedModel = /^assets\/skills-0[1-8]\.bin$/;
 const bootstrap = new Set([
   "protected-worker.js", "protected-unlock.js", "protected-session.js", "assets/protected-ui.js", "assets/industrial.css", "assets/transition-loading.css",
   "assets/portfolio-finder.js", "assets/portfolio-tools.css", "assets/chapter-tools.js",
+  "assets/portfolio-layout.js", "assets/portfolio-layout.css",
   "assets/portfolio-viewer.js", "assets/portfolio-viewer.css",
   "assets/references/preview-cosplay-raiden-costume.webp", "assets/references/preview-cosplay-keqing-prop.webp",
   "assets/references/preview-tello-classroom.webp", "assets/references/preview-drone-components.webp",
@@ -307,12 +308,14 @@ let chapters = new Map();
 // Only public landmarks used by the site. Match the session guard, and
 // validate again here before constructing a destination for any window.
 const returnSections = {
-  "index.html": ["selected-work"],
-  "education.html": ["courses"],
-  "projects.html": ["lunar"],
+  "index.html": ["selected-work", "explore", "chapters"],
+  "about.html": ["my-story", "now", "game-library", "about-approach-title"],
+  "experience.html": ["overview", "shift", "practice"],
+  "education.html": ["campus", "programme", "courses", "methods"],
+  "projects.html": ["collection", "selected-work", "lunar", "aerovate", "photography"],
   "photography.html": ["ref-photo-title", "ref-photo-compare-title", "ref-photo-details-title", "ref-photo-workflow-title"],
-  "equipment.html": ["lighting-notes", "camera-specs"],
-  "stem.html": ["drone-reference", "flight-lab"],
+  "equipment.html": ["overview", "camera-specs", "flash", "lighting", "lighting-notes"],
+  "stem.html": ["overview", "flight-lab", "drone-reference", "activities", "ref-stem-flight-title"],
   "contact.html": ["contact-form"],
 };
 
@@ -1181,7 +1184,8 @@ async function handle(request, path) {
         (library ? script("assets/game-library.js") : "") +
         (skills ? script("assets/skill-view.js") : "") +
         (workshop ? script("assets/flight-engine.js") + script("assets/flight-lab.js") : "") +
-        `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>` + hints;
+        `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>` +
+        (portfolio ? style("portfolio-layout.css") + script("assets/portfolio-layout.js") : "") + hints;
       const headWithGuard = router < 0 ? source.slice(0, end) : source.slice(0, router) + session + source.slice(router, end);
       body = headWithGuard + additions + source.slice(end);
     }

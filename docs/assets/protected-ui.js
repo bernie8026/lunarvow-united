@@ -444,7 +444,8 @@ body[data-page=about][data-portfolio-clarity] .about-apple-portrait[data-portfol
       setText(link, source.label);
     }
     actions.hidden = !actions.children.length;
-    if (work && order(work) > order(hero)) main.insertBefore(work, hero);
+    // The chapter navigator keeps reading order aligned with the visible tabs.
+    if (work && !main.hasAttribute("data-view") && order(work) > order(hero)) main.insertBefore(work, hero);
   }
 
   // Correct the language count, never a slide count, year or unrelated skill.

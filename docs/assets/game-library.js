@@ -420,6 +420,7 @@
       tile.addEventListener("focus", () => stepCard(i));
       tile.addEventListener("pointerenter", e => { if (e.pointerType === "mouse" && !modal) stepCard(i); });
       const holder = el("span","poster"), img = picture(game.cover, "cover");
+      holder.setAttribute("aria-hidden","true");
       img.loading = expanded && i >= pageSize ? "lazy" : "eager";
       img.addEventListener("error", () => {
         img.hidden = true;
@@ -427,7 +428,12 @@
         if (!game.label) holder.append(el("span","nameplate",title));
       }, {once:true});
       holder.append(img);
-      if (game.label) holder.append(el("span","nameplate", game.label));
+      if (game.label) {
+        // Use the translated caption as the button name, without reading
+        // the decorative wordmark on the poster a second time.
+        holder.append(el("span","nameplate", game.label));
+        tile.removeAttribute("aria-label");
+      }
       const caption = el("bdi", "name", title);
       if (title.includes("：")) {
         const split = title.indexOf("：") + 1;
@@ -475,7 +481,7 @@
       tabs.replaceChildren(...groups.map((bucket,k) => {
         const label = t[k+1];
         const tab = button("tab", label + " " + bucket.length, () => { if (filter !== k) choose(k); });
-        tab.append(label, el("span","total",bucket.length));
+        tab.append(label, " ", el("span","total",bucket.length));
         tab.hidden = !bucket.length;
         return tab;
       }));

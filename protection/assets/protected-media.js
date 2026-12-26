@@ -380,6 +380,14 @@
         if (Math.abs(scrollY - savedY) > 2) window.scrollTo({top:savedY, behavior:"instant"});
         return releasePosition();
       }
+      // A section may now be a whole view. Land at its navigation strip, even
+      // when the original fragment names a heading halfway down the view.
+      // Keep the original behaviour for links into the body of that view.
+      if (topLevel && main.hasAttribute("data-view-entry")) {
+        if (page === "index") main.querySelector(".folio-views")?.scrollIntoView({block:"start", behavior:"instant"});
+        else window.scrollTo({top:0, behavior:"instant"});
+        return cancel();
+      }
       const node = document.getElementById(id);
       if (node && main.contains(node) && node.getClientRects().length) {
         const target = node.matches(".sr-only") ? node.parentElement : node;

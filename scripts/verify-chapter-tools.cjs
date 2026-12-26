@@ -162,7 +162,8 @@ async function detailZoom(page) {
 }
 
 module.exports = async function verifyChapters(browser, base, locales) {
-  const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
+  const page = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce',
+    isMobile:browser.browserType().name() === 'chromium'});
   const failures = [];
   page.setDefaultTimeout(6000);
   page.on('pageerror',err=>failures.push(err.message));
