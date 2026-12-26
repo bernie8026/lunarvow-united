@@ -10,6 +10,7 @@ const { chromium } = require('playwright');
 const { prepareProtectedSite } = require('./prepare-protected-site.cjs');
 const { buildAccessWorker } = require('./build-access-worker.cjs');
 const localWorker = require('../cloudflare/test/local-worker.cjs');
+const library = require('./test/fixtures/library.cjs');
 const root = path.resolve(__dirname, '..');
 const prefix = '/lunarvow-united/';
 const api = 'https://fixture-worker.workers.dev';
@@ -36,6 +37,7 @@ async function start() {
   folder = fs.mkdtempSync(path.join(priv, 'human-check-'));
   const sourceRoot = path.join(folder,'source'), outputRoot = path.join(folder,'site');
   fs.mkdirSync(path.join(sourceRoot, 'assets'), {recursive:true});
+  const writeLibrary = library.prepare(sourceRoot);
   fs.writeFileSync(path.join(sourceRoot, 'assets/sample.bin'), sample);
   fs.writeFileSync(path.join(sourceRoot, 'assets/navigation.js'),
     'window.fixtureTraversals = []; window.addEventListener("popstate", event => window.fixtureTraversals.push(event.isTrusted));');
@@ -51,9 +53,10 @@ async function start() {
     const space = '<div aria-hidden="true" style="height:1800px"></div>';
     fs.writeFileSync(target, '<!doctype html><html lang="en"><head><title>Local content</title>' + router + '</head><body'+page+'>' +
       menu + '<main id="main">' + (nested ? space : '') + '<h1 id="detail">Local portfolio content ' + name + '</h1>' +
-      (nested || name === 'experience.html' ? space : '') + '</main><footer class="footer-links"></footer></body></html>');
+      (name === 'about.html' ? library.html : '') + (nested || name === 'experience.html' ? space : '') + '</main><footer class="footer-links"></footer></body></html>');
   }
   prepareProtectedSite({sourceRoot, outputRoot, accessConfig:config, basePath:prefix});
+  writeLibrary(outputRoot);
   server = http.createServer((req,res) => {
     const pathname = new URL(req.url,'http://localhost').pathname;
     if (!pathname.startsWith(prefix)) return res.writeHead(404).end();
@@ -190,6 +193,7 @@ async function runCase(width, requested, expected, height=844) {
     const count = calls.length;
     await page.goto(origin + prefix + 'about.html?lang=en');
     await contentReady(page);
+    if (width === 1440 || width === 390) await library.exercise(page);
     await page.evaluate(() => { history.pushState({}, '', '#detail'); history.back(); });
     await page.waitForFunction(() => window.fixtureTraversals.includes(false));
     assert.deepEqual(await page.evaluate(() => window.fixtureTraversals), [false],
@@ -219,6 +223,7 @@ async function runCase(width, requested, expected, height=844) {
   try {
     await start();
     await runCase(1440,'','');
+    await runCase(1024,'about.html?lang=zh-HK','?lang=zh-HK');
     await runCase(390,'skills.html?lang=zh-HK#detail','skills.html?lang=zh-HK#detail');
     await runCase(320,'lunarvow/?lang=ja#detail','lunarvow/?lang=ja#detail');
     await runCase(360,'experience.html?lang=ru','experience.html?lang=ru',480);

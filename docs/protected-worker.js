@@ -11,7 +11,7 @@ const bootstrap = new Set([
   "assets/portfolio-viewer.js", "assets/portfolio-viewer.css",
   "assets/references/preview-cosplay-raiden-costume.webp", "assets/references/preview-cosplay-keqing-prop.webp",
   "assets/references/preview-tello-classroom.webp", "assets/references/preview-drone-components.webp",
-  "assets/skill-view.js", "assets/skill-view.css",
+  "assets/skill-view.js", "assets/skill-view.css", "assets/game-library.js", "assets/game-library.css",
   "assets/flight-lab.css", "assets/flight-engine.js", "assets/flight-lab.js", "assets/stem-plate.svg", "assets/gate-video.js", "assets/gate-background.js", "assets/anfield-anthem.mp4", "assets/anfield-anthem.jpg", "assets/anfield-anthem.webp",
   "assets/liverpool-liver-bird-red.svg", "protected-site.json", ".nojekyll", "robots.txt",
   "assets/protected-media.js", "assets/reference-film.js", "assets/reference-media.css", "assets/reference-photography.js", "assets/reference-equipment.js", "assets/reference-stem.js", "assets/references/sources.json", "assets/references/studio-lighting-demo.mp4", "assets/references/drone-hover-poster.jpg", "assets/references/tello-reference.jpg", "assets/references/studio-lighting-demo-poster.jpg", "assets/references/drone-hover.mp4", "assets/references/cosplay-sword-portrait.webp", "assets/references/cosplay-keqing-prop.webp", "assets/references/studio-lighting.webp", "assets/references/drone-programming.jpg", "assets/references/tello-classroom.jpg", "assets/references/cosplay-raiden-costume.webp", "assets/references/drone-components.jpg"
@@ -107,6 +107,8 @@ function receiveFiles(entries) {
   for (const entry of entries) {
     if (!entry || !validPath(entry.path) || next.has(entry.path) || !(entry.data instanceof ArrayBuffer)) throw new Error("Invalid archive entry");
     if (typeof entry.type !== "string" || !entry.type || entry.type.length > 160 || /[\r\n\u0000]/.test(entry.type)) throw new Error("Invalid content type");
+    // An older entrance might still send the reserved entry as a file.
+    if (entry.path === "assets/library-access.bin") { new Uint8Array(entry.data).fill(0); continue; }
     next.set(entry.path, {type:entry.type, data:entry.data});
   }
   if (!next.has("index.html")) throw new Error("Missing index");
@@ -186,6 +188,9 @@ self.addEventListener("message", event => {
       if (message?.type === "STATE") port.postMessage({ok:true, unlocked:files !== null, gateArtwork:true});
       else if (message?.type === "UNLOCK") {
         const next = receiveFiles(message.files);
+        const key = message.libraryKey;
+        if (key && key.type === "secret" && key.extractable === false && key.algorithm?.name === "AES-GCM" &&
+            key.algorithm.length === 256 && key.usages?.includes("decrypt")) libraryKeys.set(next, key);
         chapters.clear();
         files = next;
         port.postMessage({ok:true});
@@ -568,6 +573,51 @@ async function skillsRenderer(bytes) {
   ` + skillHook);
 }
 
+// No gallery secrets are entries in the virtual file system. A non-exportable
+// key belongs to one unlocked Map only. A lock or another unlock invalidates
+// pending responses, even if their network requests have just completed.
+const libraryKeys = new WeakMap();
+const libraryAsset = /^assets\/library\/(?:catalog|[a-f0-9]{24})\.bin$/;
+async function libraryResponse(request, path, head) {
+  const session = files, key = libraryKeys.get(session);
+  const unavailable = status => response("Gallery unavailable", status, "text/plain; charset=utf-8", head);
+  if (!key) return unavailable(404);
+  const catalog = path === "assets/library/catalog.bin";
+  const limit = catalog ? 512 * 1024 : 2 * 1024 * 1024;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, 15000);
+  request.signal?.addEventListener("abort", abort, {once:true});
+  try {
+    // Discard the caller's headers, query string and credentials. Only the
+    // encrypted bytes can enter the HTTP cache. Each path is authenticated.
+    const source = await fetch(new URL(path, base), {
+      credentials:"omit", redirect:"error", referrerPolicy:"no-referrer",
+      cache:catalog ? "no-store" : new URL(request.url).search === "?retry=1" ? "reload" : "default",
+      signal:controller.signal
+    });
+    if (session !== files) return unavailable(401);
+    if (source.status !== 200 || Number(source.headers.get("Content-Length")) > limit) return unavailable(503);
+    const bytes = new Uint8Array(await source.arrayBuffer());
+    if (session !== files) return unavailable(401);
+    if (bytes.length <= 32 || bytes.length > limit || new TextDecoder().decode(bytes.subarray(0, 4)) !== "LVG1") {
+      return unavailable(503);
+    }
+    const data = await crypto.subtle.decrypt({
+      name:"AES-GCM", iv:bytes.subarray(4, 16), additionalData:new TextEncoder().encode(path), tagLength:128
+    }, key, bytes.subarray(16));
+    if (session !== files || controller.signal.aborted) return unavailable(401);
+    return response(data, 200, catalog ? "application/json; charset=utf-8" : "image/webp", head, {
+      "Cross-Origin-Resource-Policy":"same-origin"
+    });
+  } catch {
+    return unavailable(session === files ? 503 : 401);
+  } finally {
+    clearTimeout(timer);
+    request.signal?.removeEventListener("abort", abort);
+  }
+}
+
 async function handle(request, path) {
   const head = request.method === "HEAD";
   // Public bootstrap code and ciphertext can never be shadowed by archive data.
@@ -585,6 +635,7 @@ async function handle(request, path) {
       return code ? response(code, 200, "text/javascript; charset=utf-8", false) :
         response("Renderer unavailable", 503, "text/plain; charset=utf-8", false);
     }
+    if (libraryAsset.test(path)) return libraryResponse(request, path, head);
     if (packedModel.test(path)) return fetch(request);
     const file = files.get(path);
     if (!file) return response("Not found", 404, "text/plain; charset=utf-8", head);
@@ -598,6 +649,7 @@ async function handle(request, path) {
       const script = file => `<script src="${new URL(file, base).pathname}" defer></script>`;
       // The router prepares the destination's head before swapping content.
       // Other chapters never download the simulator just to display a loader.
+      const library = path === "about.html" && libraryKeys.has(files);
       const workshop = path === "stem.html";
       const skills = path === "skills.html";
       const portfolio = isChapter(path);
@@ -621,6 +673,7 @@ async function handle(request, path) {
       const additions = style("industrial.css") + style("transition-loading.css") +
         (portfolio ? style("portfolio-tools.css") : "") +
         (pictures ? style("portfolio-viewer.css") : "") +
+        (library ? style("game-library.css") : "") +
         (skills ? style("skill-view.css") : "") +
         (workshop ? style("flight-lab.css") : "") +
         (router < 0 ? session : "") +
@@ -629,6 +682,7 @@ async function handle(request, path) {
         (chapters ? script("assets/chapter-tools.js") : "") +
         (pictures ? script("assets/portfolio-viewer.js") : "") +
         (film ? script("assets/reference-film.js") : "") +
+        (library ? script("assets/game-library.js") : "") +
         (skills ? script("assets/skill-view.js") : "") +
         (workshop ? script("assets/flight-engine.js") + script("assets/flight-lab.js") : "") +
         `<script src="${new URL("assets/protected-media.js", base).pathname}?v=references-1" defer></script>` + hints;

@@ -1,0 +1,369 @@
+/* About only. A failed lookup and the print view both keep the complete
+   original text lists. The rest of the chapter keeps its own theme. */
+@media screen {
+  #main .about-now:is([data-library=loading],[data-library=ready]) .now-leisure {display:none}
+}
+#game-library, #gl-detail, #main .gl-notice {
+  --gl-ice:#66e0ff;
+  --gl-text:#f3f8ff;
+  --gl-sub:#b2c6d9;
+  --gl-rule:#ffffff26;
+  --gl-sans:var(--iu-type,system-ui,sans-serif);
+  --gl-numbers:var(--iu-mono,ui-monospace,monospace);
+  color:var(--gl-text);
+  font:400 1rem/1.5 var(--gl-sans);
+  text-align:start;
+  text-transform:none;
+  letter-spacing:normal;
+  overflow-wrap:anywhere;
+  color-scheme:dark;
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+}
+:is(#game-library,#gl-detail,.gl-notice), :is(#game-library,#gl-detail,.gl-notice) * {
+  box-sizing:border-box; min-inline-size:0;
+}
+:is(#game-library,#gl-detail,.gl-notice) :is(h2,p,button,a,span,bdi) {
+  margin:0; padding:0; font:inherit; color:inherit; text-transform:none;
+  text-align:inherit; letter-spacing:inherit; line-height:inherit;
+}
+:is(#game-library,#gl-detail,.gl-notice) button {
+  display:inline-flex; align-items:center; justify-content:center;
+  cursor:pointer; appearance:none; background:none; border:0;
+  border-radius:0; box-shadow:none; touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
+}
+:is(#game-library,#gl-detail,.gl-notice) svg {
+  width:1.3rem; height:1.3rem; flex:none; fill:none; stroke:currentColor;
+  stroke-linecap:round; stroke-linejoin:round; stroke-width:1.8;
+}
+:is(#game-library,#gl-detail,.gl-notice) img {
+  display:block; width:100%; height:100%; max-width:none; object-fit:cover;
+  pointer-events:none; user-select:none; -webkit-user-drag:none;
+}
+:is(#game-library,#gl-detail,.gl-notice) :is(button,a):focus-visible {
+  outline:3px solid #fff; outline-offset:3px;
+}
+:is(#game-library,#gl-detail,.gl-notice)[hidden],
+:is(#game-library,#gl-detail,.gl-notice) [hidden] {display:none!important}
+
+#main #game-library {
+  --shelf-edge:clamp(1.125rem,5.5vw,5.5rem);
+  position:relative; isolation:isolate;
+  max-width:none; width:100%; margin:0;
+  padding:clamp(1.6rem,4.3vw,3.7rem) var(--shelf-edge) clamp(1.75rem,3.7vw,3.15rem);
+  background:
+    radial-gradient(85% 145% at 91% -10%,#1d4766ad,transparent 79%),
+    linear-gradient(118deg,#122940 0%,#0d1e32 46%,#0b1729 100%);
+  border-block:1px solid #324960;
+  scroll-margin-block-start:6rem;
+}
+#game-library .gl-inner {max-width:68rem; margin-inline:auto; container:shelf / inline-size}
+#game-library[aria-busy] .gl-grid>.gl-poster {opacity:.55}
+#game-library .gl-head, #game-library .gl-footer, #game-library .gl-tabs,
+#game-library .gl-pages, #gl-detail .gl-pager, #gl-detail .gl-top {
+  display:flex; align-items:center; flex-wrap:wrap;
+}
+#game-library .gl-head {
+  gap:.9rem 1.75rem; justify-content:space-between; padding-bottom:1.05rem;
+  border-bottom:1px solid var(--gl-rule);
+}
+#game-library .gl-heading {
+  display:flex; align-items:center; gap:.72rem; margin:0;
+  font-weight:680; font-size:clamp(1.4rem,2.3vw,2rem); line-height:1.22; letter-spacing:-.025em;
+}
+#game-library .gl-heading svg {width:1.12em; height:1.12em; stroke-width:1.6; color:var(--gl-ice)}
+#game-library .gl-tabs {gap:.25rem clamp(.75rem,2vw,1.65rem); max-width:100%}
+#game-library .gl-tab {
+  position:relative; gap:.42em; padding:.38rem .05rem; color:var(--gl-sub);
+  font-weight:540; font-size:.95rem; line-height:1.32; min-height:2.75rem;
+}
+#game-library .gl-total {font:500 .84em/1 var(--gl-numbers); opacity:.96}
+#game-library .gl-tab[aria-pressed=true] {color:var(--gl-ice); font-weight:680}
+#game-library .gl-tab[aria-pressed=true]::after {
+  content:""; position:absolute; bottom:0; inset-inline:0; height:3px;
+  background:var(--gl-ice); border-radius:2px;
+}
+#game-library .gl-grid {
+  display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:1.6rem clamp(.9rem,1.55vw,1.35rem);
+  padding-top:clamp(1.25rem,2.5vw,2rem); align-items:start;
+  touch-action:pan-y pinch-zoom; -webkit-user-select:none; user-select:none;
+}
+#game-library .gl-card {
+  position:relative; flex-direction:column; align-items:stretch; justify-content:start;
+  width:100%; text-align:start; touch-action:pan-y pinch-zoom; color:#dfeaf4;
+  transform:translateX(var(--drag,0));
+}
+:is(#game-library,#gl-detail) .gl-poster {
+  display:block; position:relative; width:100%; aspect-ratio:2/3; isolation:isolate;
+  overflow:hidden; background:linear-gradient(145deg,#305277,#13263e);
+  border-radius:6px; box-shadow:0 7px 22px #02091655, inset 0 0 0 1px #ffffff14;
+}
+#game-library .gl-cover {position:absolute; inset:0}
+:is(#game-library,#gl-detail) .gl-nameplate {
+  position:absolute; inset:auto 0 0; display:block;
+  background:linear-gradient(transparent,#050d1ddd 52%,#040c19f5);
+  padding:25% 5% 10%; text-align:center; letter-spacing:.025em; line-height:1.12;
+  font-size:clamp(.7rem,1.35vw,1.15rem); font-weight:800; color:white;
+}
+#game-library .gl-name {
+  margin-top:.8rem; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  overflow:hidden; text-overflow:ellipsis; font-weight:570; font-size:.96rem;
+  line-height:1.4; text-wrap:pretty;
+}
+#game-library .gl-name>.gl-part {display:inline-block;max-width:100%}
+#game-library .gl-card[data-selected] {color:var(--gl-ice)}
+#game-library .gl-card[data-selected] .gl-poster {
+  outline:2px solid var(--gl-ice); outline-offset:3px;
+  box-shadow:0 8px 22px #01091570,0 0 19px #42cbff26;
+}
+#game-library .gl-card:focus-visible {outline:0}
+#game-library .gl-card:focus-visible .gl-poster {outline:3px solid white; outline-offset:3px}
+#game-library .gl-footer {justify-content:space-between; gap:.8rem 1rem; margin-top:1.25rem}
+#game-library .gl-more, #main .gl-notice .gl-retry, #gl-detail .gl-retry {
+  gap:.55rem; color:var(--gl-sub); font-size:.92rem; font-weight:580; min-height:2.75rem;
+}
+#game-library .gl-more svg {width:1.12rem;height:1.12rem}
+#game-library .gl-count, #gl-detail .gl-number {
+  font:500 .88rem/1 var(--gl-numbers); color:#e8f6ff; text-align:center;
+  font-variant-numeric:tabular-nums; min-width:4.5rem; white-space:nowrap;
+}
+:is(#game-library,#gl-detail) :is(.gl-arrow,.gl-close,.gl-switch) {
+  flex:none; width:2.75rem; height:2.75rem; border-radius:50%;
+  border:1px solid #ffffff30; color:#f0f9ff; background:#ffffff08;
+}
+#main .gl-notice {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:.75rem; margin:1rem auto; max-width:68rem; padding:.8rem 1.2rem; background:#132840;
+}
+#main .gl-notice .gl-retry {color:var(--gl-ice)}
+@container shelf (width < 51rem) {
+  #game-library .gl-grid {grid-template-columns:repeat(3,minmax(0,1fr)); gap:1.4rem 1.1rem}
+}
+@container shelf (width < 32rem) {
+  #game-library .gl-grid {gap:1.25rem .85rem}
+  #game-library .gl-head {gap:.65rem; padding-bottom:.7rem}
+  #game-library .gl-tabs {width:100%; gap:.15rem .7rem; justify-content:space-between}
+  #game-library .gl-tab {font-size:.85rem; gap:.29em}
+  #game-library .gl-total {font-size:.82em}
+  #game-library .gl-name {font-size:.86rem; margin-top:.66rem}
+  #game-library .gl-name:is(:lang(zh),:lang(ja),:lang(ko)) {font-size:clamp(.8rem,3.25vw,.86rem)}
+  #game-library .gl-footer {margin-top:1rem}
+  #game-library .gl-count {min-width:3.55rem; font-size:.78rem}
+  #game-library .gl-more {font-size:.84rem}
+}
+@container shelf (width < 20rem) {
+  #game-library .gl-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #game-library .gl-tabs {display:grid;grid-template-columns:1fr 1fr;gap:.2rem .5rem}
+  #game-library .gl-tab {justify-content:start}
+}
+@container shelf (width < 13rem) {
+  #game-library .gl-grid, #game-library .gl-tabs {grid-template-columns:minmax(0,1fr)}
+  #game-library .gl-pages {gap:.4rem}
+  #game-library .gl-count {order:3; width:100%}
+}
+
+/* The native dialog owns focus and Escape. The document underneath stays
+   exactly where the selected poster was when the reader opened the card. */
+html.gl-viewing, html.gl-viewing body {overflow:hidden!important;overscroll-behavior:none}
+#gl-detail {
+  position:fixed; inset:0; width:100%; max-width:none; height:100vh; height:100dvh; max-height:none;
+  background:none; border:0; padding:clamp(.8rem,4vw,3rem); margin:0;
+  padding-top:max(env(safe-area-inset-top),clamp(.8rem,4vh,3rem));
+  padding-bottom:max(env(safe-area-inset-bottom),clamp(.8rem,4vh,3rem));
+  overflow:auto; overscroll-behavior:contain;
+}
+/* The shared chapter sheet animates every dialog on entry. This one owns
+   the turn, so measure its final rectangle before the first frame. */
+#gl-detail[open] {display:flex; flex-direction:column; align-items:center; animation:none; transform:none}
+#gl-detail::backdrop {background:rgba(3,9,19,.82); -webkit-backdrop-filter:blur(9px); backdrop-filter:blur(9px)}
+#gl-detail .gl-sheet {
+  flex:none; position:relative; margin-block:auto; width:min(100%,69rem); border-radius:17px;
+  box-shadow:0 32px 90px #0009;
+  border:1px solid #ffffff2e;
+  background:radial-gradient(ellipse 90% 115% at 5% -10%,#234360 0%,transparent 90%),linear-gradient(135deg,#13273e,#0d1b2e 80%);
+  container:detail / inline-size;
+  --edge:clamp(1.1rem,2.5vw,2rem);
+}
+#gl-detail .gl-top {
+  position:sticky; top:calc(-1 * max(env(safe-area-inset-top),clamp(.8rem,4vh,3rem)));
+  z-index:2; border-radius:16px 16px 0 0; gap:.7rem; padding:.85rem var(--edge);
+  border-bottom:1px solid var(--gl-rule); background:linear-gradient(110deg,#213e5a,#14273e);
+}
+#gl-detail .gl-sr {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+#gl-detail .gl-label {
+  margin-inline-end:auto; display:flex; align-items:center; gap:.6rem;
+  font-size:1.02rem; color:var(--gl-text); font-weight:660;
+}
+#gl-detail .gl-label svg {width:1.55rem; height:1.55rem; color:var(--gl-ice)}
+#gl-detail .gl-switch {border-color:transparent; background:transparent}
+#gl-detail .gl-close {background:#ffffff0d; margin-inline-start:.4rem}
+#gl-detail .gl-content {
+  display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,1fr); gap:clamp(1.2rem,3.1vw,2.65rem);
+  align-items:start; padding:var(--edge);
+}
+#gl-detail .gl-stage, #gl-detail .gl-reverse {
+  position:relative; background:#07111d; border-radius:9px; overflow:hidden;
+  box-shadow:0 6px 24px #02091644;
+}
+#gl-detail .gl-stage {
+  aspect-ratio:16/9; isolation:isolate; touch-action:pan-y pinch-zoom;
+  user-select:none; -webkit-user-select:none; cursor:grab;
+}
+#gl-detail .gl-stage:active {cursor:grabbing}
+#gl-detail .gl-art {position:absolute; inset:0; transform:translateX(var(--drag,0))}
+#gl-detail .gl-stage .gl-arrow {
+  position:absolute; top:50%; transform:translateY(-50%); background:#06101f99;
+  border-color:#ffffff54; color:white; -webkit-backdrop-filter:blur(5px); backdrop-filter:blur(5px);
+}
+#gl-detail .gl-art ~ .gl-arrow {left:.7rem}
+#gl-detail .gl-art ~ .gl-arrow + .gl-arrow {left:auto; right:.7rem}
+#gl-detail .gl-image-count {
+  display:block; position:absolute; bottom:.7rem; right:.7rem;
+  background:#060d19db; color:white; padding:.35rem .55rem; border-radius:.35rem;
+  font:500 .79rem/1 var(--gl-numbers); font-variant-numeric:tabular-nums;
+}
+#gl-detail .gl-image-status {
+  position:absolute; inset:0; padding:.6rem 3.8rem;
+  background:#0a192beb; display:flex; flex-direction:column; gap:.4rem;
+  align-items:center; justify-content:center; text-align:center;
+  font-size:.92rem; color:var(--gl-sub);
+}
+#gl-detail .gl-image-status .gl-retry {color:var(--gl-ice)}
+#gl-detail .gl-thumbs {display:flex; width:100%; gap:.85rem; margin-top:1rem}
+#gl-detail .gl-thumb {
+  width:30%; max-width:8.8rem; aspect-ratio:16/9; overflow:hidden;
+  border-radius:5px; background:#0c1d30; color:white;
+}
+#gl-detail .gl-thumb img {opacity:.58}
+#gl-detail .gl-thumb[aria-pressed=true] {
+  outline:2px solid var(--gl-ice); outline-offset:3px;
+}
+#gl-detail .gl-thumb:is([aria-pressed=true],:hover,:focus-visible) img {opacity:1}
+#gl-detail .gl-thumb:focus-visible {outline:3px solid white; outline-offset:3px}
+#gl-detail .gl-credit {
+  display:block; margin-top:.9rem; font-size:.8rem; color:var(--gl-sub); line-height:1.3;
+}
+#gl-detail .gl-copy {align-self:center; padding:0 .3rem .2rem 0}
+#gl-detail .gl-genre {color:var(--gl-ice);font-size:.94rem; line-height:1.42;font-weight:650}
+#gl-detail .gl-title {
+  font-size:clamp(1.95rem,3.4vw,2.85rem);
+  font-weight:700; line-height:1.12; letter-spacing:-.025em; text-wrap:balance;
+  margin:.47rem 0 .66rem;
+}
+#gl-detail .gl-studio {color:var(--gl-sub);font-size:.97rem;line-height:1.45; text-wrap:pretty}
+#gl-detail .gl-summary {
+  color:#e2edf7; margin:1.25rem 0;
+  font-size:1.04rem; line-height:1.76; text-wrap:pretty;
+}
+#gl-detail .gl-time {
+  display:flex; align-items:center; gap:.56rem; flex-wrap:wrap;
+  padding:.92rem 0; border-block:1px solid var(--gl-rule);
+  color:var(--gl-sub); font-weight:520; font-size:.95rem;
+}
+#gl-detail .gl-time svg {width:1.14rem;height:1.14rem}
+#gl-detail .gl-duration {color:var(--gl-text); font-size:1.2rem; font-weight:650; margin-left:auto}
+#gl-detail .gl-store {
+  display:inline-flex; gap:.42rem; align-items:center; width:fit-content; margin-top:1rem;
+  min-height:2.75rem; font-size:.97rem; line-height:1.4; font-weight:630;
+  color:var(--gl-ice); text-decoration:none; text-underline-offset:.2rem;
+}
+#gl-detail .gl-store svg {width:1.18rem; height:1.18rem}
+#gl-detail .gl-store:hover {text-decoration:underline}
+
+/* This temporary, non-interactive pair of faces only exists during a turn. */
+#gl-detail .gl-flight {
+  position:fixed; perspective:1300px; pointer-events:none; z-index:2;
+}
+#gl-detail .gl-rotor {
+  position:absolute; inset:0; transform-style:preserve-3d;
+}
+#gl-detail .gl-rotor :is(.gl-poster,.gl-reverse) {
+  position:absolute; inset:0; width:100%; height:100%; aspect-ratio:auto;
+  -webkit-backface-visibility:hidden; backface-visibility:hidden;
+}
+#gl-detail .gl-rotor .gl-poster {transform:translateZ(1px)}
+#gl-detail .gl-rotor .gl-cover {object-fit:fill}
+#gl-detail .gl-rotor .gl-reverse {transform:rotateY(180deg) translateZ(1px)}
+@container detail (38rem <= width < 51rem) {
+  #gl-detail .gl-content {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:1.25rem}
+  #gl-detail .gl-title {font-size:1.88rem}
+  #gl-detail .gl-summary {font-size:.98rem;line-height:1.55;margin:.94rem 0}
+  #gl-detail .gl-time {padding:.72rem 0}
+  #gl-detail .gl-store {margin-top:.6rem}
+}
+@media (max-height:31rem) and (min-width:42rem) {
+  #gl-detail {padding:0 1.25rem}
+  #gl-detail .gl-sheet {--edge:1rem}
+  #gl-detail .gl-top {top:0;padding-block:.32rem}
+  #gl-detail .gl-content {padding-block:.75rem}
+  #gl-detail .gl-title {font-size:1.72rem;margin:.32rem 0}
+  #gl-detail .gl-summary {font-size:.94rem;margin:.55rem 0;line-height:1.5}
+  #gl-detail .gl-studio, #gl-detail .gl-genre {font-size:.88rem}
+  #gl-detail .gl-time {padding:.5rem 0}
+  #gl-detail .gl-store {margin-top:.4rem}
+  #gl-detail .gl-thumb {max-width:6.3rem}
+}
+@container detail (width < 38rem) {
+  #gl-detail .gl-content {grid-template-columns:minmax(0,1fr); gap:1.4rem}
+  #gl-detail .gl-media {width:100%;max-width:38rem;margin-inline:auto}
+  #gl-detail .gl-copy {width:100%; max-width:38rem; margin-inline:auto; padding:0}
+  #gl-detail .gl-thumbs {gap:.75rem;justify-content:center}
+}
+@container detail (width < 30rem) {
+  #gl-detail .gl-top {padding:.54rem .85rem;gap:.4rem;justify-content:space-between}
+  #gl-detail .gl-label {font-size:.97rem;gap:.39rem}
+  #gl-detail .gl-pager {margin-inline-start:auto}
+  #gl-detail .gl-number {font-size:.79rem; min-width:3.3rem}
+  #gl-detail .gl-close {margin-inline-start:0}
+  #gl-detail .gl-title {font-size:1.82rem;margin:.31rem 0 .42rem}
+  #gl-detail .gl-genre, #gl-detail .gl-studio {font-size:.9rem}
+  #gl-detail .gl-summary {font-size:1rem;line-height:1.65; margin:.91rem 0 1rem}
+  #gl-detail .gl-store {margin-top:.5rem}
+  #gl-detail .gl-art ~ .gl-arrow {left:.38rem}
+  #gl-detail .gl-art ~ .gl-arrow + .gl-arrow {right:.38rem}
+  #gl-detail .gl-image-count {right:.45rem;bottom:.45rem;font-size:.73rem}
+}
+@container detail (width < 21rem) {
+  #gl-detail .gl-top {gap:.16rem;padding-inline:.5rem}
+  #gl-detail .gl-label {font-size:0; gap:0}
+  #gl-detail .gl-pager {margin-inline:auto}
+  #gl-detail .gl-content {padding:.94rem}
+  #gl-detail .gl-time {font-size:.88rem}
+}
+@container detail (width < 15rem) {
+  #gl-detail .gl-top {justify-content:center}
+  #gl-detail .gl-label {display:none}
+  #gl-detail .gl-close {order:-1; margin-inline-start:auto}
+  #gl-detail .gl-pager {width:100%;justify-content:center}
+  #gl-detail .gl-number {order:3;width:100%}
+  #gl-detail .gl-stage {aspect-ratio:auto;padding-top:56.25%;display:flex;flex-wrap:wrap;justify-content:center}
+  #gl-detail .gl-art {bottom:auto;aspect-ratio:16/9}
+  #gl-detail .gl-stage .gl-arrow {position:static; transform:none}
+  #gl-detail .gl-image-count {position:static;width:100%;text-align:center}
+  #gl-detail .gl-image-status {position:relative; padding:.4rem}
+  #gl-detail .gl-thumbs {gap:.45rem}
+  #gl-detail .gl-thumb {min-height:1.45rem}
+}
+@media (hover:hover) {
+  #game-library .gl-tab:hover, #game-library .gl-more:hover {color:#fff}
+  :is(#game-library,#gl-detail) :is(.gl-switch,.gl-close,.gl-arrow):hover {
+    color:#07162a; background:var(--gl-ice); border-color:var(--gl-ice);
+  }
+}
+@media (prefers-reduced-motion:no-preference) and (hover:hover) {
+  body:not(.motion-paused) #game-library .gl-poster {transition:transform .17s ease-out}
+  body:not(.motion-paused) #game-library .gl-card:hover .gl-poster {transform:translateY(-4px)}
+  body:not(.motion-paused) #game-library .gl-card:active .gl-poster {transform:scale(.98)}
+}
+@media (forced-colors:active) {
+  #game-library .gl-card[data-selected] .gl-poster, #gl-detail .gl-thumb[aria-pressed=true] {outline:3px solid Highlight}
+  #game-library .gl-tab[aria-pressed=true] {text-decoration:underline}
+  #gl-detail .gl-sheet {border:2px solid CanvasText;background:Canvas}
+}
+@media print {
+  #main #game-library, #main .gl-notice, #gl-detail {display:none!important}
+  html.gl-viewing,html.gl-viewing body {overflow:visible!important}
+}

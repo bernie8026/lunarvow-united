@@ -3,6 +3,7 @@
 The existing GitHub Pages address and page routes are retained. The published
 `docs/` directory contains a Cloudflare Turnstile gate, its runtime and one encrypted site
 archive. Original pages, scripts, styles and images are inside that archive.
+The optional game catalogue and its images are separately encrypted for on-demand loading.
 The gate artwork, shared interface code, particle models, reference media
 and their credits are public files.
 
@@ -10,7 +11,10 @@ and their credits are public files.
 
 Open [Lunar Vow United](https://bernie8026.github.io/lunarvow-united/).
 Turnstile may verify the browser automatically or display a checkbox. After
-verification the browser opens the requested page, including links to
+verification a fresh site visit opens Home, including visits via an older plain
+About address with an optional language. Opening About from the site still
+works normally. A section link or an automatic session recheck keeps the
+intended destination. Other chapter links stay intact, including
 [the STEM workshop](https://bernie8026.github.io/lunarvow-united/stem.html#flight-lab).
 Use the footer verification button to close the session across tabs.
 
@@ -25,6 +29,7 @@ and leaves keyboard navigation inside the frame to the browser.
 | Task | Controls |
 | --- | --- |
 | Find a page or heading | Choose Search, press `/`, or use `Ctrl+K` or `⌘K`. Filter by pages or the current page. Use the arrow keys and Enter to open a result. |
+| Browse games in About | Open a cover to turn it over. Swipe the art or use Left and Right to browse the pictures. Use Page Up and Page Down to change titles. Escape closes the card and restores focus. |
 | Inspect a photo | Choose the expand icon. Swipe or use Left and Right to browse. Select the grid beside the counter to see all images in the group. Press Escape there to return to the same crop. |
 | Zoom and pan | Pinch or use `+` and `-` to zoom up to 4×. The arrows pan a magnified image. Press `0` to fit it again. |
 | Compare colours | Drag the split in Photography, switch between the three presets, or use the slider with the keyboard. |
@@ -88,6 +93,27 @@ detect stale copies. List new runtime files in the sync script and update the
 service worker's routing rules and the full build's required assets as needed.
 The [verification service](cloudflare/README.md)
 is deployed independently. A UI release uses the existing service.
+
+### Optional game library
+
+The About chapter keeps its full text lists for print, older publications and
+failed loads. A catalogue must match both original lists before the cover grid
+replaces them. The library loads only in About. A dash means there is no verified
+duration for that item. Durations in the private catalogue use minutes, with
+`null` for missing data. No account lookup or external image request is needed.
+
+Keep the independent 32-byte gallery key in the **private source** at
+`assets/library-access.bin` when rebuilding an enabled archive. The entrance
+imports this entry as a non-exportable decrypt-only handle. It is excluded
+from the file map and replaced or dropped with the verified session.
+Only ciphertext goes under `protection/assets/library/` and its `docs/` mirror.
+Each file contains a four-byte `LVG1` marker, a unique 12-byte IV, AES-256-GCM
+ciphertext and a 16-byte tag. The authenticated data is the UTF-8 relative path
+beginning with `assets/library/`. Use fresh random 24-hex-digit image IDs for
+changed WebP content. The encrypted `catalog.bin` lists the IDs, localised copy
+and available durations. The worker revalidates the catalogue on each visit.
+Retain a private copy of source art and metadata. Avoid committing plaintext,
+source URLs that identify the collection, or key material.
 
 ### Private source layout
 

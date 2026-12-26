@@ -86,6 +86,106 @@ function observePreparation(workerFile, loaded = [], vendor = '') {
 }
 
 for (const relative of ['protection/protected-worker.js', 'docs/protected-worker.js']) {
+  test(relative + ': only the verified About page gets the optional library', async () => {
+    const worker = loadWorker(relative);
+    const records = ['about.html','index.html','skills.html'].map(path => ({
+      path,type:'text/html',data:new TextEncoder().encode('<html><head></head><body></body></html>').buffer
+    }));
+    const raw = crypto.randomBytes(32);
+    const key = await crypto.webcrypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+    worker.self.clients = {get:async () => ({id:'owner',url:origin+basePath,type:'window'})};
+    async function unlock(libraryKey, files = records) {
+      let pending, response;
+      worker.self.listeners.message({origin,source:{id:'owner'},data:{type:'UNLOCK',files,libraryKey},
+        ports:[{postMessage:x=>{response=x;},close(){}}],waitUntil:p=>{pending=p;}});
+      await pending;
+      assert(response.ok);
+    }
+    const read = async path => (await worker.handle({method:'GET'},path)).text();
+    await unlock();
+    assert(!(await read('about.html')).includes('game-library'));
+    const path = 'assets/library-access.bin';
+    const entry = {path,type:'application/octet-stream',data:Uint8Array.from(raw).buffer};
+    await unlock(undefined,records.concat(entry));
+    assert(new Uint8Array(entry.data).every(n=>n===0));
+    assert.equal((await worker.handle({method:'GET'},path)).status,404);
+    assert(!(await read('about.html')).includes('game-library'));
+    await unlock(key);
+    const about = await read('about.html');
+    assert(about.includes('assets/game-library.js') && about.includes('assets/game-library.css'));
+    for (const name of ['index.html','skills.html']) assert(!(await read(name)).includes('game-library'));
+    assert.equal((await worker.handle({method:'GET'},path)).status,404);
+    await unlock();
+    assert(!(await read('about.html')).includes('game-library'));
+  });
+
+  test(relative + ': library responses authenticate the requested path and never survive a lock', async () => {
+    const worker = loadWorker(relative);
+    worker.crypto = crypto.webcrypto;
+    const raw = crypto.randomBytes(32);
+    worker.key = await crypto.webcrypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+    const unlock = () => vm.runInContext('files = new Map(); libraryKeys.set(files, key);', worker);
+    const address = 'assets/library/', catalog = address+'catalog.bin';
+    const art = address + '2'.repeat(24) + '.bin';
+    const request = (path = catalog, method = 'GET', query = '') =>
+      worker.handle(new Request(origin+basePath+path+query,{method}),path);
+    let blob, network = 0, last;
+    worker.fetch = async (url,init) => {
+      network++;
+      assert.equal(init.credentials,'omit');
+      assert.equal(init.referrerPolicy,'no-referrer');
+      assert.equal(init.redirect,'error');
+      assert(!url.search);
+      last = init.cache;
+      return new Response(blob);
+    };
+    const payload = (path, value) => {
+      const iv = crypto.randomBytes(12);
+      const c = crypto.createCipheriv('aes-256-gcm', raw, iv);
+      c.setAAD(Buffer.from(path));
+      return Buffer.concat([Buffer.from('LVG1'),iv,c.update(value),c.final(),c.getAuthTag()]);
+    };
+    const example = '{"version":1}';
+    blob = payload(catalog, example);
+    assert.equal((await request()).status,401);
+    assert.equal(network,0);
+    unlock();
+    assert.equal((await request(address+'private.bin')).status,404);
+    assert.equal(network,0);
+    const result = await request(catalog,'GET','?ignored=1');
+    assert.equal(last,'no-store');
+    assert.equal(result.status,200);
+    assert.equal(result.headers.get('Cache-Control'),'no-store');
+    assert.equal(result.headers.get('Cross-Origin-Resource-Policy'),'same-origin');
+    assert.match(result.headers.get('Content-Type'), /application\/json/);
+    assert.equal(await result.text(),example);
+    assert.equal(await (await request(catalog,'HEAD')).text(),'');
+    assert.equal((await request(art)).status,503);
+    blob = payload(art,'sample illustration');
+    const image = await request(art);
+    assert.equal(image.headers.get('Content-Type'),'image/webp');
+    assert.equal(image.headers.get('Cache-Control'),'no-store');
+    assert.equal(await image.text(),'sample illustration');
+    assert.equal(last,'default');
+    blob[blob.length-1] ^= 1;
+    const invalid = await request(art,'GET','?retry=1');
+    assert.equal(last,'reload');
+    assert.equal(invalid.status,503);
+    assert(!(await invalid.text()).includes('sample illustration'));
+    blob = Buffer.from('Plaintext error page');
+    assert.equal((await request(art)).status,503);
+    blob = payload(art,'sample illustration');
+    for (const change of [() => vm.runInContext('files = null', worker), unlock]) {
+      unlock();
+      let finish;
+      worker.fetch = () => new Promise(resolve => { finish=resolve; });
+      const response = request(art);
+      change();
+      finish(new Response(blob));
+      assert.equal((await response).status,401);
+    }
+  });
+
   test(relative + ': soft routes only prepare the resources their direct chapters actually use', async () => {
     const pages = ['index', 'about', 'experience', 'education', 'skills', 'projects', 'photography',
       'equipment', 'stem', 'contact', 'sitemap', 'lunarvow/stem', '404'];
@@ -1183,6 +1283,8 @@ async function navigate(animate, url) {
       'assets/chapter-tools.js': '/* Synthetic chapter helpers */',
       'assets/portfolio-viewer.js': '/* Synthetic photo viewer */',
       'assets/portfolio-viewer.css': '/* Synthetic photo viewer styles */',
+      'assets/game-library.js': '/* Synthetic library interface */',
+      'assets/game-library.css': '/* Synthetic library styles */',
       'assets/skill-view.css': '/* Synthetic skills controls */',
       'assets/skill-view.js': '/* Synthetic skills interface */',
       'assets/reference-film.js': '/* Synthetic film controls */',
@@ -1380,7 +1482,7 @@ test('protected builds require and copy nested public runtimes without exposing 
   fs.writeFileSync(path.join(protectionRoot, 'assets/anfield-anthem.webp'), 'synthetic-poster');
   fs.writeFileSync(path.join(protectionRoot, 'assets/liverpool-liver-bird-red.svg'), '<svg/>');
   assert.throws(() => prepareProtectedSite(options), /Protection runtime is incomplete/, 'reference chapter runtimes must also be present');
-  for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','chapter-tools.js','portfolio-viewer.js','portfolio-viewer.css','skill-view.css','skill-view.js','reference-film.js','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
+  for (const name of ['industrial.css','portfolio-tools.css','portfolio-finder.js','chapter-tools.js','portfolio-viewer.js','portfolio-viewer.css','skill-view.css','skill-view.js','game-library.css','game-library.js','reference-film.js','transition-loading.css','flight-lab.css','flight-engine.js','flight-lab.js','stem-plate.svg','protected-media.js','reference-media.css','reference-photography.js','reference-equipment.js','reference-stem.js']) fs.writeFileSync(path.join(protectionRoot, 'assets', name), '/* Synthetic reference runtime */');
   prepareProtectedSite(options);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/protected-ui.js'), 'utf8'), uiCode);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'assets/gate-video.js'), 'utf8'), videoCode);
@@ -1402,6 +1504,15 @@ test('protected builds require and copy nested public runtimes without exposing 
     assert(!text.includes(privateText), 'published output must not contain plaintext source HTML');
     assert(!text.includes(options.accessConfig.archiveKeyB64), 'public runtime must not contain the synthetic archive key');
   }
+  const misplacedKey = path.join(protectionRoot,'assets/library-access.bin');
+  fs.writeFileSync(misplacedKey,crypto.randomBytes(32));
+  assert.throws(() => prepareProtectedSite(options), /inside the private archive/);
+  fs.unlinkSync(misplacedKey);
+  const catalog = path.join(protectionRoot,'assets/library/catalog.bin');
+  fs.mkdirSync(path.dirname(catalog), {recursive:true});
+  fs.writeFileSync(catalog,JSON.stringify({title:'A plaintext library must never be public'}));
+  assert.throws(() => prepareProtectedSite(options), /Unexpected file in the encrypted library/);
+  fs.unlinkSync(catalog);
   fs.writeFileSync(path.join(protectionRoot, 'assets/unexpected-helper.html'), '<main>Must not become a public helper</main>');
   assert.throws(() => prepareProtectedSite(options), /Reserved protection runtime path: assets\/unexpected-helper\.html/);
   assert.equal(fs.readFileSync(path.join(outputRoot, 'index.html'), 'utf8'), gate, 'a rejected helper preserves the prior publication');

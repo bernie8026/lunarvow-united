@@ -834,3 +834,27 @@ test('only a fresh session notice for this path is rendered and is consumed imme
     assert.equal(view.storage.size, 0);
   }
 });
+
+test('the optional library secret becomes a non-exportable handle and never a page or file', async () => {
+  const entries = [
+    {path:'index.html',type:'text/html',data:Buffer.from('Home').toString('base64')},
+    {path:'assets/library-access.bin',type:'application/octet-stream',data:randomBytes(32).toString('base64')},
+  ];
+  const archive = () => response(200, encryptArchive({version:1,files:entries}, config));
+  const view = await gate({page:entries[1].path,archive});
+  view.complete();
+  await until(() => view.navigations.length);
+  const sent = view.messages.find(m => m.type === 'UNLOCK');
+  assert.deepEqual(Array.from(sent.files, f=>f.path),['index.html']);
+  assert.equal(sent.libraryKey.extractable,false);
+  assert.equal(sent.libraryKey.algorithm.name,'AES-GCM');
+  assert.equal(sent.libraryKey.algorithm.length,256);
+  assert.deepEqual(sent.libraryKey.usages,['decrypt']);
+  assert(view.navigations[0].startsWith(base + 'index.html'));
+  assert(!JSON.stringify(sent).includes(entries[1].data));
+  entries[1].data = randomBytes(16).toString('base64');
+  const invalid = await gate({archive});
+  invalid.complete();
+  await until(() => invalid.error());
+  assert(!invalid.messages.some(m => m.type === 'UNLOCK'));
+});

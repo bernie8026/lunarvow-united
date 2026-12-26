@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { walkFiles } = require('./prepare-protected-site.cjs');
+const { checkPublicLibrary } = require('./library-assets.cjs');
 const { auth_origin } = require('../cloudflare/deployment.json');
 const root = path.resolve(__dirname, '..');
 const docs = path.join(root, 'docs');
@@ -20,7 +21,7 @@ const files = new Map([
 // Mirror only the published runtime files. A new asset needs an explicit entry
 // here (and, when public, in the worker) before it can become part of the site.
 const runtimes = [
-  'portfolio-viewer.css', 'portfolio-viewer.js',
+  'portfolio-viewer.css', 'portfolio-viewer.js', 'game-library.css', 'game-library.js',
   'gate-background.js', 'gate-video.js', 'protected-ui.js', 'portfolio-tools.css', 'portfolio-finder.js', 'chapter-tools.js', 'industrial.css', 'transition-loading.css',
   'flight-engine.js', 'flight-lab.js', 'flight-lab.css', 'skill-particles.js', 'skill-view.css', 'skill-view.js',
   'protected-media.js', 'reference-film.js', 'reference-media.css', 'reference-photography.js', 'reference-equipment.js', 'reference-stem.js',
@@ -39,8 +40,17 @@ const runtimes = [
 for (const name of runtimes) {
   files.set('assets/' + name, fs.readFileSync(path.join(root, 'protection/assets', name)));
 }
+for (const asset of checkPublicLibrary(walkFiles(path.join(root, 'protection')))) {
+  files.set(asset.path, fs.readFileSync(asset.absolute));
+}
+const deployed = walkFiles(docs);
+for (const file of deployed) {
+  if ((file.path.startsWith('assets/library/') || file.path === 'assets/library-access.bin') && !files.has(file.path)) {
+    throw new Error('Unexpected deployed library file. Review it before syncing.');
+  }
+}
 let entryCount = 0;
-for (const file of walkFiles(docs).filter(file => file.path.endsWith('.html'))) {
+for (const file of deployed.filter(file => file.path.endsWith('.html'))) {
   const existing = fs.readFileSync(file.absolute, 'utf8');
   if (!existing.includes('<body data-protected-gate>')) throw new Error('Unexpected HTML file: ' + file.path);
   files.set(file.path, template);

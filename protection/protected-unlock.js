@@ -468,12 +468,12 @@
       const compressed = await crypto.subtle.decrypt({ name: 'AES-GCM', iv, tagLength: 128 }, key, ciphertext);
       setStatus('unpacking');
       await paint();
-      const { files, paths } = await unpack(compressed);
+      const { files, paths, libraryKey } = await unpack(compressed);
       setStatus('opening');
       await paint();
       // Never transfer a completed set to a worker installed during the download or unpacking.
       if (expected !== activeWorker()) throw new Error('Controller changed');
-      await request({ type: 'UNLOCK', files }, files.map(file => file.data));
+      await request({ type: 'UNLOCK', files, libraryKey }, files.map(file => file.data));
       navigate(targetFor(paths));
     } catch (error) {
       download = { loaded: 0, total: 0 };
@@ -498,6 +498,7 @@
     } finally { new Uint8Array(compressed).fill(0); }
     if (archive.version !== 1 || !Array.isArray(archive.files) || archive.files.length > 4096) throw new Error('Invalid archive');
     const paths = new Set(), files = [];
+    let libraryKey;
     let size = 0;
     for (const file of archive.files) {
       if (now() - started >= workBudget) {
@@ -512,10 +513,18 @@
       file.data = '';
       size += data.byteLength;
       if (size > 64000000) throw new Error('Archive too large');
-      files.push({path:file.path, type:file.type, data:data.buffer});
+      // This optional archive entry is key material, never a downloadable file.
+      // Only a non-exportable decrypt handle crosses into the service worker.
+      if (file.path === 'assets/library-access.bin') {
+        try {
+          if (data.length !== 32 || file.type !== 'application/octet-stream') throw new Error('Invalid gallery entry');
+          libraryKey = await crypto.subtle.importKey('raw', data, {name:'AES-GCM'}, false, ['decrypt']);
+        } finally { data.fill(0); }
+      } else files.push({path:file.path, type:file.type, data:data.buffer});
     }
     if (!paths.has('index.html')) throw new Error('Missing homepage');
-    return {files, paths};
+    paths.delete('assets/library-access.bin');
+    return {files, paths, libraryKey};
   }
   function cancelHelp() {
     clearTimeout(helpTimer);
