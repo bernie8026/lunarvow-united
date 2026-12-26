@@ -675,5 +675,3 @@ self.addEventListener("fetch", event => {
   if (files !== null && request.method === "GET" && packedModel.test(path) && url.pathname === base.pathname + path) return;
   event.respondWith(path === null ? Promise.resolve(response("Not found", 404, "text/plain; charset=utf-8", request.method === "HEAD")) : handle(request, path));
 });
-
-// Publication: 93fbec22e3e41da1b0d1c2b68a3a75eef75c85ab518969b242ddd724383fe428
