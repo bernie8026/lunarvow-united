@@ -387,7 +387,7 @@ body[data-page=about][data-portfolio-clarity] .about-apple-portrait[data-portfol
       setText(title, lines[0]);
       setText(detail, lines[1]);
     }
-    card("#selected-work", ".home-feature-line", copy.web);
+    card(main.querySelector(".home-lunar") ? ".home-lunar" : "#selected-work", ".home-feature-line", copy.web);
     card(".home-feature-grid .home-photo", "#home-photo-title", copy.photo, "equipment");
     card(".home-feature-grid .home-drone", ".home-feature-line", copy.drone, "stem", "#flight-lab");
   }

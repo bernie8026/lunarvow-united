@@ -383,11 +383,11 @@
         if (Math.abs(scrollY - savedY) > 2) window.scrollTo({top:savedY, behavior:"instant"});
         return releasePosition();
       }
-      // A section may now be a whole view. Land at its navigation strip, even
-      // when the original fragment names a heading halfway down the view.
-      // Keep the original behaviour for links into the body of that view.
+      // Continuous chapters land at the beginning of their target section.
+      // Standalone details and first sections start at the top of the page.
       if (topLevel && main.hasAttribute("data-view-entry")) {
-        if (page === "index") main.querySelector(".folio-views")?.scrollIntoView({block:"start", behavior:"instant"});
+        const section = main.querySelector("[data-folio-landing]");
+        if (section) section.scrollIntoView({block:"start", behavior:"instant"});
         else window.scrollTo({top:0, behavior:"instant"});
         return cancel();
       }

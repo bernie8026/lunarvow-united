@@ -248,24 +248,32 @@ own independent layouts.
   Search, theme and language controls stay reachable with the menu closed.
   The footer directory expands on demand. The sitemap groups page and
   section links by subject.
-- Eight longer chapters have a total of 32 views. Each view uses a stable
-  fragment on its chapter URL. Visitors can link straight to a view such
-  as `projects.html#lunar`, `about.html#game-library` or
-  `stem.html#flight-lab`. Back and Forward restore the selected view.
+- Eight chapters share 32 stable fragment links. Readers can scroll through
+  the main sections of each chapter. The section bar highlights the current
+  section without changing the address or creating history entries. It stays
+  in view when there is enough vertical space. Activating a link such as
+  `education.html#courses` jumps to its section. The game library, slideshow,
+  three individual projects, two equipment specifications and flight lab
+  each open in a dedicated view.
+  Back and Forward restore the selected destination.
   In the same document the layout remembers the reading position for up
   to 32 recent history entries. Revisiting a project can have a different
   position each time. A reload clears this in-memory list.
   Use `about.html#my-story` to share the biography. A fresh visit to a bare
   About URL still opens the home page.
-- The homepage pairs an introduction with the original interactive carousel.
-  Featured projects, education and work, and the directory have separate
-  views. The project index and slideshow lead to the same three detail
-  pages. The index respects the existing search, categories and credits.
-- Photography has separate gallery, comparison, notes and workflow views.
-  Equipment separates product selection, specifications, flash and lighting.
+- The homepage pairs an introduction with the original interactive carousel,
+  followed by photography, flight and web projects, education and work,
+  the directory and contact. The project index shows each project's images,
+  summary, notes, tools and credits. It retains search and category filters.
+  The index and slideshow both link to the same three project details.
+- The profile includes a preview of the game library when covers are
+  available. Education and experience each read as a continuous chapter.
+  Photography combines the gallery, comparison, notes and workflow. The
+  equipment tour leads into lighting. The STEM chapter includes the
+  hardware, activities and flight video.
   The flight workshop switches between the route and the editor on narrow
-  screens while retaining the current programme. Leaving a view pauses
-  its videos and a running flight.
+  screens while retaining the current programme. Hiding the workshop
+  pauses a running flight. Videos pause when their view is hidden.
 - Skills, Contact and the sitemap each have a dedicated layout. The original
   interactive skill models and local contact draft remain available.
   The profile prints with the semester and game lists on a second sheet.

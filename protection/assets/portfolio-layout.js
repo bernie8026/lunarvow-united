@@ -1,8 +1,8 @@
 "use strict";
 
 // The existing router owns page changes and the lifetime of each chapter.
-// Subsections are ordinary fragments so a visitor can bookmark a view without
-// replacing the chapter, restarting its tools or reloading its media.
+// Reading sections share one continuous chapter. A small set of dedicated
+// tools and project details use the same bookmarkable fragments as before.
 (() => {
   const script = document.currentScript?.src;
   if (!script || !window.PORTFOLIO_PAGES?.register) return;
@@ -131,6 +131,14 @@
     equipment: { overview:"gear", "camera-specs":"camera", flash:"flash", lighting:"lighting" },
     stem: { overview:"overview", "flight-lab":"fly", "drone-reference":"hardware", activities:"lessons", "ref-stem-flight-title":"film" },
   };
+  // Anything not listed here stays in the reading order. In particular, a
+  // link to a course, photo comparison or work record never hides its peers.
+  const separate = {
+    about: ["game-library"],
+    projects: ["selected-work", "lunar", "aerovate", "photography"],
+    equipment: ["camera-specs", "flash"],
+    stem: ["flight-lab"],
+  };
 
   function sectionLink(page, id, refresh) {
     const link = internal(page, "#" + id);
@@ -244,6 +252,13 @@
       if (event.target.matches("a:focus-visible")) revealDestination();
     });
     scope.on(window, "resize", revealDestination, {passive:true});
+    // On iPad the sidebar can finish laying out after the window switches
+    // from the open portrait menu. Measure the final scroll area as well.
+    if (typeof ResizeObserver === "function") {
+      const resize = new ResizeObserver(revealDestination);
+      resize.observe(nav);
+      scope.cleanup(() => resize.disconnect());
+    }
     scope.on(window, "hashchange", updateCurrent);
     refresh.push(updateCurrent);
     const closeMenu = () => {
@@ -404,6 +419,17 @@
     if (cover && !scope.memory.slide) cover.click();
     else if (scope.memory.slide) hero.querySelector('[data-slide-to="' + scope.memory.slide + '"]')?.click();
     scope.cleanup(() => { scope.memory.slide = hero.dataset.activeSlide; });
+    // The carousel opens on the archive artwork. Put the camera and flight
+    // projects between it and the archive story, including in reading order.
+    const web = main.querySelector(":scope > .home-lunar#selected-work");
+    const features = main.querySelector(":scope > .home-feature-grid");
+    if (web && features?.querySelector(".home-photo")) {
+      const work = create("div", "folio-featured");
+      work.id = web.id;
+      web.removeAttribute("id");
+      features.before(work);
+      work.append(features, web);
+    }
     const index = main.querySelector(".home-directory-links");
     for (const a of index?.querySelectorAll("a[data-internal]") || []) {
       const key = route(a);
@@ -420,9 +446,15 @@
     const rows = entries.map(entry => {
       const card = create("article", "folio-project");
       const name = create("a", "folio-project-name"), category = create("span", "folio-category");
-      const description = create("span", "folio-summary"), credit = create("small", "folio-source");
+      const description = create("p", "folio-summary"), credit = create("small", "folio-source");
+      const notes = create("p", "folio-notes"), tools = create("p", "folio-tools");
+      const action = create("span", "folio-read");
+      action.setAttribute("aria-hidden", "true");
+      const label = create("span", "folio-label");
+      action.append(label, icon("right"));
       const head = create("h2", "folio-project-top");
       const art = create("span", "folio-project-art");
+      const copyBlock = create("div", "folio-project-copy");
       card.dataset.project = entry.id;
       const source = entry.querySelector(".project-image img");
       if (source) {
@@ -435,10 +467,12 @@
       name.href = "#" + entry.id;
       description.id = "folio-summary-" + entry.id;
       name.setAttribute("aria-describedby", description.id);
-      head.append(name, icon("arrow"));
-      card.append(art, category, head, description, credit);
+      head.append(name);
+      copyBlock.append(category, head, description, notes, tools, action);
+      card.append(art, copyBlock, credit);
       index.append(card);
       const copy = entry.querySelector(".project-copy");
+      const dialog = main.querySelector("#dialog-" + entry.id);
       const destination = entry.id === "aerovate" ? "stem" : "photography";
       if (copy && entry.id !== "lunar") {
         const open = internal(destination, destination === "stem" ? "#flight-lab" : "");
@@ -462,17 +496,53 @@
         setText(name, entry.querySelector("h2")?.textContent.trim());
         setText(category, word({lunar:"web", aerovate:"STEM", photography:"photo"}[entry.id]));
         setText(description, copy?.querySelector(".lead")?.textContent.trim() || "");
+        setText(notes, dialog?.querySelector(":scope > p")?.textContent.trim() || "");
+        setText(tools, copy?.querySelector(".muted")?.textContent.trim() || "");
+        setText(label, main.querySelector(".showcase-link-label")?.textContent.trim() || word("details"));
         setText(credit, copy?.querySelector(".credit")?.textContent.trim() || "");
       });
       return {entry, card};
     });
-    zone.querySelector(".project-list").before(index);
+    const list = zone.querySelector(".project-list");
+    list.before(index);
     const sync = () => {
       for (const {entry, card} of rows) card.hidden = entry.hidden;
       index.hidden = rows.every(({entry}) => entry.hidden);
     };
     scope.on(document, "portfolio:filter", sync);
     refresh.push(() => { index.setAttribute("aria-label", word("all")); sync(); });
+  }
+
+  // A small link into the full player, made from covers already present in
+  // this session. Leave the original text lists and retry UI intact on error.
+  function libraryPreview(scope, main, refresh) {
+    const profile = main.querySelector(".about-now");
+    const shelf = main.querySelector("#game-library .gl-grid");
+    if (!profile || !shelf) return;
+    const link = create("a", "folio-library-preview");
+    link.href = "#game-library";
+    const label = create("span", "folio-label");
+    const covers = create("span", "folio-covers");
+    covers.setAttribute("aria-hidden", "true");
+    link.append(icon("games"), label, icon("right"), covers);
+    profile.after(link);
+    function show() {
+      const sources = [...shelf.querySelectorAll("img.gl-cover:not([hidden])")].slice(0, 5);
+      link.hidden = profile.dataset.library !== "ready" || !sources.length;
+      covers.replaceChildren(...sources.map(source => {
+        const img = create("img", "folio-cover");
+        img.alt = "";
+        img.src = source.src;
+        img.decoding = "async";
+        return img;
+      }));
+    }
+    const observer = new scope.MutationObserver(show);
+    observer.observe(shelf, {childList:true, subtree:true, attributes:true, attributeFilter:["hidden", "src"]});
+    observer.observe(profile, {attributes:true, attributeFilter:["data-library"]});
+    scope.cleanup(() => observer.disconnect());
+    refresh.push(() => setText(label, word("games")));
+    show();
   }
 
   function flightDeck(scope, main, refresh) {
@@ -525,21 +595,31 @@
       views.push({id, label:sections[page][id], parts});
     };
     if (page === "index") {
-      add("selected-work", "#selected-work", ".home-feature-grid");
+      add("selected-work", "#selected-work", ":scope > .home-feature-grid");
       add("explore", "#explore");
       add("chapters", "#chapters");
     } else if (page === "about") {
       // Keep the biography together in the reading and print order. If the
       // gallery cannot mount, the archive still contains the full text lists.
       const hero = one(".about-apple-hero"), story = one(".about-apple-story"), approach = one(".about-apple-approach");
-      if (hero && story && approach) hero.after(story, approach);
+      if (hero && story) {
+        // The story uses display:contents to put the portrait beside the
+        // introduction. Its fragment needs a real box for native navigation.
+        if (story.id === "my-story" && !hero.id) {
+          story.removeAttribute("id");
+          hero.id = "my-story";
+        }
+        hero.after(story);
+      }
+      const next = one(".about-apple-next");
+      if (approach && next) next.before(approach);
       if (!one("#game-library") && one(".about-now .now-leisure")) {
         const anchor = create("div", "folio-library-anchor");
         anchor.id = "game-library";
         one(".about-now").before(anchor);
       }
       add("my-story", ".about-apple-hero", ".about-apple-story");
-      add("now", ".about-now");
+      add("now", ".about-now", ".folio-library-preview");
       add("game-library", "#game-library", ".gl-notice");
       add("about-approach-title", ".about-apple-approach", ".about-apple-next");
     } else if (page === "experience") {
@@ -579,6 +659,7 @@
 
   function configureViews(scope, main, page, refresh) {
     if (page === "index") home(scope, main);
+    if (page === "about") libraryPreview(scope, main, refresh);
     if (page === "projects") projectIndex(scope, main, refresh);
     if (page === "stem") flightDeck(scope, main, refresh);
     if (page === "sitemap") siteMap(main, refresh);
@@ -596,6 +677,9 @@
     }
     const views = describe(main, page);
     if (views.length < 2) return;
+    for (const view of views) view.separate = separate[page]?.includes(view.id) || false;
+    const reading = views.filter(view => !view.separate);
+    const menuOrder = page === "projects" ? views : [...reading, ...views.filter(view => view.separate)];
     if (page === "about") {
       const more = main.querySelector('.about-apple-hero a[href="#my-story"]');
       if (more && views.some(view => view.id === "now")) {
@@ -608,8 +692,8 @@
     if (page === "education") {
       const programme = main.querySelector(".edu-program h3#edu-program-title");
       if (programme) rename(programme, "h2");
-      // This archive used to point to a coursework section "below".
-      // Keep its programme description, then link directly to that view.
+      // A jump link stays useful on phones where the course list can be
+      // several screens below the campus photo.
       const note = main.querySelector(".edu-program-note");
       if (note && views.some(view => view.id === "courses")) {
         const link = create("a", "folio-courses");
@@ -638,10 +722,11 @@
     previousLink.append(icon("left"), previousText);
     nextLink.append(nextText, icon("right"));
     next.append(previousLink, nextLink);
-    for (const view of views) {
+    for (const view of menuOrder) {
       const link = create("a", "folio-view");
       link.href = "#" + view.id;
       link.dataset.view = view.id;
+      if (view.separate && page !== "projects") link.classList.add("folio-open");
       link.setAttribute("aria-controls", view.id);
       list.append(link);
       view.link = link;
@@ -679,10 +764,73 @@
     // same entry after the router's final focus pass and image layout.
     const offsets = window.PORTFOLIO_REFERENCE_MEDIA?.viewOffsets ?? (scope.memory.viewOffsets ??= new Map());
     let entry, readingY = 0, selected, chapterTitle = document.title, viewTitle = chapterTitle;
+    let marked, frame = 0, inset = 0;
+    const header = document.querySelector("#folio-header");
+    function mark(view) {
+      if (marked === view) return;
+      marked?.link.removeAttribute("aria-current");
+      view.link.setAttribute("aria-current", "location");
+      marked = view;
+    }
+    // Moving down the document only updates the underline. Do not push
+    // history, change the title or interrupt assistive speech while reading.
+    function trackSection() {
+      frame = 0;
+      if (scope.disposed || !main.isConnected || !selected || selected.separate || reading.length < 2) return;
+      if (scrollY + innerHeight >= document.documentElement.scrollHeight - 2) {
+        // Several links may share the same maximum scroll position on a
+        // tall screen. Prefer the one the reader chose while its start is
+        // still visible. A passive scroll to the bottom selects the end.
+        const target = selected.parts[0];
+        if (target.hasAttribute("data-folio-landing") && target.getBoundingClientRect().top >= inset - 2) {
+          return mark(selected);
+        }
+        if (scrollY > 1) return mark(reading[reading.length - 1]);
+      }
+      const threshold = inset + Math.min(130, (innerHeight - inset) * .24);
+      let current = reading[0];
+      for (let i = 1; i < reading.length; i++) {
+        if (reading[i].parts[0].getBoundingClientRect().top <= threshold) current = reading[i];
+      }
+      mark(current);
+    }
+    function scheduleTracking() {
+      if (!frame && reading.length > 1 && !selected?.separate) frame = requestAnimationFrame(trackSection);
+    }
+    // In portrait mode the chapter title scrolls away with the article.
+    // Keep just the links below the masthead. Never pin a multi-line bar
+    // when the keyboard, zoom or landscape orientation leaves little room.
+    function measure() {
+      if (scope.disposed || !main.isConnected) return;
+      const narrowHeader = header && header.offsetWidth >= document.documentElement.clientWidth - 2;
+      const top = narrowHeader ? header.offsetHeight : 0;
+      const small = window.matchMedia("(max-width: 760px)").matches;
+      const trim = small ? list.offsetTop : 0;
+      const height = bar.offsetHeight - trim;
+      const available = Math.min(innerHeight, window.visualViewport?.height ?? innerHeight);
+      const pinned = !selected?.separate && reading.length > 1 && height > 0 &&
+        available >= 520 && top + height < available * .26;
+      inset = top + (pinned ? height : 0);
+      bar.toggleAttribute("data-pinned", pinned);
+      bar.style.setProperty("--folio-sticky-top", (top - trim) + "px");
+      // The root already reserves the masthead in scroll-padding-top.
+      main.style.setProperty("--folio-strip", (pinned ? height : 0) + "px");
+      scheduleTracking();
+    }
+    if (typeof ResizeObserver === "function") {
+      const resize = new ResizeObserver(measure);
+      resize.observe(bar);
+      if (header) resize.observe(header);
+      scope.cleanup(() => resize.disconnect());
+    }
+    scope.on(window, "resize", measure, {passive:true});
+    if (window.visualViewport) scope.on(window.visualViewport, "resize", measure, {passive:true});
+    scope.cleanup(() => cancelAnimationFrame(frame));
     // WebKit can move the viewport to the destination before hashchange.
     // Keep the last offset observed while the outgoing entry was current.
     scope.on(window, "scroll", () => {
       if (entry === history.state?.portfolioRoute) readingY = scrollY;
+      scheduleTracking();
     }, {passive:true});
     function rememberOffset() {
       if (!entry) return;
@@ -717,6 +865,7 @@
       const projectName = selected.parts[0].matches(".project-entry") && selected.parts[0].querySelector("h2")?.textContent.trim();
       viewTitle = selected === views[0] ? chapterTitle : (projectName || word(selected.label)) + " · " + chapterTitle;
       if (document.title !== viewTitle) document.title = viewTitle;
+      measure();
     };
     function update() {
       if (scope.disposed || !main.isConnected || route(location) !== page) return;
@@ -732,6 +881,9 @@
       }
       if (selected === newView) return;
       selected = newView;
+      const visible = selected.separate ? [selected] : reading;
+      main.toggleAttribute("data-flow", visible.length > 1);
+      next.hidden = !selected.separate;
       if (page === "projects") {
         const browsing = selected === views[0] || selected === views[1];
         next.hidden = browsing;
@@ -739,17 +891,20 @@
         for (const view of views) view.link.hidden = browsing ? ![views[0], views[1]].includes(view) : view === views[1];
       }
       if (!heading && page !== "index") {
-        const tag = selected.parts.some(part => part.querySelector("h1")) ? "strong" : "h1";
+        const tag = visible.some(view => view.parts.some(part => part.querySelector("h1"))) ? "strong" : "h1";
         if (title.localName !== tag) {
           const node = create(tag, "folio-section-name");
           title.replaceWith(node);
           title = node;
         }
       }
+      mark(selected);
       for (const view of views) {
-        const active = view === selected;
-        if (active) view.link.setAttribute("aria-current", "location");
-        else view.link.removeAttribute("aria-current");
+        const active = visible.includes(view);
+        // Use the section start even when its historical id belongs to a
+        // heading in the second column, below the photograph on a phone.
+        view.parts[0].toggleAttribute("data-folio-landing", view === selected && !selected.separate &&
+          (page === "index" || view !== views[0]));
         for (const part of view.parts) {
           part.toggleAttribute("data-folio-off", !active);
           if (!active && part.dataset.flightState === "playing") part.querySelector('[data-flight-action="run"]')?.click();
@@ -765,9 +920,15 @@
     // router positions it, including Back/Forward after a soft navigation.
     let clicked;
     function position() {
-      if (clicked?.keyboard) selected.link.focus({preventScroll:true});
-      if (page === "index") bar.scrollIntoView({block:"start", behavior:"instant"});
+      const section = main.querySelector("[data-folio-landing]");
+      if (clicked?.keyboard) {
+        const focus = section || selected.link;
+        if (section && !section.hasAttribute("tabindex")) section.tabIndex = -1;
+        focus.focus({preventScroll:true});
+      }
+      if (section) section.scrollIntoView({block:"start", behavior:"instant"});
       else window.scrollTo({top:0, behavior:"instant"});
+      scheduleTracking();
     }
     function afterRoute(event) {
       if (scope.disposed || route(location) !== page) return;
@@ -780,6 +941,9 @@
       const traversal = event?.type === "popstate", target = event?.state?.portfolioRoute;
       if (traversal && target === entry && offsets.has(entry)) {
         window.scrollTo({top:offsets.get(entry), behavior:"instant"});
+      } else if (traversal && !target && !hash) {
+        // A native Back to an unmarked chapter has no fragment to position.
+        window.scrollTo({top:0, behavior:"instant"});
       } else if (hash === selected?.id && (clicked || (traversal && !target))) position();
       readingY = scrollY;
     }

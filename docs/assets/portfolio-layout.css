@@ -374,7 +374,7 @@
   #folio-header .brand[data-portfolio-bird] strong { font-size: .84rem; }
   #folio-header .brand[data-portfolio-bird] .portfolio-liverbird { height: 36px; width: 20px; flex-basis: 20px; }
   #folio-header .header-tools { display: contents; }
-  #folio-header .header-tools .folio-language { grid-area: languages; }
+  #folio-header .header-tools .folio-language { grid-area: languages; width: max-content; }
   #folio-header .folio-language .folio-icon { display: none; }
   #folio-header .folio-language .folio-locale { border: 1px solid var(--folio-rule); border-radius: 7px; min-width: 28px; padding: 4px 3px; line-height: 1.2; font-weight: 650; }
   #folio-header .header-tools .languages { grid-area: auto; inset: calc(100% + 6px) 8px auto auto; }
@@ -519,8 +519,27 @@
   }
   [data-folio] #main .folio-views a[aria-current] {
     color: var(--folio-ink);
-    font-weight: 650;
     box-shadow: inset 0 -3px var(--folio-blue);
+  }
+  [data-folio] #main .folio-views[data-pinned] {
+    position: sticky;
+    top: var(--folio-sticky-top);
+    z-index: 16;
+    align-self: start;
+    background: var(--folio-canvas);
+  }
+  [data-folio] #main .folio-view.folio-open {
+    gap: 6px;
+    color: var(--folio-blue);
+  }
+  [data-folio] #main .folio-view.folio-open:not([aria-current])::after {
+    content: "";
+    width: .4em;
+    height: .4em;
+    border: solid currentColor;
+    border-width: 1.5px 1.5px 0 0;
+    transform: rotate(45deg);
+    margin-right: .125em;
   }
   [data-folio] #main .folio-views a:focus-visible { outline-offset: -3px; }
   [data-folio] #main :is(.folio-views, .folio-next) a:hover { color: var(--folio-blue); }
@@ -548,8 +567,14 @@
     overflow-wrap: anywhere;
   }
   [data-folio] #main .folio-next .folio-forward { text-align: end; color: var(--folio-blue); }
-  [data-folio] #main [data-folio-part] { scroll-margin-block-start: calc(var(--masthead-height, 0px) + 88px); }
-  [data-folio] #main [data-folio-part] :is(h1, h2, h3)[id] { scroll-margin-block-start: calc(var(--masthead-height, 0px) + 96px); }
+  /* Keep the bar in the window's scroll context, including on the older
+     photography layout which used a separate overflow container. */
+  [data-folio] #main.photo-page[data-flow] { overflow: clip; }
+  [data-folio] #main[data-flow] [data-folio-part],
+  [data-folio] #main[data-flow] [data-folio-part] :is(h1, h2, h3)[id],
+  [data-folio] #main[data-flow] :is(a, input, summary, button, [tabindex]):not(.folio-view) {
+    scroll-margin-block-start: var(--folio-strip, 0px) !important;
+  }
   [data-folio] #folio-footer {
     position: relative;
     display: block;
@@ -957,15 +982,23 @@
       width: 100%;
       padding: 0;
       margin: clamp(28px, 4vh, 50px) 0 22px;
-      background: transparent;
+      background: var(--folio-canvas);
     }
     & .folio-views .folio-section-name { display: none; }
     & .folio-view-list { padding: 0; column-gap: clamp(10px, 3.4vw, 50px); }
     & .folio-views a { min-height: 56px; font-size: clamp(1rem, 1.25vw, 1.22rem); }
-    & > .home-feature-grid:not([data-folio-off]) { display: contents; }
-    & .home-lunar { grid-area: 3 / 1 / 4 / 5; margin-right: 14px; }
-    & .home-photo { grid-area: 3 / 5 / 4 / 9; margin-inline: 7px; }
-    & .home-drone { grid-area: 3 / 9 / 4 / -1; margin-left: 14px; }
+    & > [data-folio-part] { grid-column: 1 / -1; min-width: 0; }
+    & .folio-featured { grid-row: 3; }
+    & .home-feature-grid {
+      display: grid;
+      grid-template-columns: repeat(2,minmax(0, 1fr));
+      gap: clamp(20px, 2.5vw, 40px);
+      width: 100%;
+      max-width: none;
+      margin: 0;
+      padding: 0;
+      background: none;
+    }
     & :is(.home-lunar, .home-photo, .home-drone) {
       position: relative;
       display: grid;
@@ -1022,7 +1055,8 @@
       filter: none;
       mix-blend-mode: normal;
     }
-    & .home-scene .home-drone-stage img { object-fit: contain; transform: scale(1.12); }
+    & .home-scene .home-camera-stage { background: #fff; }
+    & .home-scene :is(.home-camera-stage, .home-drone-stage) img { padding: 3%; object-fit: contain; object-position: center; }
     & .home-scene :is(.home-browser-bar, .home-browser-overlay, .home-focus-corner, .home-focus-label, .home-eyebrow, .home-feature-line, .home-drone-orbit, .home-flight-line) { display: none; }
     & .home-scene .home-caption {
       grid-area: 2 / 1;
@@ -1066,12 +1100,57 @@
       overflow-wrap: anywhere;
     }
     & .home-scene .home-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: auto 0 0; color: var(--folio-blue); font: 560 .9375rem/1.4 var(--folio-font); }
+    & .home-scene .home-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+    & .home-lunar {
+      grid-template-columns: minmax(0, .82fr) minmax(0, 1.35fr);
+      grid-template-rows: 1fr auto;
+      column-gap: var(--cover-gap);
+      padding-top: clamp(36px, 5vw, 76px);
+    }
+    & .home-lunar .home-section-copy { grid-area: 1 / 1; align-self: center; padding: 0; }
+    & .home-lunar .home-section-copy h2 {
+      font-size: clamp(2.25rem, 4vw, 4rem);
+      letter-spacing: -.05em;
+    }
+    & .home-lunar .home-feature-line {
+      display: block;
+      font: 590 clamp(1.1rem, 1.55vw, 1.45rem)/1.42 var(--folio-font);
+      color: var(--folio-ink);
+      margin: 4px 0 0;
+    }
+    & .home-lunar .home-browser {
+      grid-area: 1 / 2;
+      aspect-ratio: auto;
+      background: var(--folio-panel);
+      border: 1px solid var(--folio-rule);
+    }
+    & .home-lunar .home-browser-image { position: relative; aspect-ratio: 16/9; }
+    & .home-lunar .home-browser-bar {
+      display: flex;
+      position: static;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 14px;
+      color: var(--folio-muted);
+      font: 530 .72rem/1.3 var(--folio-font);
+      background: none;
+      border: 0;
+    }
+    & .home-lunar .home-browser-bar svg { width: 15px; height: 15px; margin-left: auto; }
+    & .home-lunar .home-browser-bar i { height: 7px; width: 7px; background: var(--folio-muted); opacity: .62; }
+    & .home-lunar .home-browser-bar i:last-of-type { margin-right: 8px; }
+    & .home-lunar .home-browser-image img { border-radius: 0; }
+    & .home-lunar .home-caption { grid-area: 2 / 2; }
+    & :is(.home-photo, .home-drone) .home-section-copy h2 { font-size: clamp(1.75rem, 2.65vw, 2.75rem); }
+    & .home-scene .home-feature-description { max-width: 55ch; font-size: 1.04rem; line-height: 1.65; }
     & :is(.home-learning, .home-directory) {
-      grid-area: 3 / 1 / 4 / -1;
-      margin: 0;
+      grid-column: 1 / -1;
+      margin: clamp(34px, 5vw, 72px) 0 0;
+      padding: clamp(34px, 5vw, 72px) 0 0;
+      border-top: 1px solid var(--folio-rule);
+      border-radius: 0;
       min-height: 0;
       width: 100%;
-      padding: 0;
       display: grid;
       align-items: center;
       grid-template-columns: 1fr 1fr;
@@ -1079,17 +1158,25 @@
       color: var(--folio-ink);
       background: transparent;
     }
+    & .home-learning { grid-row: 4; }
+    & .home-directory { grid-row: 5; grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr); align-items: start; }
     & .home-learning .home-campus { height: auto; min-height: 0; width: 100%; aspect-ratio: 1.65; border-radius: var(--folio-radius); overflow: hidden; }
     & .home-learning-copy { padding: 0; height: auto; min-height: 0; background: transparent; }
     & :is(.home-learning-copy, .home-directory-heading) h2 { color: var(--folio-ink); font-size: clamp(1.875rem, 3.2vw, 3.25rem); line-height: 1.2; }
     & :is(.home-learning-copy, .home-directory-heading) p { color: var(--folio-muted); font-size: 1rem; line-height: 1.7; }
-    & .home-directory .home-directory-heading { display: none; }
-    & .home-directory .home-directory-links { grid-column: 1/-1; display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
+    & .home-directory .home-directory-heading { display: block; position: static; width: 100%; margin: 0; }
+    & .home-directory .home-directory-links {
+      grid-column: 2;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, max(40%, 8rem)), 1fr));
+      gap: 0 32px;
+    }
     & .home-directory a.navigation-row {
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) auto;
       min-height: 62px;
       font: 570 1rem/1.5 var(--folio-font);
+      overflow-wrap: anywhere;
       color: var(--folio-ink);
       padding: 8px 0;
       gap: 14px;
@@ -1102,7 +1189,7 @@
       flex-flow: row wrap;
       align-items: center;
       justify-content: space-between;
-      grid-area: 4 / 1 / 5 / -1;
+      grid-area: 6 / 1 / 7 / -1;
       width: 100%;
       min-height: 0;
       gap: 16px;
@@ -1165,26 +1252,30 @@
     & .hero-buttons button { height: 44px; width: 44px; }
     & .folio-views { order: 3; margin: 18px 0 2px; }
     & .folio-views a { min-height: 50px; font-size: .95rem; }
-    & .home-feature-grid { order: 5; }
-    & .home-lunar { order: 4; }
-    & .home-photo { order: 5; }
-    & .home-drone { order: 6; }
-    & :is(.home-learning, .home-directory) { order: 7; grid-template-columns: 1fr; padding: 18px 0; gap: 20px; }
-    & .home-directory .home-directory-links { grid-template-columns: 1fr; }
+    & > [data-folio-part] { order: 4; }
+    & .home-feature-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    & :is(.home-learning, .home-directory) { grid-template-columns: 1fr; padding: 28px 0 0; margin-top: 14px; gap: 18px; }
+    & .home-learning { margin: 0; border-top: 0; }
+    & .home-directory { margin-top: 28px; }
+    & .home-directory .home-directory-links { grid-column: 1; column-gap: 18px; }
+    & .home-directory a.navigation-row { font-size: .95rem; min-height: 56px; gap: 9px; overflow-wrap: anywhere; }
+    & .home-directory .navigation-row > svg:last-child { display: none; }
+    & .home-directory .navigation-row { grid-template-columns: 20px minmax(0,1fr); }
     & :is(.home-lunar, .home-photo, .home-drone) {
       width: 100%;
-      grid-template-columns: minmax(0, 1fr) 32%;
-      grid-template-rows: auto auto;
-      gap: 5px 12px;
+      grid-template-columns: minmax(0,1fr);
+      grid-template-rows: auto auto auto;
+      gap: 0;
       border-bottom: 1px solid var(--folio-rule);
-      padding-block: 20px;
+      padding-block: 28px;
       margin: 0;
     }
-    & .home-scene .home-section-copy { grid-area: 1 / 1 / 3 / 2; gap: 7px; padding: 0; }
-    & .home-scene :is(.home-browser, .home-camera-stage, .home-drone-stage) { grid-area: 1 / 2; aspect-ratio: 1.3; border-radius: 9px; }
-    & .home-scene .home-caption { grid-area: 2 / 2; font-size: .67rem; margin-top: 1px; overflow-wrap: anywhere; }
-    & .home-scene .home-section-copy h2 { font-size: 1.28rem; letter-spacing: -.02em; }
-    & .home-scene .home-feature-description { font-size: .91rem; line-height: 1.5; }
+    & .home-scene .home-section-copy { grid-area: 3 / 1; gap: 8px; padding: 16px 0 0; }
+    & .home-scene :is(.home-browser, .home-camera-stage, .home-drone-stage) { grid-area: 1 / 1; border-radius: 12px; }
+    & .home-scene .home-caption { grid-area: 2 / 1; font-size: .75rem; margin-top: 8px; overflow-wrap: anywhere; }
+    & .home-scene .home-section-copy h2 { font-size: 1.95rem; letter-spacing: -.04em; }
+    & .home-lunar .home-feature-line { margin: 0; }
+    & .home-scene .home-feature-description { font-size: 1rem; line-height: 1.62; }
     & .home-scene .home-link { margin-block: 0 -9px; font-size: .9rem; }
     & .home-contact { order: 8; border: 0; padding: 22px 0; margin-top: 0; }
     & .home-contact h2 { font-size: 1.2rem; }
@@ -1291,37 +1382,54 @@
     & .chapter-results [data-result] { color: var(--folio-muted); font-size: .875rem; }
     & .folio-projects {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       width: 100%;
-      min-width: 0;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: clamp(16px, 2vw, 32px);
+      gap: 0;
     }
     & article.folio-project {
-      display: flex;
-      flex-direction: column;
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+      grid-template-rows: 1fr auto;
+      align-items: center;
+      column-gap: clamp(28px, 4.4vw, 76px);
       position: relative;
-      text-align: left;
-      gap: 0;
       margin: 0;
-      padding: 0 0 22px;
+      padding: clamp(40px, 5vw, 74px) 0;
+      text-align: start;
       background: transparent;
       color: var(--folio-ink);
       min-width: 0;
       overflow-wrap: anywhere;
       border: 0;
-      border-bottom: 1px solid var(--folio-rule);
+      border-top: 1px solid var(--folio-rule);
       border-radius: 0;
-      text-decoration: none;
-      letter-spacing: 0;
+    }
+    & .folio-project:first-child, & .folio-projects > :nth-child(1 of .folio-project:not([hidden])) {
+      padding-top: 8px;
+      border-top: none;
     }
     & .folio-project-art {
+      grid-area: 1 / 1;
+      align-self: center;
       display: block;
       width: 100%;
-      aspect-ratio: 1.22;
+      aspect-ratio: 1.35;
       overflow: hidden;
       background: #dce6ef;
       border-radius: var(--folio-radius);
     }
+    & .folio-project-copy { grid-area: 1 / 2 / 3 / 3; min-width: 0; }
+    & .folio-project .folio-source {
+      grid-area: 2 / 1;
+      margin: 10px 0 0;
+      font: 420 .8rem/1.55 var(--folio-font);
+      color: var(--folio-muted);
+      text-wrap: pretty;
+    }
+    & article[data-project="aerovate"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+    & [data-project="aerovate"] .folio-project-art,
+    & [data-project="aerovate"] .folio-source { grid-column: 2; }
+    & [data-project="aerovate"] .folio-project-copy { grid-column: 1; }
     & [data-project="photography"] .folio-project-art { background: #fff; }
     & .folio-preview {
       display: block;
@@ -1334,47 +1442,60 @@
     }
     & [data-project="lunar"] .folio-preview { object-fit: cover; object-position: 69% 45%; padding: 0; }
     & .folio-project .folio-category {
-      margin: 20px 0 10px;
-      color: var(--folio-muted);
-      font: 520 .875rem/1.45 var(--folio-font);
-      text-transform: none;
+      display: block;
+      margin: 0 0 12px;
+      color: var(--folio-blue);
+      font: 580 .95rem/1.45 var(--folio-font);
     }
     & .folio-project-top {
-      display: flex;
       position: static;
-      width: 100%;
       margin: 0;
       padding: 0;
       color: inherit;
       text-transform: none;
-      gap: 8px;
-      justify-content: space-between;
-      align-items: flex-start;
-    }
-    & .folio-project-top .folio-icon { width: 24px; height: 24px; color: var(--folio-blue); margin-top: 4px; }
-    & .folio-project-name {
-      position: static;
-      min-height: 24px;
-      text-decoration: none;
-      font: 660 clamp(1.5rem, 2.45vw, 2.55rem)/1.1 var(--folio-font);
-      letter-spacing: -.035em;
-      color: inherit;
+      font: 680 clamp(2.15rem, 3.85vw, 4.1rem)/1.08 var(--folio-font);
+      letter-spacing: -.05em;
       text-wrap: balance;
     }
+    & .folio-project-name {
+      position: static;
+      text-decoration: none;
+      font: inherit;
+      letter-spacing: inherit;
+      color: inherit;
+    }
     & .folio-project-name::after { content: ""; position: absolute; inset: 0; }
-    & .folio-project:is(:focus-within, :hover) { color: var(--folio-blue); border-bottom-color: var(--folio-blue); }
     & .folio-project .folio-summary {
-      font: 440 1rem/1.6 var(--folio-font);
-      color: var(--folio-muted);
-      margin: 16px 0 0;
+      font: 540 clamp(1.09rem, 1.4vw, 1.3rem)/1.58 var(--folio-font);
+      color: var(--folio-ink);
+      margin: 20px 0 0;
+      max-width: 48ch;
     }
-    & .folio-project .folio-source {
-      margin-top: auto;
-      padding-top: 22px;
-      font: 410 .75rem/1.5 var(--folio-font);
+    & .folio-project .folio-notes {
+      font: 420 1rem/1.72 var(--folio-font);
+      max-width: 58ch;
       color: var(--folio-muted);
-      text-wrap: pretty;
+      margin: 14px 0 0;
     }
+    & .folio-project .folio-tools {
+      font: 500 .9rem/1.55 var(--folio-font);
+      color: var(--folio-muted);
+      border-top: 1px solid var(--folio-rule);
+      margin: 22px 0 0;
+      padding: 16px 0 0;
+    }
+    & .folio-project :is(.folio-summary, .folio-notes, .folio-tools, .folio-source):empty { display: none; }
+    & .folio-read {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      margin: 12px 0 0;
+      color: var(--folio-blue);
+      font: 570 1rem/1.5 var(--folio-font);
+    }
+    & .folio-project:is(:focus-within, :hover) .folio-project-name { color: var(--folio-blue); }
+    & .folio-project:is(:focus-within, :hover) .folio-read { text-decoration: underline; text-underline-offset: 4px; }
     & .showcase-section { padding: 0 var(--folio-space) 30px; background: transparent; }
     & .showcase-heading { padding: 32px 0 22px; }
     & .showcase-heading .showcase-eyebrow { display: none; }
@@ -1477,8 +1598,6 @@
 }
 @media screen and (max-width: 840px), screen and (min-width: 1001px) and (max-width: 1080px) {
   body[data-page="projects"][data-folio] #main {
-    & .folio-project-name { font-size: 1.4rem; }
-    & .folio-project-top .folio-icon { width: 18px; height: 18px; }
     & .directory-controls { flex-wrap: wrap; }
     & .directory-controls .search { width: 100%; }
     & .showcase-position { display: none; }
@@ -1492,22 +1611,20 @@
     & .directory-controls .filters { width: 100%; flex-wrap: wrap; }
     & .filters button[data-filter] { flex: 1 1 auto; padding-inline: 8px; min-height: 44px; }
     & .chapter-results { min-height: 34px; margin: 4px 0 8px; }
-    & .folio-projects { grid-template-columns: minmax(0, 1fr); gap: 0; }
     & article.folio-project {
-      display: grid;
-      grid-template-columns: 30% minmax(0, 1fr);
-      grid-template-rows: auto auto auto 1fr;
-      align-items: start;
-      gap: 6px 16px;
-      padding: 20px 0;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto auto;
+      padding: 32px 0;
     }
-    & .folio-projects .folio-project:first-child { padding-top: 0; }
-    & .folio-project-art { grid-area: 1 / 1 / 5 / 2; aspect-ratio: .88; border-radius: 10px; }
-    & .folio-project .folio-category { margin: 0; font-size: .79rem; }
-    & .folio-project-name { font-size: clamp(1.14rem, 4.75vw, 1.55rem); }
-    & .folio-project .folio-summary { margin: 2px 0 0; font-size: .9rem; line-height: 1.5; }
-    & .folio-project .folio-source { font-size: .69rem; padding: 0; margin: 2px 0 0; }
-    & .folio-project-top .folio-icon { width: 16px; height: 16px; margin-top: 2px; }
+    & .folio-projects .folio-project .folio-project-art { grid-area: 1 / 1; aspect-ratio: 1.55; }
+    & .folio-projects .folio-project .folio-source { grid-area: 2 / 1; font-size: .755rem; }
+    & .folio-projects .folio-project .folio-project-copy { grid-area: 3 / 1; padding: 20px 0 0; }
+    & .folio-project .folio-category { margin: 0 0 7px; font-size: .9rem; }
+    & .folio-project-top { font-size: clamp(2rem, 8.2vw, 2.75rem); }
+    & .folio-project .folio-summary { font-size: 1.1rem; margin: 14px 0 0; }
+    & .folio-project .folio-notes { margin: 10px 0 0; }
+    & .folio-project .folio-tools { margin-top: 16px; padding-top: 12px; font-size: .86rem; }
+    & .folio-project .folio-read { margin: 7px 0 -7px; }
     & .showcase-section { padding-bottom: 20px; }
     & .showcase-heading { padding: 22px 0 16px; }
     & .showcase-panel .showcase-title { font-size: clamp(1.8rem, 7.5vw, 3.4rem); margin-block: 12px; }
@@ -1528,9 +1645,8 @@
   }
 }
 
-/* The profile opens with a short introduction and the existing crest.
-   Study notes, the interactive library and the working process have their
-   own destinations instead of sitting between the greeting and biography. */
+/* Keep the crest beside the introduction. Studies, play and the working
+   process span the full page, with the full player in its own view. */
 @media screen {
   body[data-folio] #main .folio-spec-name::after { content: none; }
   body[data-page="about"][data-folio] #main.about-apple-page {
@@ -1543,12 +1659,33 @@
     max-width: none;
     min-width: 0;
     & .folio-views, & .folio-next { grid-column: 1 / -1; }
-    &[data-view="my-story"] {
+    &[data-flow] {
       display: grid;
       grid-template-columns: var(--folio-space) minmax(0, 1.25fr) clamp(24px, 5vw, 84px) minmax(0, .9fr) var(--folio-space);
       align-items: start;
       row-gap: 0;
     }
+    & > :is(.about-now, .about-apple-approach, .about-apple-next) { grid-column: 1 / -1; min-width: 0; }
+    & .about-now .now-study { margin-top: 0; border-top: 1px solid var(--folio-rule); }
+    & .folio-library-preview:not([hidden]) {
+      grid-column: 2 / -2;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 2fr);
+      gap: clamp(12px, 1.45vw, 24px);
+      align-items: center;
+      padding: clamp(20px, 3vw, 44px);
+      border-radius: var(--folio-radius);
+      text-decoration: none;
+      background: var(--folio-panel);
+      color: var(--folio-ink);
+      font: 650 clamp(1.25rem, 2.2vw, 2.5rem)/1.2 var(--folio-font);
+      letter-spacing: -.025em;
+      overflow-wrap: anywhere;
+    }
+    & .folio-library-preview:hover { color: var(--folio-blue); }
+    & .folio-library-preview > .folio-icon { color: var(--folio-blue); width: 28px; height: 28px; }
+    & .folio-covers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(5px, .75vw, 14px); }
+    & img.folio-cover { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 6px; }
     & .about-apple-hero {
       grid-area: 2 / 2;
       width: 100%;
@@ -1653,7 +1790,7 @@
     }
     & .about-apple-bio h2 { font: 610 clamp(1.24rem, 1.8vw, 1.6rem)/1.4 var(--folio-font); margin: 0 0 12px; letter-spacing: -.02em; }
     & .about-apple-bio h2 span { display: inline; }
-    & .about-apple-facts dt { overflow-wrap: anywhere; hyphens: auto; }
+    & .about-apple-facts :is(dt, dd) { overflow-wrap: anywhere; hyphens: auto; }
     & .about-apple-bio .about-apple-lead { max-width: 66ch; margin: 0; color: var(--folio-muted); font-size: 1.02rem; line-height: 1.7; }
     & .about-apple-bio .about-apple-facts { gap: 16px 24px; margin-top: 22px !important; padding: 20px 0 0; border-color: var(--folio-rule); }
     & .about-apple-facts dt { font-size: .81rem; margin-bottom: 4px; color: var(--folio-muted); }
@@ -1686,7 +1823,10 @@
 }
 @media screen and (max-width: 760px) {
   body[data-page="about"][data-folio] #main.about-apple-page {
-    &[data-view="my-story"] { grid-template-columns: var(--folio-pad) minmax(0, 1fr) 12px minmax(92px, 27%) var(--folio-pad); }
+    &[data-flow] { grid-template-columns: var(--folio-pad) minmax(0, 1fr) 12px minmax(92px, 27%) var(--folio-pad); }
+    & .folio-library-preview:not([hidden]) { grid-template-columns: auto minmax(0, 1fr) auto; padding: 17px; margin-top: 18px; }
+    & .folio-library-preview > .folio-icon { width: 22px; height: 22px; }
+    & .folio-covers { grid-column: 1 / -1; }
     & .about-apple-hero { padding: 24px 0 16px; }
     & .about-apple-hero #about-apple-title { font-size: clamp(1.75rem, 6.9vw, 2.75rem); letter-spacing: -.035em; }
     & .about-apple-hero #about-apple-title > span:first-child { font-size: 1rem; margin-bottom: 5px; }
@@ -1705,7 +1845,7 @@
     }
     & .about-apple-portrait[data-portfolio-bird-portrait] img.portfolio-liverbird-portrait { height: clamp(114px, 31vw, 188px); }
     & .about-apple-story .about-apple-portrait figcaption { font-size: .55rem; margin-top: 10px; line-height: 1.35; }
-    & .about-apple-bio { grid-area: 3 / 2 / 4 / 5; padding: 22px 0 6px; }
+    & .about-apple-bio { grid-area: 3 / 2 / 4 / 5; padding: 22px 0 24px; }
     & .about-apple-bio .about-apple-lead { font-size: 1rem; }
     & .about-apple-bio .about-apple-facts { gap: 12px 16px; }
     & .about-apple-approach .about-apple-section-heading { margin-bottom: 0; }
@@ -1794,7 +1934,7 @@
     & .edu-milestones { grid-column: 1/-1; margin: 0; color: var(--folio-blue); }
     & .edu-milestones time { font-size: clamp(2rem, 4.1vw, 4rem); color: var(--folio-blue); }
     & .edu-milestones dd { font: 440 .92rem/1.6 var(--folio-font); color: var(--folio-muted); }
-    & .edu-program { margin: 0; padding: 0; gap: var(--study-gap); }
+    & .edu-program { margin: var(--study-gap) 0 0; padding: var(--study-gap) 0 0; gap: var(--study-gap); border-top: 1px solid var(--folio-rule); }
     & .edu-program h2 { color: var(--folio-ink); font: 670 clamp(1.9rem, 3.1vw, 3.5rem)/1.28 var(--folio-font); letter-spacing: -.03em; }
     & .edu-program-school { font-size: 1.03rem; color: var(--folio-ink); }
     & .edu-program-note { font-size: 1rem; line-height: 1.65; margin-bottom: 0; color: var(--folio-muted); }
@@ -2014,8 +2154,11 @@
     & .ref-section:has(.ref-photo-study) { row-gap: 14px; column-gap: clamp(20px, 4vw, 64px); }
     & .ref-section:has(.ref-photo-study) .ref-section-title { grid-row: 1; align-self: end; }
     & .ref-section:has(.ref-photo-study) .ref-lead { grid-row: 2; align-self: start; margin: 0; }
-    & .ref-photo-study { width: min(100%, 50svh, 28rem); }
+    & .ref-photo-study { width: min(100%, 50svh, 28rem); container: photo-study / inline-size; }
     & .ref-photo-study .ref-photo-comparison { border-radius: var(--folio-radius); }
+    @container photo-study (max-width: 15rem) {
+      & .ref-photo-compare-labels { grid-template-columns: minmax(0, 1fr); }
+    }
     & .ref-photo-observations .ref-card h3 { margin-block: 14px 8px; font-size: 1.16rem; }
     & .ref-photo-observations .ref-card p { margin: 0; font-size: .975rem; }
     & .ref-photo-workflow .ref-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
@@ -2062,6 +2205,20 @@
     & .ref-section:has(.ref-photo-study) .ref-section-title { max-width: none; }
     & .ref-photo-study { margin-top: 8px; width: min(100%, 46svh, 28rem); }
     & .ref-photo-workflow .ref-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+}
+/* Fit the comparison controls beside the portrait on a landscape phone.
+   Keep the range input and all three presets accessible at large text sizes. */
+@media screen and (min-width: 640px) and (max-width: 900px) and (max-height: 520px) {
+  body[data-page="photography"][data-folio] #main .ref-photography .ref-photo-study {
+    display: grid;
+    width: min(100%, 700px);
+    grid-template-columns: min(48svh, 36%) minmax(0, 1fr);
+    column-gap: 24px;
+    align-items: center;
+    & .ref-photo-comparison { grid-area: 1 / 1 / 5 / 2; }
+    & .ref-photo-compare-labels { padding: 4px; margin: 0; }
+    & .ref-photo-compare-labels button { padding-inline: 6px; }
   }
 }
 @media screen and (max-width: 760px) {
@@ -2624,7 +2781,7 @@
 @media print {
   body[data-folio] :is(#folio-header, #folio-footer, .folio-view-list, .folio-announcement, .folio-next,
     .folio-directory-toggle, .folio-flight-switch, .folio-language, .folio-write,
-    .folio-courses, .folio-related, .folio-icon) { display: none !important; }
+    .folio-courses, .folio-related, .folio-icon, .folio-library-preview, .folio-read, .folio-notes, .folio-tools) { display: none !important; }
   body[data-folio] .folio-views > strong { display: none; }
   html:has(body[data-folio]), body#top[data-folio] {
     background: white !important;
@@ -2687,7 +2844,7 @@
     }
     & :is(.home-scene, .folio-project-art) img { position: static; width: 100%; height: 88pt; min-height: 0; object-fit: contain; margin: 0; }
     & .folio-project-art img { height: 132pt; }
-    & :is(.home-section-copy, .home-learning-copy) { grid-area: 1 / 2; display: block; text-align: left; padding: 0; margin: 0; }
+    & :is(.home-section-copy, .home-learning-copy, .folio-project-copy) { grid-area: 1 / 2; display: block; text-align: left; padding: 0; margin: 0; }
     & :is(.home-caption, .folio-source) { grid-column: 2; position: static; margin: 6pt 0 0; font: 8pt/1.4 system-ui; text-align: left; }
     & :is(.home-scene h2, .folio-project-top) { margin: 4pt 0; font: 650 17pt/1.22 system-ui; letter-spacing: -.02em; }
     & .home-scene h2 span { display: inline; }
@@ -2742,7 +2899,8 @@
     .about-apple-actions, .about-apple-print, .about-apple-next, .about-apple-number,
     .about-apple-principle-art) { display: none !important; }
   body[data-page="about"][data-folio] #main.about-apple-page {
-    display: block;
+    display: flex;
+    flex-direction: column;
     overflow: visible;
     margin: 0;
     padding: 0;
@@ -2788,7 +2946,7 @@
     & .about-apple-approach .principles article { min-height: 0; padding-block: 9pt; }
     & .about-apple-approach .principles h3 { margin: 5pt 0; font-size: 12pt; line-height: 1.4; }
     & .about-apple-approach .principles p { font-size: 9.5pt; line-height: 1.48; }
-    & .about-now { break-before: page; }
+    & .about-now { order: 1; break-before: page; }
     & .about-now .now-lang { border: 0; padding: 0; width: 100%; }
     & .about-now .now-school { font-size: 18pt; margin-top: 4pt; }
     & .about-now .now-term { font-size: 10pt; margin: 3pt 0; }

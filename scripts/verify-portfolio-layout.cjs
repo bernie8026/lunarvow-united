@@ -11,15 +11,18 @@ const projects = '<section class="page-heading"><h1>Projects</h1></section>' +
   '<div class="project-list">' + ['lunar', 'aerovate', 'photography'].map((id, i) => [
     '<article id="' + id + '" class="project-entry" data-filter-item>',
     '<div class="project-copy"><h2>Example project ' + i + '</h2><p class="lead">Summary</p>',
+    '<p class="muted">Tools ' + i + '</p><dialog id="dialog-' + id + '"><p>Process ' + i + '</p></dialog>',
     '<p class="credit">Photo credit</p><button data-dialog>More</button></div>',
     '<div class="gear-panel"><h3>Equipment</h3><p id="spec-' + i + '">Details</p></div></article>',
   ].join('')).join('') + '</div></section>';
 
+const photo = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2296%22 height=%2260%22/%3E';
 const about = [
   '<section class="about-apple-hero"><h1>Profile</h1></section>',
   '<div class="gl-notice" hidden>Retry</div><div class="about-now" data-library="ready">',
   '<section class="now-study">Current studies</section><section class="now-leisure">Text list</section></div>',
-  '<section id="game-library" class="gl-library"><h2>Library</h2></section>',
+  '<section id="game-library" class="gl-library"><h2>Library</h2><div class="gl-grid">',
+  '<img class="gl-cover" alt="" src="' + photo + '"></div></section>',
   '<section class="about-apple-story" id="my-story"><h2>My story</h2></section>',
   '<section class="about-apple-approach"><h2 id="about-approach-title">Principles</h2></section>',
 ].join('');
@@ -33,7 +36,6 @@ const lab = [
 ].join('');
 
 // Reproduce the original gallery's sizing rules with a local placeholder.
-const photo = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2296%22 height=%2260%22/%3E';
 const gallery = [
   '<style>.ref-photo-thumbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}',
   '.ref-photo-thumb{min-width:0;min-height:60px}.ref-photo-thumb img{flex:none}</style>',
@@ -138,13 +140,14 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await frame();
   }
 
-  async function view(id) {
+  const homeSections = ['selected-work', 'explore', 'chapters'];
+  async function view(id, visible = [id]) {
     await page.locator('#main[data-view="' + id + '"]').waitFor();
     await frame();
     assert.equal(await page.locator('.folio-view[aria-current]').getAttribute('data-view'), id);
     assert.equal(await page.locator('#main h1:visible').count(), 1);
     assert.deepEqual(await page.locator('[data-folio-part]:visible').evaluateAll(nodes =>
-      [...new Set(nodes.map(node => node.dataset.folioPart))]), [id]);
+      [...new Set(nodes.map(node => node.dataset.folioPart))]), visible);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), id + ' fits the page');
   }
 
@@ -156,7 +159,10 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
       }));
     }
     await visit('index');
-    await view('selected-work');
+    // Give the synthetic sections realistic height. Adjacent sections
+    // should remain readable even when a different link is active.
+    await page.addStyleTag({content:'.home-page > :is(#selected-work, #explore, #chapters) {min-height: 900px !important}'});
+    await view('selected-work', homeSections);
     assert.equal(await page.locator('#main-nav > a[data-destination]').count(), 12);
     assert.equal(await page.locator('#main-nav > a[aria-current]').getAttribute('data-destination'), 'index');
     assert(await page.evaluate(() => document.querySelector('.home-hero').nextElementSibling.matches('.folio-views') &&
@@ -168,7 +174,7 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
         await page.locator('.folio-language').click();
         await page.locator('[data-language="' + lang + '"]').click();
         assert.equal(await page.locator('.folio-language').getAttribute('aria-expanded'), 'false');
-        await view('selected-work');
+        await view('selected-work', homeSections);
         titles.add(await page.locator('[data-view="explore"].folio-view').innerText());
       }
     }
@@ -179,12 +185,25 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await page.keyboard.press('Escape');
     assert(await page.locator('.folio-language').evaluate(el => el === document.activeElement));
     await page.locator('.folio-view[data-view="explore"]').press('Enter');
-    await view('explore');
-    assert(await page.locator('.folio-view[aria-current]').evaluate(el => el === document.activeElement));
+    await view('explore', homeSections);
+    assert(await page.locator('#explore').evaluate(el => el === document.activeElement));
+    const original = await page.evaluate(() => [location.hash, history.length]);
+    await page.locator('#chapters').evaluate(el => el.scrollIntoView({block:'start', behavior:'instant'}));
+    await frame();
+    assert.equal(await page.locator('.folio-view[aria-current]').getAttribute('data-view'), 'chapters');
+    assert.deepEqual(await page.evaluate(() => [location.hash, history.length]), original);
+    assert(await page.evaluate(() =>
+      document.querySelector('#chapters').getBoundingClientRect().top >=
+      document.querySelector('.folio-view-list').getBoundingClientRect().bottom - 1));
+    // The address still names Explore. Activating the same fragment again
+    // must return to its section without inserting a duplicate visit.
+    await page.locator('.folio-view[data-view="explore"]').press('Enter');
+    await view('explore', homeSections);
+    assert.deepEqual(await page.evaluate(() => [location.hash, history.length]), original);
     await page.goBack();
-    await view('selected-work');
+    await view('selected-work', homeSections);
     await page.goForward();
-    await view('explore');
+    await view('explore', homeSections);
     await page.locator('.folio-directory-toggle').click();
     const workshop = page.locator('.footer-directory [data-folio-destination="flight-lab"]');
     await workshop.waitFor();
@@ -205,6 +224,8 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await visit('projects', projects);
     await view('collection');
     assert.equal(await page.locator('.folio-project:visible').count(), 3);
+    assert.deepEqual(await page.locator('.folio-notes:visible').allTextContents(), ['Process 0', 'Process 1', 'Process 2']);
+    assert.deepEqual(await page.locator('.folio-tools:visible').allTextContents(), ['Tools 0', 'Tools 1', 'Tools 2']);
     // A tap on a visible card under an open menu must dismiss the menu
     // without following the card, even on browsers that synthesise clicks.
     for (const selector of ['.folio-language', '.menu-toggle']) {
@@ -274,6 +295,14 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await visit('about', about, '#game-library');
     await view('game-library');
     assert.equal(await page.locator('#main-nav > a[aria-current]').getAttribute('data-destination'), 'games');
+    const profile = ['my-story', 'now', 'about-approach-title'];
+    await page.locator('.folio-view[data-view="my-story"]').click();
+    await view('my-story', profile);
+    assert(await page.locator('#my-story').evaluate(el => el.getClientRects().length > 0));
+    await page.locator('.folio-library-preview img').waitFor();
+    await page.locator('.folio-library-preview').click();
+    await view('game-library');
+    assert.equal(await page.locator('.folio-library-preview').isVisible(), false);
     await page.evaluate(() => {
       document.getElementById('game-library').hidden = true;
       document.querySelector('.about-now').dataset.library = 'error';
@@ -282,7 +311,43 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await page.locator('.now-leisure').waitFor();
     assert.equal(await page.locator('.now-study').isVisible(), false);
     await page.locator('.folio-view[data-view="my-story"]').click();
-    await view('my-story');
+    await view('my-story', profile);
+    assert.equal(await page.locator('.folio-library-preview').isVisible(), false);
+
+    // The campus, programme, courses and study methods stay in the same
+    // article. A jump should keep the expanded course and its contents.
+    const studies = ['campus', 'programme', 'courses', 'methods'];
+    await visit('education', [
+      '<section class="edu-study-section"><h1>Campus</h1></section>',
+      '<section class="edu-program"><p class="edu-program-note">Programme</p></section>',
+      '<section class="edu-course-section"><h2>Courses</h2><details><summary>Math</summary>Calculus</details></section>',
+      '<section class="edu-cycle-section"><h2>Methods</h2></section>',
+    ].join(''));
+    await page.addStyleTag({content:'#main [data-folio-part] {min-height: 900px !important}'});
+    await view('campus', studies);
+    await page.locator('.folio-courses').press('Enter');
+    await view('courses', studies);
+    await page.locator('#courses summary').click();
+    await page.locator('.folio-view[data-view="methods"]').click();
+    await view('methods', studies);
+    assert.equal(await page.locator('#courses details[open]').count(), 1);
+    await page.setViewportSize({width:844, height:390});
+    await frame();
+    assert.equal(await page.locator('.folio-views[data-pinned]').count(), 0);
+    await page.setViewportSize({width:390, height:844});
+    await frame();
+    assert.equal(await page.locator('.folio-views[data-pinned]').count(), 1);
+    // On a tall tablet two choices can land at the same scroll offset.
+    await page.addStyleTag({content:'#main [data-folio-part] {min-height: 360px !important}'});
+    await page.setViewportSize({width:1024, height:1366});
+    await page.locator('.folio-view[data-view="courses"]').click();
+    await view('courses', studies);
+    const bottom = await page.evaluate(() => scrollY);
+    assert(bottom > 0);
+    await page.locator('.folio-view[data-view="methods"]').click();
+    await view('methods', studies);
+    assert.equal(await page.evaluate(() => scrollY), bottom);
+    await page.setViewportSize({width:390, height:844});
 
     await visit('stem', lab, '#mission');
     await page.evaluate(() => { document.body.dataset.portfolioMedia = 'stem'; });
@@ -292,7 +357,7 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await page.locator('.folio-map').click();
     assert.equal(await page.locator('.flight-lab-workbench').isVisible(), false);
     await page.locator('.folio-view[data-view="overview"]').click();
-    await view('overview');
+    await view('overview', ['overview', 'drone-reference']);
     await page.locator('.folio-view[data-view="flight-lab"]').click();
     await view('flight-lab');
     await page.locator('.folio-edit').click();
@@ -303,7 +368,7 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
     await page.setViewportSize({width:1024, height:768});
     await visit('photography', gallery);
     await page.evaluate(() => { document.body.dataset.portfolioMedia = 'photography'; });
-    await view('ref-photo-title');
+    await view('ref-photo-title', ['ref-photo-title', 'ref-photo-compare-title']);
     for (const width of [1133, 1440, 840, 1194]) {
       await page.setViewportSize({width, height:722});
       await frame();
@@ -331,6 +396,9 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
       return el.getAttribute('aria-label') && box.width >= 44 && box.height >= 44 &&
         document.querySelector('#folio-header .brand').getBoundingClientRect().right <= box.left;
     }));
+    await page.setViewportSize({width:744, height:1080});
+    await page.locator('.menu-toggle').tap();
+    await sidebar.waitFor();
     await page.evaluate(() => scrollTo(0, 300));
     await page.setViewportSize({width:1133, height:490});
     await frame();
