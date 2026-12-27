@@ -240,12 +240,15 @@ lifecycle. It uses the original text, images, videos, interactive controls
 and internal router. The verification screen and nested archive have their
 own independent layouts.
 
-- The desktop sidebar groups links to all eleven pages and the game library.
-  In short landscape windows, Search moves next to the name. If the links
-  need more space, the sidebar scrolls independently and keeps the current
-  page or keyboard focus in view.
-  At 1000 CSS pixels or narrower, the same links open from a compact header.
-  Search, theme and language controls stay reachable with the menu closed.
+- Above 1000 CSS pixels, a narrow sidebar keeps links to all eleven pages
+  and the game library in reach. Move a mouse or trackpad over the links,
+  focus one with the keyboard or press the sidebar button to see labels
+  without moving the article. The links scroll independently in short windows.
+  At 1000 CSS pixels or narrower, including tablet split views, use the
+  menu button in the top bar. Search, theme and language controls stay visible.
+  Selecting a link, tapping outside, pressing Escape or changing the window
+  width closes the menu. Touch menus also close after eight idle seconds.
+  Keyboard navigation has no time limit.
   The footer directory expands on demand. The sitemap groups page and
   section links by subject.
 - Eight chapters share 32 stable fragment links. Readers can scroll through

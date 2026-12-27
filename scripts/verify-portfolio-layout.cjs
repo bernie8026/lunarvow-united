@@ -47,6 +47,72 @@ const gallery = [
   '</div></div></section><section><h2 id="ref-photo-compare-title">Compare</h2></section></div>',
 ].join('');
 
+async function checkFoldingNavigation(page, frame) {
+  const header = page.locator('#folio-header'), rail = header.locator('.folio-toggle');
+  const menu = header.locator('.menu-toggle'), nav = header.locator('#main-nav');
+  const expanded = async (button, state) => {
+    await frame();
+    assert.equal(await button.getAttribute('aria-expanded'), String(state));
+    if (button === menu) assert.equal(await nav.isVisible(), state);
+    else assert.equal((await header.boundingBox()).width > 200, state);
+  };
+  const positions = () => page.evaluate(() => {
+    return [...document.querySelectorAll('#main, #main-nav > a > svg, .folio-toggle > svg')].map(el => {
+      const box = el.getBoundingClientRect();
+      return [box.x, box.y, box.width, box.height];
+    });
+  });
+  await expanded(rail, false);
+  assert.equal(await menu.isVisible(), false);
+  assert((await header.boundingBox()).width <= 80);
+  const before = await positions();
+  await rail.tap();
+  await expanded(rail, true);
+  assert.deepEqual(await positions(), before, 'opening the rail leaves the article and icons in place');
+  await page.touchscreen.tap(650, 300);
+  await expanded(rail, false);
+  await page.mouse.move(610, 280);
+  await nav.locator('[data-destination="skills"]').hover({position:{x:22, y:18}});
+  await expanded(rail, true);
+  await page.mouse.move(610, 280);
+  await expanded(rail, false);
+
+  for (const control of [rail, menu]) {
+    if (control === menu) {
+      await rail.tap();
+      await expanded(rail, true);
+      await page.setViewportSize({width:834, height:1194});
+      await expanded(menu, false);
+      assert.equal(await rail.isVisible(), false);
+    }
+    await control.tap();
+    await expanded(control, true);
+    // Scrolling a list sends pointercancel while the user can still be
+    // touching it. Do not close the menu until the last touch has ended.
+    await nav.evaluate(el => {
+      el.dispatchEvent(new PointerEvent('pointerdown', {pointerType:'touch', bubbles:true}));
+      el.dispatchEvent(new Event('touchstart', {bubbles:true}));
+      el.dispatchEvent(new PointerEvent('pointercancel', {pointerType:'touch', bubbles:true}));
+    });
+    await page.clock.fastForward(8200);
+    await expanded(control, true);
+    await nav.evaluate(el => el.dispatchEvent(Object.assign(new Event('touchend', {bubbles:true}), {touches:[]})));
+    await page.clock.fastForward(8200);
+    await expanded(control, false);
+    await control.press('Enter');
+    await page.clock.fastForward(8200);
+    await expanded(control, true);
+    await page.keyboard.press('Escape');
+    await expanded(control, false);
+    assert(await control.evaluate(el => el === document.activeElement));
+  }
+  await page.setViewportSize({width:390, height:844});
+  await menu.tap();
+  await expanded(menu, true);
+  await page.evaluate(() => scrollBy({top:180, behavior:'instant'}));
+  await expanded(menu, false);
+}
+
 async function checkPinchZoom(page) {
   const driver = await page.context().newCDPSession(page);
   const zoom = async scale => {
@@ -424,8 +490,12 @@ module.exports = async function checkPortfolioLayout(browser, base, locales) {
       assert.equal(await projectsLink.getAttribute('data-activated'), 'yes', action + ' activates the requested link');
     }
     assert.equal(await page.evaluate(() => scrollY), 300);
+    await page.clock.install();
+    await page.setViewportSize({width:1194, height:834});
+    await visit('index', '<h1>Home</h1><div style="height:1800px"></div>');
+    await checkFoldingNavigation(page, frame);
     assert.deepEqual(errors, []);
-    console.log('PASS chapter layouts, navigation, translations, filters, history, gallery resizing, short sidebar, library fallback and flight editor');
+    console.log('PASS chapter layouts, folding navigation, translations, filters, history, gallery resizing, short sidebar, library fallback and flight editor');
   } finally {
     await page.close();
   }

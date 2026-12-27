@@ -16,7 +16,6 @@
     --folio-pad: clamp(24px, 4vw, 72px);
     --folio-space: max(var(--folio-pad), (100% - var(--folio-width)) / 2);
     --folio-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang HK", "Noto Sans CJK TC", sans-serif;
-    --folio-menu: clamp(210px, 16vw, 234px);
     --folio-radius: 16px;
     background-color: var(--folio-canvas);
     color: var(--folio-ink);
@@ -243,40 +242,84 @@
     border-radius: 6px;
   }
 }
+/* Only the icon column takes space from the page. Keep every icon at the
+   same coordinates while the labels slide over the content. */
 @media screen and (min-width: 1001px) {
-  html:has(body[data-folio]) { --portfolio-rail-width: clamp(210px, 16vw, 234px); --masthead-height: 0px !important; }
-  body[data-page][data-folio][data-portfolio-clarity] { padding-left: var(--folio-menu); }
+  html:has(body[data-folio]) {
+    --portfolio-rail-width: calc(72px + env(safe-area-inset-left, 0px));
+    --masthead-height: 0px !important;
+  }
+  body[data-page][data-folio][data-portfolio-clarity] { padding-left: var(--portfolio-rail-width); }
   body[data-folio] #folio-header {
+    --folio-menu: clamp(234px, 84px + 10.75rem, 90vw);
+    --rail-panel: calc(var(--folio-menu) + env(safe-area-inset-left, 0px));
+    --rail-label: calc(var(--folio-menu) - 84px);
+    --rail-top: max(16px, env(safe-area-inset-top));
     position: fixed;
     inset: 0 auto 0 0;
     display: flex;
     flex-direction: column;
     gap: 0;
-    padding: 22px 14px 14px;
-    width: var(--folio-menu);
+    padding: var(--rail-top) 11px max(12px, env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+    width: var(--portfolio-rail-width);
     height: 100vh;
     height: 100dvh;
     max-height: 100dvh;
     border-right: 1px solid var(--folio-rule);
     border-bottom: none;
   }
-  #folio-header .brand[data-portfolio-bird] { width: 100%; padding-inline: 8px; overflow: visible; flex: none; }
-  #folio-header .pf-trigger {
+  body[data-folio] #folio-header[data-rail-open] {
+    width: var(--rail-panel);
+    box-shadow: 10px 0 28px #03071221;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    body[data-folio] #folio-header { transition: width .16s ease-out, box-shadow .16s ease-out; }
+  }
+  #folio-header[data-rail-open="touch"]::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 0 var(--rail-panel);
+    z-index: -1;
+    background: rgb(5 9 18 / .22);
+    pointer-events: auto;
+  }
+  #folio-header .menu-toggle { display: none; }
+  #folio-header .folio-toggle,
+  #folio-header .pf-trigger,
+  #folio-header .brand[data-portfolio-bird],
+  #folio-header .header-tools :is(.folio-language, .theme-toggle),
+  #folio-header #main-nav > a[data-destination] {
+    box-sizing: border-box;
+    display: flex;
     flex: none;
-    align-self: center;
-    gap: 10px;
-    padding: 0 12px;
-    margin: 18px 0;
+    align-items: center;
+    justify-content: flex-start;
     width: 100%;
     max-width: none;
-    justify-content: flex-start;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 6px 0 6px 14px;
+    gap: 14px;
+    overflow: hidden;
+    overflow: clip;
     text-align: left;
-    border: 1px solid var(--folio-rule);
-    background: var(--folio-panel);
-    color: var(--folio-muted);
+    border: 0;
+    border-radius: 10px;
   }
-  #folio-header .pf-trigger .pf-trigger-label { display: block; font-size: .875rem; flex: 1; width: auto; text-align: left; }
-  #folio-header .pf-trigger .pf-keys { display: block; color: inherit; background: var(--folio-rail); border: 1px solid var(--folio-rule); border-radius: 5px; }
+  #folio-header .brand[data-portfolio-bird] { padding: 2px 0 2px 12px; gap: 12px; margin-bottom: 8px; }
+  #folio-header .brand[data-portfolio-bird] .portfolio-liverbird { flex: 0 0 24px; }
+  #folio-header .folio-toggle {
+    color: var(--folio-ink);
+    background: none;
+    font: 560 .9375rem/1.4 var(--folio-font);
+    cursor: pointer;
+  }
+  #folio-header .folio-toggle:is(:hover, :focus-visible) { background: var(--folio-hover); }
+  #folio-header .folio-toggle[aria-expanded="true"] > .folio-icon { transform: scaleX(-1); }
+  #folio-header .pf-trigger { margin: 4px 0 14px; background: var(--folio-panel); color: var(--folio-muted); }
+  #folio-header .pf-trigger .pf-trigger-label { display: block; flex: 1 0 auto; width: auto; font-size: .875rem; text-align: left; }
+  #folio-header .pf-trigger .pf-keys { display: block; flex: none; margin-right: 10px; color: inherit; background: var(--folio-rail); border: 1px solid var(--folio-rule); border-radius: 5px; }
   #folio-header #main-nav {
     display: flex;
     flex-direction: column;
@@ -284,7 +327,7 @@
     flex: 1 1 auto;
     align-self: stretch;
     align-items: stretch;
-    gap: 3px;
+    gap: 2px;
     min-height: 0;
     max-height: none;
     width: 100%;
@@ -292,70 +335,79 @@
     padding: 2px 0;
     overflow: hidden auto;
   }
-  #folio-header #main-nav > :is([data-destination="about"], [data-destination="contact"]) { margin-top: 21px; }
-  #folio-header #main-nav > :is([data-destination="about"], [data-destination="contact"])::before {
-    position: absolute;
-    content: "";
-    height: 1px;
-    background: var(--folio-rule);
-    inset: -13px 8px auto;
-    pointer-events: none;
+  #folio-header #main-nav > a .folio-icon, #folio-header .pf-trigger > svg,
+  #folio-header .header-tools .folio-language .folio-icon:first-child {
+    flex: 0 0 20px;
+    width: 20px;
+    height: 20px;
   }
+  #folio-header #main-nav > a > :is(.folio-label, span[data-i18n]),
+  #folio-header .folio-toggle .folio-label,
+  #folio-header .brand[data-portfolio-bird] > span:not(.brand-mark) {
+    flex: 0 0 var(--rail-label);
+    max-width: none;
+    overflow-wrap: anywhere;
+    padding-right: 6px;
+    box-sizing: border-box;
+  }
+  #folio-header #main-nav > :is([data-destination="about"], [data-destination="contact"]) { margin-top: 18px; }
   #folio-header .header-tools {
     flex: none;
     width: 100%;
     display: flex;
-    flex-flow: row nowrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 0 0;
-    margin: 10px 0 0;
+    flex-flow: column nowrap;
+    align-items: stretch;
+    gap: 4px;
+    padding: 8px 0 0;
+    margin: 8px 0 0;
     border-top: 1px solid var(--folio-rule);
   }
-  #folio-header .header-tools .languages { left: 12px; bottom: 68px; }
-  #folio-header .header-tools .folio-language { width: auto; padding: 0 10px; }
-  #folio-header .menu-toggle { display: none; }
-}
-/* Reserve room for the logo, tools and separators. Share the rest among
-   the twelve links, allowing a label to wrap at larger text sizes. */
-@media screen and (min-width: 1001px) and (max-height: 855px) {
-  body[data-folio] #folio-header { padding: 10px; }
-  /* The bottom links use the full height here. Open the language choices
-     alongside the tools so Contact and Site map keep their tap targets. */
-  #folio-header .header-tools .languages { left: calc(100% + 6px); bottom: 6px; }
+  #folio-header .header-tools .languages { left: calc(100% + 6px); bottom: 12px; }
   #folio-header .header-tools .folio-language .folio-icon:last-child { transform: rotate(-90deg); }
-  #folio-header .pf-trigger { margin: 8px 0; }
-  #folio-header #main-nav > a[data-destination] {
-    padding: 7px;
-    gap: 8px;
-    min-height: clamp(39px, (100dvh - 234px) / 12, 44px);
+  #folio-header .header-tools .theme-toggle { box-shadow: none; }
+  #folio-header .header-tools .theme-toggle::after { left: 15px; right: auto; width: 18px; height: 18px; }
+  #folio-header .header-tools .theme-toggle::before {
+    content: attr(aria-label);
+    position: static;
+    margin-left: 34px;
+    flex: 0 0 var(--rail-label);
+    font: 520 .875rem/1.4 var(--folio-font);
+    color: var(--folio-muted);
+    overflow-wrap: anywhere;
   }
-  #folio-header #main-nav { gap: 1px; }
-  #folio-header #main-nav > :is([data-destination="about"], [data-destination="contact"]) { margin-top: 14px; }
-  #folio-header #main-nav > :is([data-destination="about"], [data-destination="contact"])::before { top: -8px; }
 }
-@media screen and (min-width: 1001px) and (max-height: 720px) {
-  body[data-folio] #folio-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-areas: "brand find" "nav nav" "tools tools";
-    padding-block: 6px;
-    gap: 6px 4px;
-  }
-  #folio-header .brand[data-portfolio-bird] { grid-area: brand; padding-inline: 4px; gap: 6px; }
-  #folio-header .brand[data-portfolio-bird] .portfolio-liverbird { width: 20px; height: 34px; flex-basis: 20px; }
-  #folio-header .brand[data-portfolio-bird] strong { font-size: .84rem; }
-  #folio-header .pf-trigger { grid-area: find; justify-content: center; padding: 0; margin: 0; }
-  #folio-header .pf-trigger :is(.pf-trigger-label, .pf-keys) { display: none; }
-  #folio-header #main-nav { grid-area: nav; gap: 0; }
-  #folio-header #main-nav > a[data-destination] { min-height: clamp(39px, (100dvh - 146px) / 12, 44px); }
+/* Short windows keep the fixed controls and let only the link list scroll. */
+@media screen and (min-width: 1001px) and (max-height: 855px) {
+  body[data-folio] #folio-header { --rail-top: max(6px, env(safe-area-inset-top)); padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+  #folio-header .brand[data-portfolio-bird] { margin-bottom: 0; }
+  #folio-header .pf-trigger { margin: 0 0 4px; }
+  #folio-header #main-nav { gap: 0; }
   #folio-header #main-nav > :is([data-destination="about"], [data-destination="contact"]) { margin-top: 10px; }
-  #folio-header #main-nav > :is([data-destination="about"], [data-destination="contact"])::before { top: -6px; }
-  #folio-header .header-tools { grid-area: tools; margin: 0; padding-top: 6px; }
+  #folio-header .header-tools { margin: 4px 0 0; padding-top: 4px; gap: 0; }
+}
+@media screen and (min-width: 1001px) and (max-height: 799px) {
+  #folio-header .brand[data-portfolio-bird] { display: none; }
+  #folio-header[data-rail-open] .brand[data-portfolio-bird] {
+    display: flex;
+    position: absolute;
+    top: var(--rail-top);
+    left: var(--portfolio-rail-width);
+    width: var(--rail-label);
+    gap: 7px;
+    padding: 0;
+  }
+  #folio-header[data-rail-open] .brand[data-portfolio-bird] > span:not(.brand-mark) { flex: 1; }
+  #folio-header .brand[data-portfolio-bird] strong { font-size: .84rem; }
+  #folio-header .folio-toggle { width: 48px; align-self: flex-start; }
+  #folio-header #main-nav > a[data-destination] { min-height: clamp(39px, (100dvh - 226px) / 12, 44px); }
+}
+@media screen and (min-width: 1001px) and (max-height: 699px) {
+  body[data-folio] #folio-header { --rail-top: max(4px, env(safe-area-inset-top)); padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  #folio-header .pf-trigger, #folio-header .header-tools { margin: 0; padding-block: 0; }
+  #folio-header #main-nav > :is([data-destination="about"], [data-destination="contact"]) { margin-top: 9px; }
 }
 @media screen and (max-width: 1000px) {
+  #folio-header .folio-toggle { display: none; }
   body[data-folio] #folio-header {
     position: sticky;
     inset: 0 0 auto;

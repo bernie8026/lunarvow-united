@@ -9,6 +9,8 @@
 
   const languages = ["zh-HK", "en", "zh-CN", "ja", "ko", "th", "ru"];
   const labels = {
+    expand: ["展開導覽", "Expand sidebar", "展开导航", "メニューを開く", "메뉴 펼치기", "ขยายเมนู", "Развернуть меню"],
+    collapse: ["收起導覽", "Collapse sidebar", "收起导航", "メニューを閉じる", "메뉴 접기", "ย่อเมนู", "Свернуть меню"],
     picks: ["精選作品", "Featured work", "精选作品", "主な作品", "주요 작품", "ผลงานเด่น", "Избранное"],
     preview: ["逐件睇", "Slideshow", "逐个看", "スライド", "슬라이드", "สไลด์", "Слайды"],
     learning: ["學習與工作", "Study & work", "学习与工作", "学びと仕事", "학업과 일", "การเรียนและงาน", "Учёба и работа"],
@@ -62,8 +64,10 @@
     film: ["影片", "Video", "视频", "映像", "영상", "วิดีโอ", "Видео"],
   };
 
-  // Single-stroke icons share one viewBox. Their adjacent labels stay visible.
+  // Single-stroke icons share one viewBox. Link names stay in the document
+  // when only the icons fit in the collapsed sidebar.
   const paths = {
+    panel: "M4 3.5h16a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 19V5A1.5 1.5 0 0 1 4 3.5Z M9 4v16 M14 9l3 3-3 3",
     index: "M3 10 12 3l9 7v10H3Z M9 20v-7h6v7",
     projects: "M3 4h7v7H3z M14 4h7v5h-7z M3 15h7v5H3z M14 13h7v7h-7z",
     photography: "M3 7h4l2-3h6l2 3h4v13H3Z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
@@ -204,6 +208,141 @@
       }
     }
   }
+  // WebKit may send a stationary mouse move at the last tap point when the
+  // next chapter scrolls its current link into view. Keep it across mounts.
+  let lastNavPress;
+  // The phone menu is owned by the original page. On a wide screen the
+  // same links remain available as icons even when their labels are folded.
+  function foldingNavigation(scope, header, nav, menu, narrow, refresh) {
+    const toggle = create("button", "folio-toggle");
+    const label = create("span", "folio-label");
+    toggle.append(icon("panel"), label);
+    toggle.setAttribute("aria-controls", nav.id);
+    const brand = header.querySelector(".brand");
+    if (brand) brand.after(toggle);
+    else header.prepend(toggle);
+    const wideOpen = () => header.hasAttribute("data-rail-open");
+    const open = () => wideOpen() || nav.dataset.open === "true";
+    function nameToggle() {
+      const text = word(wideOpen() ? "collapse" : "expand");
+      setText(label, text);
+      toggle.setAttribute("aria-label", text);
+      toggle.setAttribute("aria-expanded", String(wideOpen()));
+    }
+    refresh.push(nameToggle);
+    nameToggle();
+
+    let timer, touch = false, holding = false, touching = false, openedAt = 0;
+    function close() {
+      clearTimeout(timer);
+      if (wideOpen()) {
+        header.removeAttribute("data-rail-open");
+        nameToggle();
+      }
+      if (nav.dataset.open === "true") {
+        menu.setAttribute("aria-expanded", "false");
+        nav.dataset.open = "false";
+      }
+    }
+    // Only time an idle touch opening. A keyboard or assistive click can
+    // take as long as needed, and scrolling the links is still interaction.
+    function idle() {
+      clearTimeout(timer);
+      if (open() && touch && !holding && !touching) timer = setTimeout(close, 8000);
+    }
+    function expand(input) {
+      if (narrow.matches || wideOpen()) return;
+      openedAt = window.innerWidth;
+      header.dataset.railOpen = input;
+      nameToggle();
+      idle();
+    }
+    const watch = new scope.MutationObserver(() => {
+      if (nav.dataset.open === "true") openedAt = window.innerWidth;
+      idle();
+    });
+    watch.observe(menu, {attributes:true, attributeFilter:["aria-expanded"]});
+    scope.cleanup(() => { clearTimeout(timer); watch.disconnect(); });
+    scope.on(header, "pointerdown", event => {
+      lastNavPress = {x:event.clientX, y:event.clientY};
+      touch = event.pointerType === "touch" || event.pointerType === "pen";
+      holding = true;
+      clearTimeout(timer);
+    }, true);
+    scope.on(header, "click", event => {
+      if (!event.detail) {
+        touch = false;
+        clearTimeout(timer);
+      }
+    }, true);
+    function release() {
+      if (!holding) return;
+      holding = false;
+      idle();
+    }
+    scope.on(window, "pointerup", release, {capture:true, passive:true});
+    scope.on(window, "pointercancel", release, {capture:true, passive:true});
+    // Native scrolling cancels the pointer before the finger lifts.
+    // Keep the idle timer paused for the rest of the touch gesture.
+    scope.on(header, "touchstart", () => { touching = true; }, {capture:true, passive:true});
+    function endTouch(event) {
+      if (!touching || event.touches.length) return;
+      touching = false;
+      idle();
+    }
+    scope.on(window, "touchend", endTouch, {capture:true, passive:true});
+    scope.on(window, "touchcancel", endTouch, {capture:true, passive:true});
+    scope.on(nav, "scroll", idle, {passive:true});
+    scope.on(toggle, "click", event => {
+      if (wideOpen()) close();
+      else if (!event.detail) expand("keyboard");
+      else expand(touch ? "touch" : "button");
+    });
+    // Listen for real mouse movement, including an iPad trackpad. A touch
+    // tap can synthesize :hover, and a new page can mount under a still cursor.
+    scope.on(header, "pointermove", event => {
+      if (narrow.matches || event.pointerType !== "mouse" || event.buttons || toggle.contains(event.target) ||
+          header.querySelector('.languages[data-visible="true"]')) return;
+      if (lastNavPress && Math.abs(lastNavPress.x - event.clientX) <= 1 &&
+          Math.abs(lastNavPress.y - event.clientY) <= 1) return;
+      lastNavPress = null;
+      touch = false;
+      clearTimeout(timer);
+      if (!wideOpen()) expand("mouse");
+      else if (header.dataset.railOpen !== "mouse") header.dataset.railOpen = "mouse";
+    }, {passive:true});
+    scope.on(header, "pointerleave", event => {
+      // A delayed leave from a previous mouse interaction must not dismiss
+      // a panel that was just opened with the keyboard or a finger.
+      const mode = header.dataset.railOpen;
+      if (event.pointerType === "mouse" && (mode === "mouse" || mode === "button") &&
+          !nav.querySelector("a:focus-visible")) close();
+    });
+    scope.on(nav, "focusin", event => {
+      if (event.target.matches("a:focus-visible")) expand("keyboard");
+    });
+    scope.on(document, "keydown", event => {
+      touch = false;
+      clearTimeout(timer);
+      if (event.key !== "Escape" || !open()) return;
+      const control = wideOpen() ? toggle : menu;
+      close();
+      control.focus({preventScroll:true});
+    }, true);
+    scope.on(window, "scroll", () => {
+      if (open() && !(window.visualViewport?.scale > 1.01) && !nav.querySelector("a:focus-visible")) close();
+    }, {passive:true});
+    // A queued resize can arrive after a menu has already opened at its
+    // new width. Ignore it and browser chrome changing only the height.
+    scope.on(window, "resize", () => {
+      if (open() && openedAt !== window.innerWidth) close();
+    }, {passive:true});
+    scope.on(window, "blur", close);
+    scope.on(window, "pagehide", close);
+    scope.on(document, "portfolio:navigation-start", close);
+    return close;
+  }
+
   function navigation(scope, header, nav, page, refresh) {
     const menu = header.querySelector(".menu-toggle"), footer = document.querySelector(".footer");
     const links = new Map();
@@ -255,23 +394,26 @@
     // On iPad the sidebar can finish laying out after the window switches
     // from the open portrait menu. Measure the final scroll area as well.
     if (typeof ResizeObserver === "function") {
-      const resize = new ResizeObserver(revealDestination);
+      let height = nav.clientHeight;
+      const resize = new ResizeObserver(() => {
+        // Expanding labels only changes the width. Leave a manually
+        // scrolled list alone throughout that transition.
+        if (height === nav.clientHeight) return;
+        height = nav.clientHeight;
+        revealDestination();
+      });
       resize.observe(nav);
       scope.cleanup(() => resize.disconnect());
     }
     scope.on(window, "hashchange", updateCurrent);
     refresh.push(updateCurrent);
-    const closeMenu = () => {
-      if (nav.dataset.open === "true") {
-        menu.setAttribute("aria-expanded", "false");
-        nav.dataset.open = "false";
-      }
-    };
+    const closeMenu = foldingNavigation(scope, header, nav, menu, narrow, refresh);
     scope.on(nav, "click", e => { if (e.target.closest("a")) closeMenu(); });
     // The mobile backdrop belongs to the header. Leave it in place until
     // click so the tap cannot reach a link underneath it on touch screens.
     scope.on(document, "pointerdown", e => {
-      if (e.target !== header && !nav.contains(e.target) && !menu.contains(e.target)) closeMenu();
+      if (narrow.matches ? e.target !== header && !nav.contains(e.target) && !menu.contains(e.target) :
+        !header.contains(e.target)) closeMenu();
     });
     scope.on(header, "click", e => { if (e.target === header) closeMenu(); });
     scope.on(document, "focusin", e => { if (!header.contains(e.target)) closeMenu(); });
@@ -314,8 +456,9 @@
       // WebKit may retarget the compatibility click to a nearby button,
       // even when both ends of the touch landed on the backdrop.
       scope.on(header, "touchend", event => {
-        if (event.target !== header || !narrow.matches || !event.cancelable || event.touches.length) return;
-        if (nav.dataset.open !== "true" && group.dataset.visible !== "true") return;
+        if (event.target !== header || !event.cancelable || event.touches.length) return;
+        if (header.dataset.railOpen !== "touch" && (!narrow.matches ||
+            (nav.dataset.open !== "true" && group.dataset.visible !== "true"))) return;
         event.preventDefault();
         closeMenu();
         languageMenu(false);
